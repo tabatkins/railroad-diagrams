@@ -1,0 +1,42 @@
+#!/bin/sh
+set -eu
+
+echo "==> Verifying semver.txt matches js/package.json..."
+python3 -c '
+import json, pathlib, sys
+semver = pathlib.Path("semver.txt").read_text(encoding="utf-8").strip()
+pkg = json.loads(pathlib.Path("js/package.json").read_text(encoding="utf-8"))["version"]
+if semver != pkg:
+    sys.exit(f"Version mismatch: semver.txt={semver!r} vs js/package.json={pkg!r}")
+'
+
+echo "==> Running Python tests..."
+if python3 -m pytest --version >/dev/null 2>&1; then
+    python3 -m pytest
+else
+    PYTHONPATH=python python3 -m unittest discover -s python/tests -v
+fi
+
+if python3 -m ruff --version >/dev/null 2>&1; then
+    echo "==> Running ruff..."
+    python3 -m ruff check python
+fi
+
+if python3 -m mypy --version >/dev/null 2>&1; then
+    echo "==> Running mypy..."
+    python3 -m mypy
+fi
+
+if python3 -m check_manifest --version >/dev/null 2>&1; then
+    echo "==> Running check-manifest..."
+    python3 -m check_manifest --no-build-isolation
+fi
+
+if command -v node >/dev/null 2>&1; then
+    echo "==> Running JS tests..."
+    (cd js && node --test tests/*.test.js)
+    echo "==> Running Python/JS parity check..."
+    PYTHONPATH=python python3 python/tests/check_parity.py
+else
+    echo "Skipping JS tests and parity check (node not found on PATH)."
+fi

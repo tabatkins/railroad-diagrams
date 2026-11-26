@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Railroad Diagrams Examples</title>
+<style>
+body {
+	background-color: hsl(30, 20%, 95%);
+	font-family: sans-serif;
+	margin: 1.5rem;
+}
+h1 {
+	font-size: 1em;
+	margin-top: 2em;
+}
+pre.source {
+	background: rgba(0, 0, 0, 0.04);
+	padding: 0.75em 1em;
+	border-radius: 4px;
+	overflow-x: auto;
+	font-size: 0.9em;
+}
+</style>
+<link rel="stylesheet" href="../js/railroad.css">
+<body>
+<script type="module">
+import rr from "../js/railroad.js";
+
+const {
+	Diagram,
+	ComplexDiagram,
+	Sequence,
+	Stack,
+	OptionalSequence,
+	AlternatingSequence,
+	Choice,
+	MultipleChoice,
+	Optional,
+	OneOrMore,
+	ZeroOrMore,
+	NonTerminal,
+	Comment,
+	Skip,
+} = rr;
+
+function addExample(title, id, diagram, descriptionHtml = "") {
+	const heading = document.createElement("h1");
+	if (id) heading.id = id;
+	heading.textContent = title;
+	document.body.appendChild(heading);
+	if (descriptionHtml) {
+		const desc = document.createElement("div");
+		desc.innerHTML = descriptionHtml;
+		document.body.appendChild(desc);
+	}
+	diagram.addTo(document.body);
+}
+
+addExample("IDENT", "ident", ComplexDiagram(
+	Choice(0, Skip(), "-"),
+	Choice(0, NonTerminal("name-start char"), NonTerminal("escape")),
+	ZeroOrMore(Choice(0, NonTerminal("name char"), NonTerminal("escape"))),
+));
+
+addExample("FUNCTION", "function", Diagram(NonTerminal("IDENT"), "("));
+addExample("AT-KEYWORD", "at-keyword", Diagram("@", NonTerminal("IDENT")));
+addExample("HASH", "hash", Diagram("#", NonTerminal("IDENT")));
+
+addExample("STRING", "string", Diagram(
+	Choice(0,
+		Sequence(
+			'"',
+			ZeroOrMore(Choice(0, NonTerminal('not " or \\'), NonTerminal("escape"))),
+			'"',
+		),
+		Sequence(
+			"'",
+			ZeroOrMore(Choice(0, NonTerminal("not ' or \\"), NonTerminal("escape"))),
+			"'",
+		),
+	),
+));
+
+addExample("URL", "url", Diagram(
+	Choice(0, "u", "U"),
+	Choice(0, "r", "R"),
+	Choice(0, "l", "L"),
+	"(",
+	Choice(1,
+		Optional(NonTerminal("WS")),
+		Sequence(
+			Optional(NonTerminal("WS")),
+			NonTerminal("STRING", {href: "#string"}),
+			Optional(NonTerminal("WS")),
+		),
+		Sequence(
+			Optional(NonTerminal("WS")),
+			OneOrMore(Choice(0, NonTerminal('not " \' ( ) WS or NPC'), NonTerminal("escape"))),
+			Optional(NonTerminal("WS")),
+		),
+	),
+	")",
+));
+
+addExample("NUMBER", "number", Diagram(
+	Choice(1, "+", Skip(), "-"),
+	Choice(0,
+		Sequence(OneOrMore(NonTerminal("digit")), ".", OneOrMore(NonTerminal("digit"))),
+		OneOrMore(NonTerminal("digit")),
+		Sequence(".", OneOrMore(NonTerminal("digit"))),
+	),
+	Choice(0,
+		Skip(),
+		Sequence(
+			Choice(0, "e", "E"),
+			Choice(1, "+", Skip(), "-"),
+			OneOrMore(NonTerminal("digit")),
+		),
+	),
+));
+
+addExample("DIMENSION", "", Diagram(NonTerminal("NUMBER", {href: "#number"}), NonTerminal("IDENT")));
+addExample("PERCENTAGE", "", Diagram(NonTerminal("NUMBER", {href: "#number"}), "%"));
+
+addExample("UNICODE-RANGE", "", Diagram(
+	Choice(0, "U", "u"),
+	"+",
+	Choice(0,
+		Sequence(OneOrMore(NonTerminal("hex digit"), Comment("1-6 times"))),
+		Sequence(
+			ZeroOrMore(NonTerminal("hex digit"), Comment("1-5 times")),
+			OneOrMore("?", Comment("1 to (6 - digits) times")),
+		),
+		Sequence(
+			OneOrMore(NonTerminal("hex digit"), Comment("1-6 times")),
+			"-",
+			OneOrMore(NonTerminal("hex digit"), Comment("1-6 times")),
+		),
+	),
+));
+
+addExample("COMMENT", "", Diagram("/*", ZeroOrMore(NonTerminal("anything but * followed by /")), "*/"));
+addExample("CDO", "", Diagram("<!--"));
+addExample("CDC", "", Diagram("-->"));
+
+addExample("SQL", "SQL", Diagram(
+	Stack(
+		Sequence(
+			"SELECT",
+			Optional("DISTINCT", "skip"),
+			Choice(0,
+				"*",
+				OneOrMore(
+					Sequence(NonTerminal("expression"), Optional(Sequence("AS", NonTerminal("output_name")))),
+					",",
+				),
+			),
+			"FROM",
+			OneOrMore(NonTerminal("from_item"), ","),
+			Optional(Sequence("WHERE", NonTerminal("condition"))),
+		),
+		Sequence(
+			Optional(Sequence("GROUP BY", NonTerminal("expression"))),
+			Optional(Sequence("HAVING", NonTerminal("condition"))),
+			Optional(Sequence(
+				Choice(0, "UNION", "INTERSECT", "EXCEPT"),
+				Optional("ALL"),
+				NonTerminal("select"),
+			)),
+		),
+		Sequence(
+			Optional(Sequence(
+				"ORDER BY",
+				OneOrMore(Sequence(NonTerminal("expression"), Choice(0, Skip(), "ASC", "DESC")), ","),
+			)),
+			Optional(Sequence("LIMIT", Choice(0, NonTerminal("count"), "ALL"))),
+			Optional(Sequence("OFFSET", NonTerminal("start"), Optional("ROWS"))),
+		),
+	),
+));
+
+addExample(
+	"image() function",
+	"image-func",
+	Diagram(
+		Optional(Sequence(Choice(0, "ltr", "rtl"))),
+		OptionalSequence(
+			Choice(0, NonTerminal("<url>"), NonTerminal("<string>")),
+			NonTerminal("<color>"),
+		),
+	),
+	"<pre>image() = image( &lt;image-tags&gt;? [ &lt;image-src&gt;? , &lt;color&gt;? ]! )\n&lt;image-tags&gt; = [ ltr | rtl ]\n&lt;image-src&gt; = [ &lt;url&gt; | &lt;string&gt; ]</pre>",
+);
+
+addExample(
+	"glob pattern",
+	"glob",
+	Diagram(AlternatingSequence(OneOrMore(NonTerminal("alphanumeric")), "*")),
+	"<p>Alternating alphanums and <code>*</code> chars</p>",
+);
+
+addExample("CSS grid-auto-flow property", "grid-auto-flow", Diagram(
+	MultipleChoice(0, "any", Choice(1, "row", "column"), "dense"),
+));
+</script>
+</body>

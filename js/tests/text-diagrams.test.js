@@ -1,0 +1,172 @@
+import { describe, it, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict";
+
+import rr, { Options, TextDiagram } from "../railroad.js";
+
+const DEFAULT_OPTIONS = { ...Options };
+
+function resetOptions() {
+	Object.assign(Options, DEFAULT_OPTIONS);
+	TextDiagram.setFormatting(TextDiagram.PARTS_UNICODE);
+}
+
+function assertRectangular(text) {
+	assert.ok(text.endsWith("\n"), "Expected trailing newline");
+	const lines = text.slice(0, -1).split("\n");
+	assert.ok(lines.length > 0);
+	const widths = new Set(lines.map((l) => l.length));
+	assert.equal(widths.size, 1, `Non-rectangular output:\n${text}`);
+	return lines;
+}
+
+describe("TextDiagram primitives", () => {
+	beforeEach(resetOptions);
+	afterEach(resetOptions);
+
+	it("validates constructor bounds and rectangular lines", () => {
+		const td = new TextDiagram(0, 1, ["abc", "def"]);
+		assert.equal(td.width, 3);
+		assert.equal(td.height, 2);
+		assert.equal(td.toString(), "abc\ndef\n");
+
+		assert.throws(() => new TextDiagram(3, 0, ["abc"]));
+		assert.throws(() => new TextDiagram(0, 3, ["abc"]));
+		assert.throws(() => new TextDiagram(0, 0, ["abc", "de"]));
+	});
+
+	it("handles zero indices in alter()", () => {
+		const td = new TextDiagram(1, 1, ["aaa", "bbb"]);
+		const altered = td.alter({ entry: 0, exit: 0 });
+		assert.equal(altered.entry, 0);
+		assert.equal(altered.exit, 0);
+		assert.deepEqual(altered.lines, ["aaa", "bbb"]);
+	});
+
+	it("supports expandWidth(), expandHeight(), and center()", () => {
+		const td = new TextDiagram(0, 0, ["ab"]);
+		Options.INTERNAL_ALIGNMENT = "center";
+		assert.deepEqual(td.expandWidth(6).lines, ["──ab──"]);
+		Options.INTERNAL_ALIGNMENT = "left";
+		assert.deepEqual(td.expandWidth(5).lines, ["ab───"]);
+		Options.INTERNAL_ALIGNMENT = "right";
+		assert.deepEqual(td.expandWidth(5).lines, ["───ab"]);
+
+		const tall = td.expandHeight(4);
+		assert.equal(tall.height, 4);
+		assert.equal(tall.entry, 1);
+		assert.equal(tall.exit, 1);
+		assert.deepEqual(tall.lines, ["  ", "ab", "  ", "  "]);
+
+		const centered = td.center(6, ".");
+		assert.deepEqual(centered.lines, ["..ab.."]);
+
+		assert.throws(() => td.expandWidth(1));
+		assert.throws(() => td.expandHeight(0));
+		assert.throws(() => td.center(1, " "));
+		assert.throws(() => td.expand(-1, 0, 0, 0));
+	});
+
+	it("handles _padL, _padR, _maxWidth, and setFormatting", () => {
+		assert.equal(TextDiagram._padL("ab", 6, "xy"), "xyxyab");
+		assert.equal(TextDiagram._padR("ab", 6, "xy"), "abxyxy");
+		assert.throws(() => TextDiagram._padL("ab", 5, "xy"));
+		assert.throws(() => TextDiagram._padR("abcd", 2, "x"));
+
+		assert.equal(
+			TextDiagram._maxWidth("a", ["bb", "cccc"], 12345, new TextDiagram(0, 0, ["dd"])),
+			5,
+		);
+		assert.equal(TextDiagram._maxWidth([]), 0);
+
+		assert.throws(() => TextDiagram.setFormatting({ line: "--" }, TextDiagram.PARTS_ASCII));
+		TextDiagram.setFormatting(TextDiagram.PARTS_ASCII);
+		assert.equal(TextDiagram.parts.line, "-");
+	});
+});
+
+describe("TextDiagram rendering", () => {
+	beforeEach(resetOptions);
+	afterEach(resetOptions);
+
+	it("escapes all HTML special characters when ESCAPE_HTML is true", () => {
+		const d = rr.Diagram("<a & b> \"q\" 's' <c & d>");
+		Options.ESCAPE_HTML = true;
+		const escaped = d.toText();
+		assert.ok(!escaped.includes("<"));
+		assert.ok(!escaped.includes(">"));
+		assert.equal(escaped.match(/&lt;/g)?.length, 2);
+		assert.equal(escaped.match(/&gt;/g)?.length, 2);
+		assert.equal(escaped.match(/&amp;/g)?.length, 2);
+		assert.equal(escaped.match(/&quot;/g)?.length, 2);
+		assert.equal(escaped.match(/&apos;/g)?.length, 2);
+
+		Options.ESCAPE_HTML = false;
+		const raw = d.toText();
+		assert.ok(raw.includes("<a & b>"));
+		assert.ok(raw.includes("<c & d>"));
+		assertRectangular(raw);
+	});
+
+	it("renders Group labels without stray track lines", () => {
+		Options.ESCAPE_HTML = false;
+		for (const align of ["center", "left", "right"]) {
+			Options.INTERNAL_ALIGNMENT = align;
+			const d1 = rr.Diagram(rr.Group(rr.Terminal("wide terminal"), "top"));
+			const lines1 = assertRectangular(d1.toText());
+			const labelLine = lines1.find((l) => l.includes("top"));
+			assert.ok(labelLine);
+			assert.ok(!labelLine.includes("─"), `Unexpected track line in Group label (${align}): ${labelLine}`);
+
+			assertRectangular(rr.Diagram(rr.Group(rr.Terminal("x"), "very long group label")).toText());
+			assertRectangular(rr.Diagram(rr.Group(rr.Terminal("x"))).toText());
+		}
+	});
+
+	it("renders short and long Start labels cleanly", () => {
+		Options.ESCAPE_HTML = false;
+		for (const label of ["x", "ab", "Labeled Start"]) {
+			for (const type of ["simple", "complex"]) {
+				const startTD = rr.Start({ type, label }).toTextDiagram();
+				assert.ok(startTD.lines[0].includes(label));
+				assert.ok(!startTD.lines[0].includes("─"));
+
+				const d = rr.Diagram(rr.Start({ type, label }), "foo");
+				const lines = assertRectangular(d.toText());
+				assert.ok(lines.some((l) => l.includes(label)));
+			}
+		}
+	});
+
+	it("renders every component across all alignments and character sets", () => {
+		Options.ESCAPE_HTML = false;
+		const diagrams = [
+			rr.Diagram("foo", rr.NonTerminal("bar"), rr.Comment("baz"), rr.Skip(), rr.Block()),
+			rr.ComplexDiagram("foo"),
+			rr.Diagram(rr.Sequence("1", "2", "3")),
+			rr.Diagram(rr.Stack("short", "much longer", "mid")),
+			rr.Diagram(rr.OptionalSequence("1", rr.Choice(1, "2", "3"), "4")),
+			rr.Diagram(rr.AlternatingSequence("short", "much longer")),
+			rr.Diagram(rr.AlternatingSequence("much longer", "short")),
+			rr.Diagram(rr.AlternatingSequence(rr.Skip(), rr.Skip())),
+			rr.Diagram(rr.Choice(1, "short", "medium", "much longer")),
+			rr.Diagram(rr.MultipleChoice(0, "any", "one", "two", "three")),
+			rr.Diagram(rr.MultipleChoice(1, "all", "one", "two", "three")),
+			rr.Diagram(rr.HorizontalChoice(rr.Choice(0, "A", "a"), rr.Choice(1, "B", "b"))),
+			rr.Diagram(rr.Optional("foo"), rr.Optional("bar", true)),
+			rr.Diagram(rr.OneOrMore("short", "much longer repeat")),
+			rr.Diagram(rr.OneOrMore("much longer item", "r")),
+			rr.Diagram(rr.ZeroOrMore("foo", rr.Comment("sep"))),
+			rr.Diagram(rr.Group(rr.Stack("a", "bb"), "group")),
+		];
+
+		for (const charset of [TextDiagram.PARTS_UNICODE, TextDiagram.PARTS_ASCII]) {
+			TextDiagram.setFormatting(charset);
+			for (const align of ["center", "left", "right"]) {
+				Options.INTERNAL_ALIGNMENT = align;
+				for (const diagram of diagrams) {
+					assertRectangular(diagram.toText());
+				}
+			}
+		}
+	});
+});

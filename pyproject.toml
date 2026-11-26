@@ -1,0 +1,148 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "railroad-diagrams"
+dynamic = ["version"]
+description = "Generate SVG and Unicode/ASCII text railroad syntax diagrams, like on JSON.org."
+readme = "python/README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    { name = "Tab Atkins-Bittner", email = "jackalmage@gmail.com" },
+]
+keywords = ["diagrams", "syntax", "grammar", "railroad diagrams", "svg"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Multimedia :: Graphics",
+    "Topic :: Software Development :: Documentation",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://github.com/tabatkins/railroad-diagrams"
+Repository = "https://github.com/tabatkins/railroad-diagrams"
+Issues = "https://github.com/tabatkins/railroad-diagrams/issues"
+Generator = "https://tabatkins.github.io/railroad-diagrams/docs/generator.html"
+
+[project.optional-dependencies]
+dev = [
+    "black",
+    "build",
+    "check-manifest",
+    "mypy",
+    "pylint",
+    "pytest",
+    "ruff",
+    "twine",
+]
+
+[tool.setuptools.dynamic]
+version = { file = "semver.txt" }
+
+[tool.setuptools.packages.find]
+where = ["python"]
+include = ["railroad*"]
+
+[tool.setuptools.package-data]
+railroad = ["py.typed"]
+
+[tool.check-manifest]
+ignore = [
+    ".github",
+    ".github/*",
+    ".github/**/*",
+    ".gitattributes",
+    ".gitignore",
+    "docs",
+    "docs/*",
+    "docs/**/*",
+    "js",
+    "js/*",
+    "js/**/*",
+    "lint",
+]
+
+[tool.tablish]
+project-name = "railroad-diagrams"
+semver-file = "semver.txt"
+
+[[tool.tablish.generated-files]]
+path = "js/package.json"
+command = [
+    "python3",
+    "-c",
+    "import json, pathlib, sys; p = pathlib.Path('js/package.json'); d = json.loads(p.read_text(encoding='utf-8')); d['version'] = sys.argv[1]; print(json.dumps(d, indent=2))",
+    "{version}",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["python/tests"]
+pythonpath = ["python"]
+
+[tool.mypy]
+python_version = "3.12"
+mypy_path = "python"
+files = ["python/railroad", "python/tests"]
+warn_unused_configs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+disallow_untyped_defs = true
+no_implicit_optional = true
+check_untyped_defs = true
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+src = ["python"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+ignore = [
+    "E501",  # line length handled loosely
+    "E743",  # Path.l matches the SVG path 'l' command
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["railroad", "test_diagrams"]
+
+[tool.black]
+target-version = ["py312"]
+line-length = 120
+
+[tool.pylint."MESSAGES CONTROL"]
+disable = [
+    "arguments-differ",
+    "consider-using-f-string",
+    "duplicate-code",
+    "fixme",
+    "invalid-name",
+    "missing-class-docstring",
+    "missing-function-docstring",
+    "missing-module-docstring",
+    "no-else-break",
+    "no-else-continue",
+    "no-else-raise",
+    "no-else-return",
+    "protected-access",
+    "redefined-builtin",
+    "too-few-public-methods",
+    "too-many-arguments",
+    "too-many-boolean-expressions",
+    "too-many-branches",
+    "too-many-instance-attributes",
+    "too-many-lines",
+    "too-many-locals",
+    "too-many-nested-blocks",
+    "too-many-positional-arguments",
+    "too-many-return-statements",
+    "too-many-statements",
+]

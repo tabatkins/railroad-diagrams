@@ -1,0 +1,345 @@
+from __future__ import annotations
+
+import io
+import unittest
+import xml.etree.ElementTree as ET
+
+import railroad
+from railroad import (
+    DEFAULT_STYLE,
+    AlternatingSequence,
+    Block,
+    Choice,
+    Comment,
+    ComplexDiagram,
+    Diagram,
+    DiagramItem,
+    End,
+    Group,
+    HorizontalChoice,
+    MultipleChoice,
+    NonTerminal,
+    OneOrMore,
+    Optional,
+    OptionalSequence,
+    Sequence,
+    Skip,
+    Stack,
+    Start,
+    Terminal,
+    TextDiagram,
+    ZeroOrMore,
+)
+from railroad.__main__ import main as cli_main
+
+OPTION_NAMES = (
+    "DEBUG",
+    "VS",
+    "AR",
+    "DIAGRAM_CLASS",
+    "STROKE_ODD_PIXEL_LENGTH",
+    "INTERNAL_ALIGNMENT",
+    "CHAR_WIDTH",
+    "COMMENT_CHAR_WIDTH",
+    "ESCAPE_HTML",
+)
+
+
+class OptionsResetTestCase(unittest.TestCase):
+    """Base test case that restores railroad module options and TextDiagram parts."""
+
+    def setUp(self) -> None:
+        self._saved_options = {name: getattr(railroad, name) for name in OPTION_NAMES}
+        TextDiagram.setFormatting(TextDiagram.PARTS_UNICODE)
+
+    def tearDown(self) -> None:
+        for name, value in self._saved_options.items():
+            setattr(railroad, name, value)
+        TextDiagram.setFormatting(TextDiagram.PARTS_UNICODE)
+
+
+class TestSvgRendering(OptionsResetTestCase):
+    def test_basic_diagram_outputs_valid_svg_xml(self) -> None:
+        d = Diagram("foo", Choice(0, "bar", "baz"))
+        svg = d.toSvg()
+        self.assertEqual(str(d), svg)
+
+        buf = io.StringIO()
+        d.writeSvg(buf.write)
+        self.assertEqual(buf.getvalue(), svg)
+
+        root = ET.fromstring(svg)
+        self.assertEqual(root.tag, "svg")
+        self.assertEqual(root.attrib["class"], "railroad-diagram")
+        self.assertIn("width", root.attrib)
+        self.assertIn("height", root.attrib)
+        self.assertIn("viewBox", root.attrib)
+        self.assertNotIn("xmlns", root.attrib)
+
+    def test_standalone_svg_css_and_namespace_cleanup(self) -> None:
+        d = Diagram("foo", NonTerminal("bar"))
+        standalone = d.toStandalone()
+        root = ET.fromstring(standalone)
+        self.assertEqual(root.tag, "{http://www.w3.org/2000/svg}svg")
+        styles = root.findall("{http://www.w3.org/2000/svg}style")
+        self.assertEqual(len(styles), 1)
+        self.assertIn("svg.railroad-diagram", styles[0].text or "")
+        self.assertIn("path.diagram-text", DEFAULT_STYLE)
+
+        # Namespaces and temporary <style> must be cleaned up after rendering.
+        self.assertNotIn("xmlns", d.attrs)
+        self.assertNotIn("xmlns:xlink", d.attrs)
+        inline = d.toSvg()
+        self.assertNotIn("<style>", inline)
+        self.assertNotIn("xmlns=", inline)
+
+        # Custom CSS overrides DEFAULT_STYLE.
+        custom = d.toStandalone(css="svg { fill: red; }")
+        self.assertIn("svg { fill: red; }", custom)
+        self.assertNotIn("hsl(30,20%,95%)", custom)
+
+        # Empty string omits <style> altogether.
+        no_css = d.toStandalone(css="")
+        self.assertNotIn("<style>", no_css)
+        self.assertIn('xmlns="http://www.w3.org/2000/svg"', no_css)
+
+        # writeStandalone matches toStandalone.
+        buf = io.StringIO()
+        d.writeStandalone(buf.write)
+        self.assertEqual(buf.getvalue(), standalone)
+
+    def test_complex_diagram(self) -> None:
+        d1 = Diagram("a", type="complex")
+        d2 = ComplexDiagram("a")
+        self.assertIsInstance(d2, Diagram)
+        self.assertIsInstance(d2, ComplexDiagram)
+        self.assertEqual(d1.toSvg(), d2.toSvg())
+        self.assertEqual(d1.toText(), d2.toText())
+        self.assertIn("ComplexDiagram(", repr(d2))
+
+        # Explicit labeled Start is preserved by ComplexDiagram.
+        d3 = ComplexDiagram(Start("complex", label="Rule"), "a")
+        self.assertIn("Rule", d3.toSvg())
+        self.assertIn("Rule", d3.toText())
+
+    def test_empty_diagrams_and_sequence(self) -> None:
+        for d in (Diagram(), ComplexDiagram(), Diagram(Sequence())):
+            root = ET.fromstring(d.toSvg())
+            self.assertEqual(root.tag, "svg")
+            self.assertTrue(d.toText().strip())
+
+    def test_leaf_classes_href_and_title(self) -> None:
+        d = Diagram(
+            Terminal("t", href="#t", title="term tip", cls="custom"),
+            NonTerminal("nt", href="#nt", title="nt tip"),
+            Comment("c", href="#c", title="comment tip", cls="note"),
+        )
+        svg = d.toStandalone()
+        root = ET.fromstring(svg)
+        ns = {"svg": "http://www.w3.org/2000/svg", "xlink": "http://www.w3.org/1999/xlink"}
+
+        groups = root.findall(".//svg:g[@class]", ns)
+        classes = [g.attrib["class"] for g in groups]
+        self.assertIn("terminal custom", classes)
+        self.assertIn("non-terminal", classes)
+        self.assertIn("comment note", classes)
+
+        # Regression: each <a> must contain exactly one <text>, never duplicated.
+        anchors = root.findall(".//svg:a", ns)
+        self.assertEqual(len(anchors), 3)
+        for anchor in anchors:
+            texts = anchor.findall("svg:text", ns)
+            self.assertEqual(len(texts), 1)
+
+        titles = [el.text for el in root.findall(".//svg:title", ns)]
+        self.assertEqual(titles, ["term tip", "nt tip", "comment tip"])
+
+    def test_default_leaf_classes_have_no_trailing_space(self) -> None:
+        d = Diagram(Terminal("a"), NonTerminal("b"), Comment("c"))
+        svg = d.toSvg()
+        self.assertIn('class="terminal"', svg)
+        self.assertIn('class="non-terminal"', svg)
+        self.assertIn('class="comment"', svg)
+
+    def test_block_component(self) -> None:
+        b = Block(width=60, up=20, height=10, down=15, needsSpace=False)
+        self.assertEqual(b.width, 60)
+        self.assertEqual(b.up, 20)
+        self.assertEqual(b.height, 10)
+        self.assertEqual(b.down, 15)
+        self.assertFalse(b.needsSpace)
+        d = Diagram(b)
+        root = ET.fromstring(d.toSvg())
+        self.assertEqual(root.tag, "svg")
+        self.assertIn("Block(", repr(b))
+
+    def test_optional_and_zero_or_more_skip_values(self) -> None:
+        self.assertEqual(Diagram(Optional("a")).toSvg(), Diagram(Optional("a", False)).toSvg())
+        self.assertEqual(Diagram(Optional("a", True)).toSvg(), Diagram(Optional("a", "skip")).toSvg())
+        self.assertNotEqual(Diagram(Optional("a", False)).toSvg(), Diagram(Optional("a", True)).toSvg())
+        self.assertEqual(
+            Diagram(ZeroOrMore("a", ",", True)).toSvg(),
+            Diagram(ZeroOrMore("a", ",", "skip")).toSvg(),
+        )
+        with self.assertRaises(ValueError):
+            Optional("a", "invalid")  # type: ignore[arg-type]
+
+    def test_single_item_fallbacks_and_validation(self) -> None:
+        self.assertIsInstance(OptionalSequence("a"), Sequence)
+        self.assertIsInstance(AlternatingSequence("a"), Sequence)
+        self.assertIsInstance(HorizontalChoice("a"), Sequence)
+
+        with self.assertRaises(ValueError):
+            Stack()
+        with self.assertRaises(ValueError):
+            OptionalSequence()
+        with self.assertRaises(ValueError):
+            AlternatingSequence()
+        with self.assertRaises(ValueError):
+            AlternatingSequence("a", "b", "c")
+        with self.assertRaises(ValueError):
+            HorizontalChoice()
+        with self.assertRaises(TypeError):
+            Choice(True, "a")
+        with self.assertRaises(IndexError):
+            Choice(-1, "a")
+        with self.assertRaises(IndexError):
+            Choice(2, "a", "b")
+        with self.assertRaises(ValueError):
+            MultipleChoice(0, "invalid", "a", "b")
+        with self.assertRaises(IndexError):
+            MultipleChoice(5, "any", "a")
+        with self.assertRaises(ValueError):
+            Diagram("a", type="invalid")
+        with self.assertRaises(ValueError):
+            Start(type="invalid")
+        with self.assertRaises(ValueError):
+            End(type="invalid")
+
+    def test_all_containers_and_multiple_choice(self) -> None:
+        d = Diagram(
+            Sequence("a", "b"),
+            Stack("c", "d"),
+            OptionalSequence("e", "f", "g"),
+            AlternatingSequence("h", "i"),
+            Choice(1, "j", "k", "l"),
+            MultipleChoice(0, "any", "m", "n"),
+            MultipleChoice(1, "all", "o", "p", "q"),
+            HorizontalChoice("r", "s", "t"),
+            Optional("u"),
+            OneOrMore("v", ","),
+            ZeroOrMore("w", Comment("sep")),
+            Group("x", "lbl"),
+            Group("y"),
+            Skip(),
+            Block(),
+        )
+        root = ET.fromstring(d.toStandalone())
+        self.assertEqual(root.tag, "{http://www.w3.org/2000/svg}svg")
+
+    def test_walk_preorder_depth_first(self) -> None:
+        d = Diagram(
+            Sequence("a", Group(OneOrMore("b", "c"), "grp")),
+            Group("d"),
+        )
+        visited: list[str] = []
+        d.walk(lambda node: visited.append(type(node).__name__))
+        self.assertEqual(
+            visited,
+            [
+                "Diagram",
+                "Start",
+                "Sequence",
+                "Terminal",
+                "Group",
+                "OneOrMore",
+                "Terminal",
+                "Terminal",
+                "Comment",
+                "Group",
+                "Terminal",
+                "End",
+            ],
+        )
+
+    def test_format_padding_variants(self) -> None:
+        d1 = Diagram("a").format(10)
+        d2 = Diagram("a").format(10, 20)
+        d3 = Diagram("a").format(10, 20, 30)
+        d4 = Diagram("a").format(10, 20, 30, 40)
+        self.assertEqual(float(d2.attrs["width"]) - float(d1.attrs["width"]), 20)
+        self.assertEqual(float(d3.attrs["height"]) - float(d2.attrs["height"]), 20)
+        self.assertEqual(float(d4.attrs["width"]) - float(d3.attrs["width"]), 20)
+
+    def test_options_affect_svg_output(self) -> None:
+        railroad.DEBUG = True
+        railroad.DIAGRAM_CLASS = "custom-rr"
+        railroad.STROKE_ODD_PIXEL_LENGTH = False
+        railroad.VS = 12
+        railroad.AR = 15
+        railroad.CHAR_WIDTH = 10
+        railroad.COMMENT_CHAR_WIDTH = 8
+        railroad.INTERNAL_ALIGNMENT = "left"
+
+        d = Diagram(Choice(0, "short", "much longer terminal"), Comment("note"))
+        svg = d.toSvg()
+        root = ET.fromstring(svg)
+        self.assertEqual(root.attrib["class"], "custom-rr")
+        self.assertNotIn("translate(.5 .5)", svg)
+        self.assertIn("data-x=", svg)
+
+        railroad.INTERNAL_ALIGNMENT = "right"
+        svg_right = Diagram(Choice(0, "short", "much longer terminal")).toSvg()
+        self.assertNotEqual(svg, svg_right)
+
+    def test_xml_escaping_in_svg_text_and_attrs(self) -> None:
+        d = Diagram(Terminal("<a & \"b\" 'c'>", href="https://example.com?a=1&b=2", title='x & "y"'))
+        root = ET.fromstring(d.toStandalone())
+        self.assertEqual(root.tag, "{http://www.w3.org/2000/svg}svg")
+
+    def test_reprs(self) -> None:
+        items: list[DiagramItem] = [
+            Diagram("a"),
+            ComplexDiagram("a"),
+            Sequence("a", "b"),
+            Stack("a", "b"),
+            OptionalSequence("a", "b"),
+            AlternatingSequence("a", "b"),
+            Choice(0, "a", "b"),
+            MultipleChoice(0, "any", "a", "b"),
+            HorizontalChoice("a", "b"),
+            OneOrMore("a", ","),
+            Group("a", "lbl"),
+            Start("simple", "lbl"),
+            End("complex"),
+            Terminal("a"),
+            NonTerminal("b"),
+            Comment("c"),
+            Skip(),
+            Block(),
+        ]
+        for item in items:
+            self.assertTrue(repr(item))
+
+    def test_cli_entrypoint(self) -> None:
+        for mode in ("svg", "standalone", "unicode", "ascii"):
+            buf = io.StringIO()
+            old_stdout = io.StringIO()
+            import sys
+
+            orig = sys.stdout
+            try:
+                sys.stdout = buf
+                rc = cli_main([mode, "-e", 'Diagram("foo", Choice(0, "bar", "baz"))'])
+            finally:
+                sys.stdout = orig
+            self.assertEqual(rc, 0)
+            out = buf.getvalue()
+            self.assertTrue(out.strip())
+            if mode in ("svg", "standalone"):
+                ET.fromstring(out)
+            del old_stdout
+
+
+if __name__ == "__main__":
+    unittest.main()

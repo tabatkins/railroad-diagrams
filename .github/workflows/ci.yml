@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [gh-pages, main]
+  pull_request:
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install package and dev tools
+        run: python -m pip install -e ".[dev]"
+      - name: Run Python tests
+        run: pytest
+      - name: Run Python linters
+        run: |
+          ruff check python
+          mypy
+          check-manifest --no-build-isolation
+
+  javascript:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: ["20", "22"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - name: Run JS tests
+        working-directory: js
+        run: npm test
+      - name: Verify npm package tarball
+        working-directory: js
+        run: npm pack --dry-run
+
+  parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Python package
+        run: python -m pip install -e .
+      - name: Verify Python and JS parity
+        run: python python/tests/check_parity.py

@@ -1,16 +1,11 @@
 "use strict";
 /*
 Railroad Diagrams
-by Tab Atkins Jr. (and others)
-http://xanthir.com
-http://twitter.com/tabatkins
-http://github.com/tabatkins/railroad-diagrams
+by Tab Atkins-Bittner (and others)
+https://xanthir.com
+https://github.com/tabatkins/railroad-diagrams
 
-This document and all associated files in the github project are licensed under CC0: http://creativecommons.org/publicdomain/zero/1.0/
-This means you can reuse, remix, or otherwise appropriate this project for your own use WITHOUT RESTRICTION.
-(The actual legal meaning can be found at the above link.)
-Don't ask me for permission to use any part of this project, JUST USE IT.
-I would appreciate attribution, but that is not required by the license.
+Licensed under the MIT License; see LICENSE.
 */
 
 // Export function versions of all the constructors.
@@ -27,57 +22,58 @@ export const Options = {
 	INTERNAL_ALIGNMENT: 'center', // how to align items when they have extra space. left/right/center
 	CHAR_WIDTH: 8.5, // width of each monospace character. play until you find the right value for your font
 	COMMENT_CHAR_WIDTH: 7, // comments are in smaller text by default
-    ESCAPE_HTML: true, // Should Diagram.toText() produce HTML-escaped text, or raw?
+	ESCAPE_HTML: true, // Should Diagram.toText() produce HTML-escaped text, or raw?
 };
 
 export const defaultCSS = `
-	svg {
-		background-color: hsl(30,20%,95%);
-	}
-	path {
-		stroke-width: 3;
-		stroke: black;
-		fill: rgba(0,0,0,0);
-	}
-	text {
-		font: bold 14px monospace;
-		text-anchor: middle;
-		white-space: pre;
-	}
-	text.diagram-text {
-		font-size: 12px;
-	}
-	text.diagram-arrow {
-		font-size: 16px;
-	}
-	text.label {
-		text-anchor: start;
-	}
-	text.comment {
-		font: italic 12px monospace;
-	}
-	g.non-terminal text {
-		/*font-style: italic;*/
-	}
-	rect {
-		stroke-width: 3;
-		stroke: black;
-		fill: hsl(120,100%,90%);
-	}
-	rect.group-box {
-		stroke: gray;
-		stroke-dasharray: 10 5;
-		fill: none;
-	}
-	path.diagram-text {
-		stroke-width: 3;
-		stroke: black;
-		fill: white;
-		cursor: help;
-	}
-	g.diagram-text:hover path.diagram-text {
-		fill: #eee;
-	}`;
+svg.railroad-diagram {
+	background-color: hsl(30,20%,95%);
+}
+svg.railroad-diagram path {
+	stroke-width: 3;
+	stroke: black;
+	fill: rgba(0,0,0,0);
+}
+svg.railroad-diagram text {
+	font: bold 14px monospace;
+	text-anchor: middle;
+	white-space: pre;
+}
+svg.railroad-diagram text.diagram-text {
+	font-size: 12px;
+}
+svg.railroad-diagram text.diagram-arrow {
+	font-size: 16px;
+}
+svg.railroad-diagram text.label {
+	text-anchor: start;
+}
+svg.railroad-diagram text.comment {
+	font: italic 12px monospace;
+}
+svg.railroad-diagram g.non-terminal text {
+	/*font-style: italic;*/
+}
+svg.railroad-diagram rect {
+	stroke-width: 3;
+	stroke: black;
+	fill: hsl(120,100%,90%);
+}
+svg.railroad-diagram rect.group-box {
+	stroke: gray;
+	stroke-dasharray: 10 5;
+	fill: none;
+}
+svg.railroad-diagram path.diagram-text {
+	stroke-width: 3;
+	stroke: black;
+	fill: white;
+	cursor: help;
+}
+svg.railroad-diagram g.diagram-text:hover path.diagram-text {
+	fill: #eee;
+}
+`;
 
 
 export class FakeSVG {
@@ -120,7 +116,9 @@ export class FakeSVG {
 		str += '>';
 		if(group) str += "\n";
 		if(typeof this.children == 'string') {
-			str += escapeString(this.children);
+			str += this.tagName === 'style'
+				? `/* <![CDATA[ */\n${this.children}\n/* ]]> */\n`
+				: escapeString(this.children);
 		} else {
 			this.children.forEach(function(e) {
 				str += e;
@@ -136,7 +134,12 @@ export class FakeSVG {
 		var outputTD = this.toTextDiagram();
 		var output = outputTD+"";
 		if(Options.ESCAPE_HTML) {
-			output = output.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&apos;");
+			output = output
+				.replaceAll("&", "&amp;")
+				.replaceAll("<", "&lt;")
+				.replaceAll(">", "&gt;")
+				.replaceAll('"', "&quot;")
+				.replaceAll("'", "&apos;");
 		}
 		return output;
 	}
@@ -315,13 +318,19 @@ export class Diagram extends DiagramMultiContainer {
 		if(!this.formatted) {
 			this.format();
 		}
-		const s = new FakeSVG('style', {}, style || defaultCSS);
-		this.children.push(s);
+		const css = style === undefined ? defaultCSS : style;
+		if(css) {
+			const s = new FakeSVG('style', {}, css);
+			this.children.push(s);
+		}
 		this.attrs.xmlns = "http://www.w3.org/2000/svg";
 		this.attrs['xmlns:xlink'] = "http://www.w3.org/1999/xlink";
 		const result = super.toString.call(this);
-		this.children.pop();
+		if(css) {
+			this.children.pop();
+		}
 		delete this.attrs.xmlns;
+		delete this.attrs['xmlns:xlink'];
 		return result;
 	}
 	toTextDiagram() {
@@ -340,12 +349,16 @@ export class Diagram extends DiagramMultiContainer {
 funcs.Diagram = (...args)=>new Diagram(...args);
 
 
-export class ComplexDiagram extends FakeSVG {
+export class ComplexDiagram extends Diagram {
 	constructor(...items) {
-		var diagram = new Diagram(...items);
-		diagram.items[0] = new Start({type:"complex"});
-		diagram.items[diagram.items.length-1] = new End({type:"complex"});
-		return diagram;
+		const normalized = [...items];
+		if(!(normalized[0] instanceof Start)) {
+			normalized.unshift(new Start({type:"complex"}));
+		}
+		if(!(normalized[normalized.length-1] instanceof End)) {
+			normalized.push(new End({type:"complex"}));
+		}
+		super(...normalized);
 	}
 }
 funcs.ComplexDiagram = (...args)=>new ComplexDiagram(...args);
@@ -364,8 +377,10 @@ export class Sequence extends DiagramMultiContainer {
 			this.height += item.height;
 			this.down = Math.max(this.down - item.height, item.down);
 		}
-		if(this.items[0].needsSpace) this.width -= 10;
-		if(this.items[this.items.length-1].needsSpace) this.width -= 10;
+		if(this.items.length > 0) {
+			if(this.items[0].needsSpace) this.width -= 10;
+			if(this.items[this.items.length-1].needsSpace) this.width -= 10;
+		}
 		if(Options.DEBUG) {
 			this.attrs['data-updown'] = this.up + " " + this.height + " " + this.down;
 			this.attrs['data-type'] = "sequence";
@@ -557,7 +572,7 @@ export class OptionalSequence extends DiagramMultiContainer {
 			throw new RangeError("OptionalSequence() must have at least one child.");
 		}
 		if( items.length === 1 ) {
-			return new Sequence(items);
+			return new Sequence(...items);
 		}
 		var arc = Options.AR;
 		this.needsSpace = false;
@@ -783,7 +798,7 @@ export class AlternatingSequence extends DiagramMultiContainer {
 	constructor(...items) {
 		super('g', items);
 		if( items.length === 1 ) {
-			return new Sequence(items);
+			return new Sequence(...items);
 		}
 		if( items.length !== 2 ) {
 			throw new RangeError("AlternatingSequence() must have one or two children.");
@@ -863,7 +878,7 @@ export class AlternatingSequence extends DiagramMultiContainer {
 
 		var firstTD = this.items[0].toTextDiagram();
 		var secondTD = this.items[1].toTextDiagram();
-		var maxWidth = TextDiagram._maxWidth(firstTD, secondTD);
+		var maxWidth = Math.max(3, TextDiagram._maxWidth(firstTD, secondTD));
 		var leftLines = [];
 		var rightLines = [];
 		var separator = [];
@@ -1136,7 +1151,7 @@ export class HorizontalChoice extends DiagramMultiContainer {
 			throw new RangeError("HorizontalChoice() must have at least one child.");
 		}
 		if( items.length === 1) {
-			return new Sequence(items);
+			return new Sequence(...items);
 		}
 		const allButLast = this.items.slice(0, -1);
 		const middles = this.items.slice(1, -1);
@@ -1479,7 +1494,7 @@ export class MultipleChoice extends DiagramMultiContainer {
 			item.format(x + 30 + Options.AR, y + distanceFromY, this.innerWidth).addTo(this);
 			new Path(x + 30 + Options.AR + this.innerWidth, y + distanceFromY + item.height)
 				.arc('se')
-				.up(distanceFromY - Options.AR + item.height - normal.height)
+				.up(distanceFromY - Options.AR + item.height - normal.height - 10)
 				.addTo(this);
 			if(i != this.items.length - 1) {
 				distanceFromY += Math.max(Options.AR, item.height + item.down + Options.VS + this.items[i+1].up);
@@ -1525,12 +1540,12 @@ funcs.MultipleChoice = (...args)=>new MultipleChoice(...args);
 
 export class Optional extends FakeSVG {
 	constructor(item, skip) {
-		if( skip === undefined )
+		if( skip === undefined || skip === false )
 			return new Choice(1, new Skip(), item);
-		else if ( skip === "skip" )
+		else if ( skip === "skip" || skip === true )
 			return new Choice(0, new Skip(), item);
 		else
-			throw "Unknown value for Optional()'s 'skip' argument.";
+			throw new RangeError("Unknown value for Optional()'s 'skip' argument.");
 	}
 }
 funcs.Optional = (...args)=>new Optional(...args);
@@ -1672,14 +1687,22 @@ export class Group extends FakeSVG {
 		var diagramTD = TextDiagram.roundrect(this.item.toTextDiagram(), true);
 		if(this.label != undefined) {
 			var labelTD = this.label.toTextDiagram();
+			if(labelTD.width < diagramTD.width) {
+				var [leftGap, rightGap] = TextDiagram._gaps(diagramTD.width, labelTD.width);
+				var lefts = Array(labelTD.height).fill(" ".repeat(leftGap));
+				var rights = Array(labelTD.height).fill(" ".repeat(rightGap));
+				labelTD = labelTD.alter({lines: TextDiagram._encloseLines(labelTD.lines, lefts, rights)});
+			} else if(diagramTD.width < labelTD.width) {
+				diagramTD = diagramTD.expandWidth(labelTD.width);
+			}
 			diagramTD = labelTD.appendBelow(diagramTD, [], true, true).expand(0, 0, 1, 0);
 		}
-		return diagramTD
+		return diagramTD;
 	}
 	walk(cb) {
 		cb(this);
 		this.item.walk(cb);
-		this.label.walk(cb);
+		if(this.label) this.label.walk(cb);
 	}
 }
 funcs.Group = (...args)=>new Group(...args);
@@ -1687,6 +1710,9 @@ funcs.Group = (...args)=>new Group(...args);
 
 export class Start extends FakeSVG {
 	constructor({type="simple", label}={}) {
+		if(type !== "simple" && type !== "complex") {
+			throw new RangeError(`Start type must be 'simple' or 'complex', got '${type}'.`);
+		}
 		super('g');
 		this.width = 20;
 		this.height = 0;
@@ -1723,16 +1749,13 @@ export class Start extends FakeSVG {
 		return this;
 	}
 	toTextDiagram() {
-		var [cross, line, tee_right] = TextDiagram._getParts(["cross", "line", "tee_right"])
-		if (this.type === "simple") {
-			var start = tee_right + cross + line;
-		} else {
-			start = tee_right + line;
-		}
+		var [cross, line, tee_right] = TextDiagram._getParts(["cross", "line", "tee_right"]);
+		var start = this.type === "simple" ? tee_right + cross + line : tee_right + line;
 		var labelTD = new TextDiagram(0, 0, []);
 		if (this.label != undefined) {
-			labelTD = new TextDiagram(0, 0, [this.label]);
-			start = TextDiagram._padR(start, labelTD.width, line);
+			var width = Math.max(start.length, this.label.length);
+			labelTD = new TextDiagram(0, 0, [TextDiagram._padR(this.label, width, " ")]);
+			start = TextDiagram._padR(start, width, line);
 		}
 		var startTD = new TextDiagram(0, 0, [start]);
 		return labelTD.appendBelow(startTD, [], true, true);
@@ -1743,6 +1766,9 @@ funcs.Start = (...args)=>new Start(...args);
 
 export class End extends FakeSVG {
 	constructor({type="simple"}={}) {
+		if(type !== "simple" && type !== "complex") {
+			throw new RangeError(`End type must be 'simple' or 'complex', got '${type}'.`);
+		}
 		super('path');
 		this.width = 20;
 		this.height = 0;
@@ -1776,8 +1802,8 @@ funcs.End = (...args)=>new End(...args);
 
 
 export class Terminal extends FakeSVG {
-	constructor(text, {href, title, cls}={}) {
-		super('g', {'class': ['terminal', cls].join(" ")});
+	constructor(text, {href, title, cls=""}={}) {
+		super('g', {'class': cls ? `terminal ${cls}` : 'terminal'});
 		this.text = ""+text;
 		this.href = href;
 		this.title = title;
@@ -1806,7 +1832,7 @@ export class Terminal extends FakeSVG {
 		else
 			text.addTo(this);
 		if(this.title)
-			new FakeSVG('title', {}, [this.title]).addTo(this);
+			new FakeSVG('title', {}, this.title).addTo(this);
 		return this;
 	}
 	toTextDiagram() {
@@ -1819,7 +1845,7 @@ funcs.Terminal = (...args)=>new Terminal(...args);
 
 export class NonTerminal extends FakeSVG {
 	constructor(text, {href, title, cls=""}={}) {
-		super('g', {'class': ['non-terminal', cls].join(" ")});
+		super('g', {'class': cls ? `non-terminal ${cls}` : 'non-terminal'});
 		this.text = ""+text;
 		this.href = href;
 		this.title = title;
@@ -1848,7 +1874,7 @@ export class NonTerminal extends FakeSVG {
 		else
 			text.addTo(this);
 		if(this.title)
-			new FakeSVG('title', {}, [this.title]).addTo(this);
+			new FakeSVG('title', {}, this.title).addTo(this);
 		return this;
 	}
 	toTextDiagram() {
@@ -1861,7 +1887,7 @@ funcs.NonTerminal = (...args)=>new NonTerminal(...args);
 
 export class Comment extends FakeSVG {
 	constructor(text, {href, title, cls=""}={}) {
-		super('g', {'class': ['comment', cls].join(" ")});
+		super('g', {'class': cls ? `comment ${cls}` : 'comment'});
 		this.text = ""+text;
 		this.href = href;
 		this.title = title;
@@ -1932,7 +1958,7 @@ export class Block extends FakeSVG {
 		this.height = height;
 		this.up = up;
 		this.down = down;
-		this.needsSpace = true;
+		this.needsSpace = needsSpace;
 		if(Options.DEBUG) {
 			this.attrs['data-updown'] = this.up + " " + this.height + " " + this.down;
 			this.attrs['data-type'] = "block";
@@ -1981,13 +2007,13 @@ export class TextDiagram {
 	toString() {
 		return this.lines.join("\n")+"\n";
 	}
-	alter({entry, exit, lines}) {
+	alter({entry, exit, lines}={}) {
 		/*
 		Create and return a new TextDiagram based on this instance, with the specified changes.
 		*/
-		var newEntry = entry || this.entry;
-		var newExit = exit || this.exit;
-		var newLines = lines || this.lines;
+		var newEntry = entry ?? this.entry;
+		var newExit = exit ?? this.exit;
+		var newLines = lines ?? this.lines;
 		return new TextDiagram(newEntry, newExit, Array.from(newLines));
 	}
 	appendBelow(item, linesBetween, moveEntry=false, moveExit=false) {
@@ -2051,41 +2077,38 @@ export class TextDiagram {
 	}
 	expandHeight(newHeight) {
 		if(newHeight < this.height) {
-			throw new Error(`Cannot expandHeight() to a smaller width (changing ${this.width} to ${newWidth})`);
+			throw new Error(`Cannot expandHeight() to a smaller height (changing ${this.height} to ${newHeight})`);
 		}
 		if(newHeight == this.height) {
 			return this.copy();
 		}
-		var [topGap, bottomGap] = TextDiagram._gaps(this.height, newHeight, "center");
+		var [topGap, bottomGap] = TextDiagram._gaps(newHeight, this.height, "center");
 		var newLines = [];
 		for(var i = 0; i < topGap; i++) {
 			newLines.push(" ".repeat(this.width));
 		}
-		newLines.extend(this.lines);
+		newLines.push(...this.lines);
 		for(var i = 0; i < bottomGap; i++) {
 			newLines.push(" ".repeat(this.width));
 		}
 		return new TextDiagram(this.entry+topGap, this.exit+topGap, newLines);
-
 	}
 	center(width, pad) {
 		/*
 		Create and return a new TextDiagram by centering the data of this instance within a new, equal or larger width.
 		*/
 		if(width < this.width) {
-			throw new Error("Cannot center into smaller width")
+			throw new Error("Cannot center into smaller width");
 		}
 		if(width === this.width) {
 			return this.copy();
 		}
-		var [leftGap, rightGap] = TextDiagram._gaps(this.width, width);
+		var [leftGap, rightGap] = TextDiagram._gaps(width, this.width, "center");
 		var lefts = [];
 		var rights = [];
 		for (var i = 0; i < this.height; i++) {
 			lefts.push(pad.repeat(leftGap));
 			rights.push(pad.repeat(rightGap));
-		}
-		for (i = 0; i < this.height; i++) {
 		}
 		return this.alter({lines:TextDiagram._encloseLines(this.lines, lefts, rights)});
 	}
@@ -2137,15 +2160,15 @@ export class TextDiagram {
 		Set the characters to use for drawing text diagrams.
 		*/
 		if(characters !== null) {
-			TextDiagram.parts = {}
+			TextDiagram.parts = {};
 			if(defaults !== null){
-				TextDiagram.parts = {...TextDiagram.parts, ...defaults}
+				TextDiagram.parts = {...TextDiagram.parts, ...defaults};
 			}
-			TextDiagram.parts = {...TextDiagram.parts, ...characters}
+			TextDiagram.parts = {...TextDiagram.parts, ...characters};
 		}
-		for(const [name, value] of TextDiagram.parts) {
+		for(const [name, value] of Object.entries(TextDiagram.parts)) {
 			if(value.length != 1) {
-				"Text part " + name + " is more than 1 character: " + value;
+				throw new Error(`Text part ${name} must be 1 character, got '${value}'`);
 			}
 		}
 	}
@@ -2202,7 +2225,7 @@ export class TextDiagram {
 		*/
 		var diff = outerWidth - innerWidth;
 		if(diff < 0) {
-			console.error(`Larger innerWidth (${innerWidth}) than outerWidth (${outerWidth})`)
+			throw new RangeError(`Larger innerWidth (${innerWidth}) than outerWidth (${outerWidth})`);
 		}
 		alignment = unnull(alignment, Options.INTERNAL_ALIGNMENT);
 		if(alignment === "left") {
@@ -2222,7 +2245,7 @@ export class TextDiagram {
 		var result = [];
 		for(const name of partNames) {
 			if(TextDiagram.parts[name] == undefined) {
-				throw new Error("Text diagram part " + name + "not found.")
+				throw new Error("Text diagram part " + name + " not found.");
 			}
 			result.push(TextDiagram.parts[name]);
 		}
@@ -2237,9 +2260,9 @@ export class TextDiagram {
 			if(arg instanceof TextDiagram) {
 				var width = arg.width;
 			} else if(arg instanceof Array) {
-				width = Math.max(arg.map(function(e) { return e.length;}));
+				width = arg.length > 0 ? Math.max(...arg.map(function(e) { return e.length; })) : 0;
 			} else if(Number.isInteger(arg)) {
-				width = Number.toString(arg).length;
+				width = String(arg).length;
 			} else {
 				width = arg.length;
 			}
@@ -2251,19 +2274,21 @@ export class TextDiagram {
 		/*
 		Pad the specified string on the left to the specified width with the specified pad string and return the result.
 		*/
-		if((width - string.length) % pad.length != 0) {
-			throw new Error("Gap " + (width - string.length) + " must be a multiple of pad string '" + pad + "'");
+		var gap = width - string.length;
+		if(gap < 0 || gap % pad.length != 0) {
+			throw new Error("Gap " + gap + " must be a non-negative multiple of pad string '" + pad + "'");
 		}
-		return pad.repeat(Math.trunc((width - string.length / pad.length))) + string;
+		return pad.repeat(Math.trunc(gap / pad.length)) + string;
 	}
 	static _padR(string, width, pad) {
 		/*
 		Pad the specified string on the right to the specified width with the specified pad string and return the result.
 		*/
-		if((width - string.length) % pad.length != 0) {
-			throw new Error("Gap " + (width - string.length) + " must be a multiple of pad string '" + pad + "'");
+		var gap = width - string.length;
+		if(gap < 0 || gap % pad.length != 0) {
+			throw new Error("Gap " + gap + " must be a non-negative multiple of pad string '" + pad + "'");
 		}
-		return string + pad.repeat(Math.trunc((width - string.length / pad.length)));
+		return string + pad.repeat(Math.trunc(gap / pad.length));
 	}
 	static _rectish(rectType, data, dashed=false) {
 		/*
@@ -2282,7 +2307,7 @@ export class TextDiagram {
 		var lines = [];
 		lines.push(topHoriz.repeat(itemTD.width + 2));
 		if(itemWasFormatted) {
-			lines += itemTD.expand(1, 1, 0, 0).lines;
+			lines.push(...itemTD.expand(1, 1, 0, 0).lines);
 		} else {
 			for(var i = 0; i < itemTD.lines.length; i++) {
 				lines.push(" " + itemTD.lines[i] + " ");

@@ -1,0 +1,169 @@
+Railroad-Diagram Generator, JS Version
+=======================================
+
+This is a small library for generating railroad diagrams
+(like what [JSON.org](http://json.org) uses)
+using SVG or Unicode/ASCII text, with both JS and Python ports.
+[Here's an online dingus for you to play with and get SVG code from!](https://tabatkins.github.io/railroad-diagrams/docs/generator.html)
+
+(This is the README for the JS port;
+see the [main README](https://github.com/tabatkins/railroad-diagrams) for other ports,
+and for more non-JS-specific information.)
+
+Installation
+------------
+
+Install from npm (ES module, Node 18+ or browsers, includes TypeScript declarations):
+
+```sh
+npm install railroad-diagrams
+```
+
+You can also import the default stylesheet in bundlers via `railroad-diagrams/railroad.css`, or copy `railroad.css` into your page.
+
+Diagrams
+--------
+
+To use the library,
+include `railroad.css` in your page,
+and import the `railroad-diagrams` module (or `railroad.js` directly) in your script,
+then call `Diagram(...)`.
+Its arguments are the components of the diagram
+(`Diagram` is a special form of `Sequence`).
+
+The constructors for each node are named exports in the module;
+the default export is an object of same-named functions that just call the constructors,
+so you can construct diagrams without having to spam `new` all over the place:
+
+```js
+// Use the constructors
+import { Diagram, Choice } from "railroad-diagrams";
+const d = new Diagram("foo", new Choice(0, "bar", "baz"));
+
+// Or use the functions that call the constructors for you
+import rr from "railroad-diagrams";
+const d = rr.Diagram("foo", rr.Choice(0, "bar", "baz"));
+
+// Output as inline SVG DOM element (in a browser)...
+container.appendChild(d.toSVG());
+// Or output SVG source code...
+container.textContent = "" + d;
+// Or write out a standalone SVG as source...
+console.log(d.toStandalone());
+// Or instead render it as Unicode/ASCII text...
+container.textContent = d.toText();
+```
+
+Alternately, you can construct a `ComplexDiagram()`;
+it's identical to `Diagram()`,
+but has slightly different start/end shapes,
+same as what JSON.org does to distinguish between "leaf" types like number (ordinary `Diagram()`)
+and "container" types like Array (`ComplexDiagram()`).
+
+The `Diagram` class also has a few methods:
+
+* `.walk(cb)` calls the `cb` function on the diagram, then on its child nodes, recursing down the tree (pre-order depth-first traversal). Use this if you want to inspect or sanitize nodes in the diagram.
+* `.format(...paddings)` "formats" the Diagram to make it ready for output. Pass it 0-4 paddings, interpreted just like the CSS `padding` property, to give it some "breathing room" around its box; these default to `20` if not specified. This is automatically called by the output functions if you don't do so yourself.
+* `.toString()` outputs the SVG of the diagram as a string, ready to be put into your HTML. This is *not* a standalone SVG file; it's intended to be embedded into HTML.
+* `.toStandalone(style?)` outputs the SVG of the diagram as a standalone SVG document string. If `style` is omitted (`undefined`), `defaultCSS` is embedded; pass a CSS string to customize it, or `""` to omit `<style>` altogether.
+* `.toSVG()` outputs the diagram as an actual `<svg>` DOM element, ready for appending into a document (browser/DOM environments).
+* `.toText()` outputs a text-mode diagram as a string, ready to be put into a file like your source code. Use `TextDiagram.setFormatting(TextDiagram.PARTS_ASCII)` to switch to pure ASCII characters.
+* `.addTo(parent?)` directly appends the diagram, as an `<svg>` element, to the specified parent element. If you omit the parent element, it appends to the parent of the last `<script>` element in the document.
+
+
+Components
+----------
+
+Components are either leaves or containers.
+
+The leaves:
+* `Terminal(text[, {href, title, cls}])` or a bare string - represents literal text.
+
+    All the properties in the options bag are optional:
+    * `href` makes the text a hyperlink with the given URL
+    * `title` adds an SVG `<title>` element to the element,
+        giving it "hover text"
+        and a description for screen-readers and other assistive tech
+    * `cls` is additional classes to apply to the element,
+        beyond the default `'terminal'`
+
+* `NonTerminal(text[, {href, title, cls}])` - represents an instruction or another production.
+
+    The optional arguments have the same meaning as for Terminal,
+    except that the default class is `'non-terminal'`.
+
+* `Comment(text[, {href, title, cls}])` - a comment.
+
+    The optional arguments have the same meaning as for Terminal,
+    except that the default class is `'comment'`.
+
+* `Skip()` - an empty line
+
+* `Block({width, up, height, down, needsSpace}?)` - a generic rectangular placeholder block (useful for layout testing or custom components)
+
+* `Start({type, label}?)` and `End({type}?)` - the start/end shapes. These are supplied by default, but if you want to supply a label to the diagram, you can create a `Start()` explicitly (as the first child of the Diagram!). The `type` property takes either `"simple"` (the default) or `"complex"`, a la `Diagram()` and `ComplexDiagram()`. All properties are optional.
+
+The containers:
+* `Sequence(...children)` - like simple concatenation in a regex.
+
+    ![Sequence('1', '2', '3')](https://github.com/tabatkins/railroad-diagrams/raw/gh-pages/docs/images/rr-sequence.svg?sanitize=true "Sequence('1', '2', '3')")
+
+* `Stack(...children)` - identical to a Sequence, but the items are stacked vertically rather than horizontally. Best used when a simple Sequence would be too wide; instead, you can break the items up into a Stack of Sequences of an appropriate width.
+
+    ![Stack('1', '2', '3')](https://github.com/tabatkins/railroad-diagrams/raw/gh-pages/docs/images/rr-stack.svg?sanitize=true "Stack('1', '2', '3')")
+
+* `OptionalSequence(...children)` - a Sequence where every item is *individually* optional, but at least one item must be chosen
+
+    ![OptionalSequence('1', '2', '3')](https://github.com/tabatkins/railroad-diagrams/raw/gh-pages/docs/images/rr-optionalsequence.svg?sanitize=true "OptionalSequence('1', '2', '3')")
+
+* `Choice(index, ...children)` - like `|` in a regex.  The index argument specifies which child is the "normal" choice and should go in the middle
+
+    ![Choice(1, '1', '2', '3')](https://github.com/tabatkins/railroad-diagrams/raw/gh-pages/docs/images/rr-choice.svg?sanitize=true "Choice(1, '1', '2', '3')")
+
+* `MultipleChoice(index, type, ...children)` - like `||` or `&&` in a CSS grammar; it's similar to a Choice, but more than one branch can be taken.  The index argument specifies which child is the "normal" choice and should go in the middle, while the type argument must be either `"any"` (1+ branches can be taken) or `"all"` (all branches must be taken).
+
+    ![MultipleChoice(1, 'all', '1', '2', '3')](https://github.com/tabatkins/railroad-diagrams/raw/gh-pages/docs/images/rr-multiplechoice.svg?sanitize=true "MultipleChoice(1, 'all', '1', '2', '3')")
+
+* `HorizontalChoice(...children)` - Identical to Choice, but the items are stacked horizontally rather than vertically. There's no "straight-line" choice, so it just takes a list of children. Best used when a simple Choice would be too tall; instead, you can break up the items into a HorizontalChoice of Choices of an appropriate height.
+
+    ![HorizontalChoice(Choice(2,'0','1','2','3','4'), Choice(2, '5', '6', '7', '8', '9'))](https://github.com/tabatkins/railroad-diagrams/raw/gh-pages/docs/images/rr-horizontalchoice.svg?sanitize=true "HorizontalChoice(Choice(2,'0','1','2','3','4'), Choice(2, '5', '6', '7', '8', '9'))")
+
+* `Optional(child[, skip])` - like `?` in a regex.  A shorthand for `Choice(1, Skip(), child)`.  If the optional `skip` parameter is `true` or `"skip"`, it instead puts the `Skip()` in the straight-line path, for when the "normal" behavior is to omit the item.
+
+    ![Optional('foo'), Optional('bar', 'skip')](https://github.com/tabatkins/railroad-diagrams/raw/gh-pages/docs/images/rr-optional.svg?sanitize=true "Optional('foo'), Optional('bar', 'skip')")
+
+* `OneOrMore(child[, repeat])` - like `+` in a regex.  The `repeat` argument is optional, and specifies something that must go between the repetitions (usually a `Comment()`, but sometimes things like `","`, etc.)
+
+    ![OneOrMore('foo', Comment('bar'))](https://github.com/tabatkins/railroad-diagrams/raw/gh-pages/docs/images/rr-oneormore.svg?sanitize=true "OneOrMore('foo', Comment('bar'))")
+
+* `AlternatingSequence(option1, option2)` - similar to a OneOrMore, where you must alternate between the two choices, but allows you to start and end with either element. (OneOrMore requires you to start and end with the "child" node.)
+
+    ![AlternatingSequence('foo', 'bar')](https://github.com/tabatkins/railroad-diagrams/raw/gh-pages/docs/images/rr-alternatingsequence.svg?sanitize=true "AlternatingSequence('foo', 'bar')")
+
+* `ZeroOrMore(child[, repeat[, skip]])` - like `*` in a regex.  A shorthand for `Optional(OneOrMore(child, repeat), skip)`.  Both `repeat` (same as in `OneOrMore()`) and `skip` (same as in `Optional()`) are optional.
+
+    ![ZeroOrMore('foo', Comment('bar')), ZeroOrMore('foo', Comment('bar'), 'skip')](https://github.com/tabatkins/railroad-diagrams/raw/gh-pages/docs/images/rr-zeroormore.svg?sanitize=true "ZeroOrMore('foo', Comment('bar')), ZeroOrMore('foo', Comment('bar'), 'skip')")
+
+* `Group(child[, label])` - highlights its child with a dashed outline, and optionally labels it. Passing a string as the label constructs a Comment, or you can build one yourself (to give an href or title).
+
+    ![Sequence("foo", Group(Choice(0, NonTerminal('option 1'), NonTerminal('or two')), "label"), "bar")](https://github.com/tabatkins/railroad-diagrams/raw/gh-pages/docs/images/rr-group.svg?sanitize=true "Sequence('foo', Group(Choice(0, NonTerminal('option 1'), NonTerminal('or two')), 'label'), 'bar')")
+
+Options
+-------
+
+There are a few options you can tweak,
+in an `Options` object exported from the module.
+Just tweak either until the diagram looks like what you want.
+You can also change the CSS file - feel free to tweak to your heart's content.
+Note, though, that if you change the text sizes in the CSS,
+you'll have to go adjust the options specifying the text metrics as well.
+
+* `Options.VS` - sets the minimum amount of vertical separation between two items, in CSS px.  Note that the stroke width isn't counted when computing the separation; this shouldn't be relevant unless you have a very small separation or very large stroke width. Defaults to `8`.  Ignored for text diagrams.
+* `Options.AR` - the radius of the arcs, in CSS px, used in the branching containers like Choice.  This has a relatively large effect on the size of non-trivial diagrams.  Both tight and loose values look good, depending on what you're going for. Defaults to `10`.  Ignored for text diagrams.
+* `Options.DIAGRAM_CLASS` - the class set on the root `<svg>` element of each diagram, for use in the CSS stylesheet. Defaults to `"railroad-diagram"`.  Ignored for text diagrams.
+* `Options.STROKE_ODD_PIXEL_LENGTH` - the default stylesheet uses odd pixel lengths for 'stroke'. Due to rasterization artifacts, they look best when the item has been translated half a pixel in both directions. If you change the styling to use a stroke with even pixel lengths, you'll want to set this variable to `false`.  Ignored for text diagrams.
+* `Options.INTERNAL_ALIGNMENT` - when some branches of a container are narrower than others, this determines how they're aligned in the extra space.  Defaults to `"center"`, but can be set to `"left"` or `"right"`.
+* `Options.CHAR_WIDTH` - the approximate width, in CSS px, of characters in normal text (`Terminal` and `NonTerminal`). Defaults to `8.5`.  Ignored for text diagrams.
+* `Options.COMMENT_CHAR_WIDTH` - the approximate width, in CSS px, of character in `Comment` text, which by default is smaller than the other textual items. Defaults to `7`.  Ignored for text diagrams.
+* `Options.DEBUG` - if `true`, writes some additional "debug information" into the attributes of elements in the output, to help debug sizing issues. Defaults to `false`.  Ignored for text diagrams.
+* `Options.ESCAPE_HTML` - if `true`, causes `.toText()` to replace `"&"`, `"<"`, `">"`, `'"'`, and `"'"` with their HTML-entity equivalents, so text diagram output can be placed in HTML files unchanged.  Defaults to `true`.

@@ -1,0 +1,268 @@
+export type Alignment = "center" | "left" | "right";
+export type DiagramType = "simple" | "complex";
+export type MultipleChoiceType = "any" | "all";
+export type SkipOption = boolean | "skip";
+export type DiagramNode = string | FakeSVG;
+
+export interface RailroadOptions {
+	DEBUG: boolean;
+	VS: number;
+	AR: number;
+	DIAGRAM_CLASS: string;
+	STROKE_ODD_PIXEL_LENGTH: boolean;
+	INTERNAL_ALIGNMENT: Alignment;
+	CHAR_WIDTH: number;
+	COMMENT_CHAR_WIDTH: number;
+	ESCAPE_HTML: boolean;
+}
+
+export interface LeafOptions {
+	href?: string;
+	title?: string;
+	cls?: string;
+}
+
+export interface StartOptions {
+	type?: DiagramType;
+	label?: string;
+}
+
+export interface EndOptions {
+	type?: DiagramType;
+}
+
+export interface BlockOptions {
+	width?: number;
+	up?: number;
+	height?: number;
+	down?: number;
+	needsSpace?: boolean;
+}
+
+export interface TextDiagramAlterOptions {
+	entry?: number;
+	exit?: number;
+	lines?: string[];
+}
+
+export declare const Options: RailroadOptions;
+export declare const defaultCSS: string;
+
+export declare class FakeSVG {
+	tagName: string;
+	attrs: Record<string, string | number>;
+	children: string | FakeSVG[];
+	width: number;
+	height: number;
+	up: number;
+	down: number;
+	needsSpace: boolean;
+	constructor(tagName: string, attrs?: Record<string, string | number>, text?: string | FakeSVG[]);
+	format(x: number, y: number, width: number): this;
+	addTo(parent: FakeSVG): this;
+	addTo(parent: Element): SVGElement;
+	toSVG(): SVGElement;
+	toString(): string;
+	toTextDiagram(): TextDiagram;
+	toText(): string;
+	walk(cb: (node: FakeSVG) => void): void;
+}
+
+export declare class Path extends FakeSVG {
+	constructor(x: number, y: number);
+	m(x: number, y: number): this;
+	h(val: number): this;
+	right(val: number): this;
+	left(val: number): this;
+	v(val: number): this;
+	down(val: number): this;
+	up(val: number): this;
+	arc(sweep: string): this;
+	arc_8(start: string, dir: "cw" | "ccw"): this;
+	l(x: number, y: number): this;
+	format(): this;
+}
+
+export declare class DiagramMultiContainer extends FakeSVG {
+	items: FakeSVG[];
+	constructor(
+		tagName: string,
+		items: DiagramNode[],
+		attrs?: Record<string, string | number>,
+		text?: string,
+	);
+}
+
+export declare class Diagram extends DiagramMultiContainer {
+	formatted: boolean;
+	constructor(...items: DiagramNode[]);
+	format(
+		paddingTop?: number,
+		paddingRight?: number,
+		paddingBottom?: number,
+		paddingLeft?: number,
+	): this;
+	addTo(parent?: Element | null): SVGElement;
+	toSVG(): SVGSVGElement;
+	toString(): string;
+	toStandalone(style?: string): string;
+}
+
+export declare class ComplexDiagram extends Diagram {
+	constructor(...items: DiagramNode[]);
+}
+
+export declare class Sequence extends DiagramMultiContainer {
+	constructor(...items: DiagramNode[]);
+}
+
+export declare class Stack extends DiagramMultiContainer {
+	constructor(...items: DiagramNode[]);
+}
+
+export declare class OptionalSequence extends DiagramMultiContainer {
+	constructor(...items: DiagramNode[]);
+}
+
+export declare class AlternatingSequence extends DiagramMultiContainer {
+	constructor(...items: DiagramNode[]);
+}
+
+export declare class Choice extends DiagramMultiContainer {
+	normal: number;
+	separators: number[];
+	constructor(normal: number, ...items: DiagramNode[]);
+}
+
+export declare class HorizontalChoice extends DiagramMultiContainer {
+	constructor(...items: DiagramNode[]);
+}
+
+export declare class MultipleChoice extends DiagramMultiContainer {
+	normal: number;
+	type: MultipleChoiceType;
+	innerWidth: number;
+	constructor(normal: number, type: MultipleChoiceType, ...items: DiagramNode[]);
+}
+
+export declare class Optional extends Choice {
+	constructor(item: DiagramNode, skip?: SkipOption);
+}
+
+export declare class OneOrMore extends FakeSVG {
+	item: FakeSVG;
+	rep: FakeSVG;
+	constructor(item: DiagramNode, rep?: DiagramNode);
+}
+
+export declare class ZeroOrMore extends Choice {
+	constructor(item: DiagramNode, rep?: DiagramNode, skip?: SkipOption);
+}
+
+export declare class Group extends FakeSVG {
+	item: FakeSVG;
+	label: FakeSVG | undefined;
+	boxUp: number;
+	constructor(item: DiagramNode, label?: DiagramNode);
+}
+
+export declare class Start extends FakeSVG {
+	type: DiagramType;
+	label?: string;
+	constructor(options?: StartOptions);
+}
+
+export declare class End extends FakeSVG {
+	type: DiagramType;
+	constructor(options?: EndOptions);
+}
+
+export declare class Terminal extends FakeSVG {
+	text: string;
+	href?: string;
+	title?: string;
+	cls: string;
+	constructor(text: string, options?: LeafOptions);
+}
+
+export declare class NonTerminal extends FakeSVG {
+	text: string;
+	href?: string;
+	title?: string;
+	cls: string;
+	constructor(text: string, options?: LeafOptions);
+}
+
+export declare class Comment extends FakeSVG {
+	text: string;
+	href?: string;
+	title?: string;
+	cls: string;
+	constructor(text: string, options?: LeafOptions);
+}
+
+export declare class Skip extends FakeSVG {
+	constructor();
+}
+
+export declare class Block extends FakeSVG {
+	constructor(options?: BlockOptions);
+}
+
+export declare class TextDiagram {
+	entry: number;
+	exit: number;
+	height: number;
+	lines: string[];
+	width: number;
+	static PARTS_UNICODE: Record<string, string>;
+	static PARTS_ASCII: Record<string, string>;
+	static parts: Record<string, string>;
+	constructor(entry: number, exit: number, lines: string[]);
+	toString(): string;
+	alter(options?: TextDiagramAlterOptions): TextDiagram;
+	appendBelow(
+		item: TextDiagram,
+		linesBetween: string[],
+		moveEntry?: boolean,
+		moveExit?: boolean,
+	): TextDiagram;
+	appendRight(item: TextDiagram, charsBetween: string): TextDiagram;
+	expandWidth(newWidth: number): TextDiagram;
+	expandHeight(newHeight: number): TextDiagram;
+	center(width: number, pad: string): TextDiagram;
+	copy(): TextDiagram;
+	expand(left: number, right: number, top: number, bottom: number): TextDiagram;
+	static rect(item: string | TextDiagram, dashed?: boolean): TextDiagram;
+	static roundrect(item: string | TextDiagram, dashed?: boolean): TextDiagram;
+	static setFormatting(
+		characters?: Record<string, string> | null,
+		defaults?: Record<string, string> | null,
+	): void;
+}
+
+export interface RailroadFunctions {
+	Diagram(...items: DiagramNode[]): Diagram;
+	ComplexDiagram(...items: DiagramNode[]): ComplexDiagram;
+	Sequence(...items: DiagramNode[]): Sequence;
+	Stack(...items: DiagramNode[]): Stack;
+	OptionalSequence(...items: DiagramNode[]): OptionalSequence;
+	AlternatingSequence(...items: DiagramNode[]): AlternatingSequence;
+	Choice(normal: number, ...items: DiagramNode[]): Choice;
+	HorizontalChoice(...items: DiagramNode[]): HorizontalChoice;
+	MultipleChoice(normal: number, type: MultipleChoiceType, ...items: DiagramNode[]): MultipleChoice;
+	Optional(item: DiagramNode, skip?: SkipOption): Choice;
+	OneOrMore(item: DiagramNode, rep?: DiagramNode): OneOrMore;
+	ZeroOrMore(item: DiagramNode, rep?: DiagramNode, skip?: SkipOption): Choice;
+	Group(item: DiagramNode, label?: DiagramNode): Group;
+	Start(options?: StartOptions): Start;
+	End(options?: EndOptions): End;
+	Terminal(text: string, options?: LeafOptions): Terminal;
+	NonTerminal(text: string, options?: LeafOptions): NonTerminal;
+	Comment(text: string, options?: LeafOptions): Comment;
+	Skip(): Skip;
+	Block(options?: BlockOptions): Block;
+}
+
+declare const funcs: RailroadFunctions;
+export default funcs;

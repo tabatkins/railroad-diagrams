@@ -1,6 +1,6 @@
 <!doctype html>
 <title>Railroad Diagram Generator</title>
-<link href="railroad.css" rel=stylesheet>
+<link href="../js/railroad.css" rel=stylesheet>
 <style>
 /* latin-ext */
 @font-face {
@@ -48,7 +48,7 @@ textarea {
 </ul>
 
 <script type=module>
-import rr, * as rrClass from "./railroad.js";
+import rr, * as rrClass from "../js/railroad.js";
 Object.assign(window, rr);
 window.rrOptions = rrClass.Options;
 console.log(rr);
@@ -62,19 +62,19 @@ find('.info').addEventListener('input', _=>process(), false);
 
 function initialProcess() {
 	if(location.hash && location.hash.length > 1) {
-		const code = decodeURIComponent(location.hash.substr(1));
+		const code = decodeURIComponent(location.hash.slice(1));
 		const input = find('.input');
-		input.textContent = code;
+		input.value = code;
 	}
 	process();
 }
 
 function hashProcess() {
 	if(location.hash && location.hash.length > 1) {
-		const code = decodeURIComponent(location.hash.substr(1));
+		const code = decodeURIComponent(location.hash.slice(1));
 		const input = find('.input');
 		if(input.value != code) {
-			input.textContent = code;
+			input.value = code;
 			process(code);
 		}
 	}
@@ -83,11 +83,11 @@ function hashProcess() {
 function process(input) {
 	if(!input) input = find('.input').value;
 	const outputType = find('#option-type').value;
-	rrOptions.VS = parseInt(find("#option-vs").value, 10);
-	rrOptions.AR = parseInt(find("#option-ar").value, 10);
+	rrOptions.VS = parseFloat(find("#option-vs").value);
+	rrOptions.AR = parseFloat(find("#option-ar").value);
 	rrOptions.STROKE_ODD_PIXEL_LENGTH = find("#option-odd-stroke").checked;
-	rrOptions.CHAR_WIDTH = parseInt(find("#option-char-width").value, 10);
-	rrOptions.COMMENT_CHAR_WIDTH = parseInt(find("#option-comment-width").value, 10);
+	rrOptions.CHAR_WIDTH = parseFloat(find("#option-char-width").value);
+	rrOptions.COMMENT_CHAR_WIDTH = parseFloat(find("#option-comment-width").value);
 	rrOptions.INTERNAL_ALIGNMENT = find("#option-alignment").value;
 	try {
 		var result = eval(input).format();

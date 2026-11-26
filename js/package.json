@@ -1,0 +1,52 @@
+{
+  "name": "railroad-diagrams",
+  "version": "3.0.1",
+  "description": "A small JS+SVG library for drawing railroad syntax diagrams.",
+  "type": "module",
+  "main": "./railroad.js",
+  "types": "./railroad.d.ts",
+  "exports": {
+    ".": {
+      "types": "./railroad.d.ts",
+      "import": "./railroad.js",
+      "default": "./railroad.js"
+    },
+    "./railroad.css": "./railroad.css",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "railroad.js",
+    "railroad.css",
+    "railroad.d.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "prepublishOnly": "npm test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tabatkins/railroad-diagrams.git",
+    "directory": "js"
+  },
+  "keywords": [
+    "railroad",
+    "syntax",
+    "diagrams",
+    "grammar",
+    "svg"
+  ],
+  "author": "Tab Atkins-Bittner",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/tabatkins/railroad-diagrams/issues"
+  },
+  "homepage": "https://github.com/tabatkins/railroad-diagrams",
+  "publishConfig": {
+    "access": "public"
+  }
+}
