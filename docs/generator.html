@@ -1,6 +1,14 @@
 <!doctype html>
+<meta charset="utf-8">
 <title>Railroad Diagram Generator</title>
 <link href="../js/railroad.css" rel=stylesheet>
+<script type="importmap">
+{
+  "imports": {
+    "kdljs": "https://esm.sh/kdljs@0.3.0"
+  }
+}
+</script>
 <style>
 /* latin-ext */
 @font-face {
@@ -27,6 +35,13 @@ textarea {
 <div class='output-image'></div>
 <textarea class='output-text' readonly></textarea>
 <ul class=info>
+	<li><label>Input syntax?
+		<select id=option-input-syntax>
+			<option value=js>JavaScript</option>
+			<option value=dsl>Bikeshed DSL</option>
+			<option value=kdl>KDL</option>
+			<option value=auto>Auto (DSL / KDL)</option>
+		</select></label>
 	<li><label><input type=number min=1 value=8 width=3 id=option-vs> Minimum vertical separation between lines (in px)?</label>
 	<li><label><input type=number min=2 value=10 id=option-ar> Arc radius for corners (in px)?</label>
 	<li><label><input type=number min=1 value=8.5 step=.5 id=option-char-width> Average width of characters in "normal" (Terminal/NonTerminal) text (in px)?</label>
@@ -41,47 +56,136 @@ textarea {
 	<li><label><input type=checkbox id=option-odd-stroke checked> Is the stroke width an odd number of px? (Yes, in the default styles.)
 	<li><label>Output type?
 		<select id=option-type>
-			<option value=svg>SVG
-			<option value=standalone>Standalone SVG
-			<option value=text>Text
+			<option value=svg>SVG</option>
+			<option value=standalone>Standalone SVG</option>
+			<option value=text>Text</option>
 		</select></label>
 </ul>
 
 <script type=module>
 import rr, * as rrClass from "../js/railroad.js";
+import { detectSyntax, parseDsl } from "../js/dsl.js";
+
 Object.assign(window, rr);
 window.rrOptions = rrClass.Options;
 console.log(rr);
 
+const DEFAULT_EXAMPLES = {
+	js: `Diagram(
+  Optional('+', 'skip'),
+  Choice(0,
+    NonTerminal('name-start char'),
+    NonTerminal('escape')),
+  ZeroOrMore(
+    Choice(0,
+      NonTerminal('name char'),
+      NonTerminal('escape'))))`,
+	dsl: `Opt: skip
+  T: +
+Choice: 0
+  N: name-start char
+  N: escape
+ZeroOrMore:
+  Choice: 0
+    N: name char
+    N: escape`,
+	kdl: `opt skip {
+  t "+"
+}
+choice 0 {
+  n "name-start char"
+  n escape
+}
+zero-or-more {
+  choice 0 {
+    n "name char"
+    n escape
+  }
+}`,
+};
+const DEFAULT_SET = new Set(Object.values(DEFAULT_EXAMPLES).map((s) => s.trim()));
+
+let parserModPromise = null;
+function loadKdlParser() {
+	if (!parserModPromise) {
+		parserModPromise = import("../js/parser.js").catch((err) => {
+			parserModPromise = null;
+			throw new Error(`Failed to load KDL parser (kdljs): ${err.message}`);
+		});
+	}
+	return parserModPromise;
+}
+
 const find = document.querySelector.bind(document);
 
-find('.input').addEventListener('input', e=>process(e.target.value), false);
+find('.input').addEventListener('input', (e) => process(e.target.value), false);
+find('#option-input-syntax').addEventListener('change', onSyntaxChange, false);
 document.addEventListener('DOMContentLoaded', initialProcess, false);
 window.addEventListener('hashchange', hashProcess, false);
-find('.info').addEventListener('input', _=>process(), false);
+find('.info').addEventListener('input', (e) => {
+	if (e.target.id !== 'option-input-syntax') process();
+}, false);
+
+function parseHash() {
+	if (!location.hash || location.hash.length <= 1) {
+		return null;
+	}
+	const raw = location.hash.slice(1);
+	for (const prefix of ['dsl', 'kdl', 'auto']) {
+		if (raw.startsWith(`${prefix}:`)) {
+			return { syntax: prefix, code: decodeURIComponent(raw.slice(prefix.length + 1)) };
+		}
+	}
+	return { syntax: 'js', code: decodeURIComponent(raw) };
+}
+
+function buildHash(syntax, code) {
+	if (syntax === 'js') {
+		return '#' + encodeURIComponent(code);
+	}
+	return `#${syntax}:${encodeURIComponent(code)}`;
+}
+
+function onSyntaxChange() {
+	const syntax = find('#option-input-syntax').value;
+	const inputEl = find('.input');
+	const trimmed = inputEl.value.trim();
+	if (!trimmed || DEFAULT_SET.has(trimmed)) {
+		const targetExample = syntax === 'auto' ? DEFAULT_EXAMPLES.kdl : DEFAULT_EXAMPLES[syntax];
+		if (targetExample) {
+			inputEl.value = targetExample;
+		}
+	}
+	process();
+}
 
 function initialProcess() {
-	if(location.hash && location.hash.length > 1) {
-		const code = decodeURIComponent(location.hash.slice(1));
-		const input = find('.input');
-		input.value = code;
+	const parsed = parseHash();
+	if (parsed) {
+		find('#option-input-syntax').value = parsed.syntax;
+		find('.input').value = parsed.code;
 	}
 	process();
 }
 
 function hashProcess() {
-	if(location.hash && location.hash.length > 1) {
-		const code = decodeURIComponent(location.hash.slice(1));
-		const input = find('.input');
-		if(input.value != code) {
-			input.value = code;
-			process(code);
-		}
+	const parsed = parseHash();
+	if (!parsed) return;
+	const inputEl = find('.input');
+	const syntaxEl = find('#option-input-syntax');
+	if (inputEl.value !== parsed.code || syntaxEl.value !== parsed.syntax) {
+		syntaxEl.value = parsed.syntax;
+		inputEl.value = parsed.code;
+		process(parsed.code);
 	}
 }
 
-function process(input) {
-	if(!input) input = find('.input').value;
+let renderSeq = 0;
+
+async function process(input) {
+	const seq = ++renderSeq;
+	if (input === undefined) input = find('.input').value;
+	const inputSyntax = find('#option-input-syntax').value;
 	const outputType = find('#option-type').value;
 	rrOptions.VS = parseFloat(find("#option-vs").value);
 	rrOptions.AR = parseFloat(find("#option-ar").value);
@@ -89,18 +193,44 @@ function process(input) {
 	rrOptions.CHAR_WIDTH = parseFloat(find("#option-char-width").value);
 	rrOptions.COMMENT_CHAR_WIDTH = parseFloat(find("#option-comment-width").value);
 	rrOptions.INTERNAL_ALIGNMENT = find("#option-alignment").value;
+
+	let result;
 	try {
-		var result = eval(input).format();
-		location.hash = "#" + encodeURIComponent(input);
+		if (inputSyntax === 'js') {
+			result = eval(input).format();
+		} else if (inputSyntax === 'dsl') {
+			result = parseDsl(input).format();
+		} else if (inputSyntax === 'kdl') {
+			const { parseKdl } = await loadKdlParser();
+			if (seq !== renderSeq) return;
+			result = parseKdl(input).format();
+		} else if (inputSyntax === 'auto') {
+			const detected = detectSyntax(input);
+			if (detected === 'dsl') {
+				result = parseDsl(input).format();
+			} else {
+				const { parseKdl } = await loadKdlParser();
+				if (seq !== renderSeq) return;
+				result = parseKdl(input).format();
+			}
+		} else {
+			throw new Error(`Unknown input syntax '${inputSyntax}'.`);
+		}
+		const newHash = buildHash(inputSyntax, input);
+		if (location.hash !== newHash) {
+			location.hash = newHash;
+		}
 	} catch (e) {
-		find('.output-text').textContent = "Invalid input.\n" + e
+		if (seq !== renderSeq) return;
+		find('.output-text').textContent = "Invalid input.\n" + e;
 		throw e;
 	}
-	if(outputType == "svg" || outputType == "standalone") {
+
+	if (outputType == "svg" || outputType == "standalone") {
 		find('.output-image').innerHTML = '';
 		result.addTo(find('.output-image'));
 		find('.output-text').textContent = outputType == "standalone" ? result.toStandalone() : result.toString();
-	} else if(outputType == "text") {
+	} else if (outputType == "text") {
 		find('.output-text').textContent = result.toText();
 		find('.output-image').innerHTML = '';
 	} else {
@@ -135,8 +265,12 @@ function process(input) {
 .info {
 	grid-area: info;
 }
-.info input[type=number], .info select {
-	width:  60px;
-	box-sizing:  border-box;
+.info input[type=number] {
+	width: 60px;
+	box-sizing: border-box;
+}
+.info select {
+	min-width: 60px;
+	box-sizing: border-box;
 }
 </style>

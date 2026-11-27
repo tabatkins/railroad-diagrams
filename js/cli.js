@@ -1,21 +1,23 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
-import rr, { Diagram, TextDiagram } from "./railroad.js";
+import rr, { Diagram, TextDiagram, parse } from "./index.js";
 
 const MODES = new Set(["svg", "standalone", "unicode", "ascii"]);
+const SYNTAXES = new Set(["expr", "auto", "dsl", "kdl"]);
 
 function printUsage(stream = process.stderr) {
 	stream.write(
-		"Usage: railroad-diagrams [svg|standalone|unicode|ascii] [-e EXPR]\n" +
+		"Usage: railroad-diagrams [svg|standalone|unicode|ascii] [-s expr|auto|dsl|kdl] [-e SOURCE]\n" +
 			"\n" +
-			"Render a JavaScript railroad diagram expression to SVG or text.\n" +
-			"Reads the expression from stdin if -e/--expr is omitted.\n",
+			"Render a railroad diagram expression, Bikeshed DSL, or KDL 2.0 source to SVG or text.\n" +
+			"Reads from stdin if -e/--expr is omitted.\n",
 	);
 }
 
 export function runCli(argv = process.argv.slice(2), stdin = null) {
 	let mode = "svg";
+	let syntax = "expr";
 	let expr = null;
 	let modeSet = false;
 
@@ -24,6 +26,14 @@ export function runCli(argv = process.argv.slice(2), stdin = null) {
 		if (arg === "-h" || arg === "--help") {
 			printUsage(process.stdout);
 			return 0;
+		} else if (arg === "-s" || arg === "--syntax") {
+			if (i + 1 >= argv.length) {
+				throw new Error(`${arg} requires a syntax argument.`);
+			}
+			syntax = argv[++i];
+			if (!SYNTAXES.has(syntax)) {
+				throw new Error(`Unknown syntax '${syntax}'; expected expr, auto, dsl, or kdl.`);
+			}
 		} else if (arg === "-e" || arg === "--expr") {
 			if (i + 1 >= argv.length) {
 				throw new Error(`${arg} requires an expression argument.`);
@@ -38,13 +48,17 @@ export function runCli(argv = process.argv.slice(2), stdin = null) {
 	}
 
 	const source = expr !== null ? expr : (stdin !== null ? stdin : fs.readFileSync(0, "utf8"));
-	const argNames = Object.keys(rr);
-	const argValues = Object.values(rr);
-	const fn = new Function(...argNames, `"use strict"; return (${source});`);
-	const diagram = fn(...argValues);
-
-	if (!(diagram instanceof Diagram)) {
-		throw new TypeError("Expression must evaluate to a Diagram.");
+	let diagram;
+	if (syntax === "expr") {
+		const argNames = Object.keys(rr);
+		const argValues = Object.values(rr);
+		const fn = new Function(...argNames, `"use strict"; return (${source});`);
+		diagram = fn(...argValues);
+		if (!(diagram instanceof Diagram)) {
+			throw new TypeError("Expression must evaluate to a Diagram.");
+		}
+	} else {
+		diagram = parse(source, syntax);
 	}
 
 	if (mode === "svg") {

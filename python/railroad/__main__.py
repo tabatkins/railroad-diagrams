@@ -21,17 +21,27 @@ def main(argv: list[str] | None = None) -> int:
         help="Output format (default: svg).",
     )
     parser.add_argument(
+        "-s",
+        "--syntax",
+        default="expr",
+        choices=["expr", "auto", "dsl", "kdl"],
+        help="Input syntax (default: expr).",
+    )
+    parser.add_argument(
         "-e",
         "--expr",
-        help="Python expression producing a Diagram (reads from stdin if omitted).",
+        help="Diagram source string (reads from stdin if omitted).",
     )
     args = parser.parse_args(argv)
 
     source = args.expr if args.expr is not None else sys.stdin.read()
-    namespace = {name: getattr(railroad, name) for name in railroad.__all__}
-    diagram = eval(source, {"__builtins__": {}}, namespace)  # noqa: S307
-    if not isinstance(diagram, railroad.Diagram):
-        raise TypeError(f"Expression must evaluate to a Diagram, got {type(diagram).__name__}.")
+    if args.syntax == "expr":
+        namespace = {name: getattr(railroad, name) for name in railroad.__all__}
+        diagram = eval(source, {"__builtins__": {}}, namespace)  # noqa: S307
+        if not isinstance(diagram, railroad.Diagram):
+            raise TypeError(f"Expression must evaluate to a Diagram, got {type(diagram).__name__}.")
+    else:
+        diagram = railroad.parse(source, syntax=args.syntax)
 
     if args.mode == "svg":
         diagram.writeSvg(sys.stdout.write)

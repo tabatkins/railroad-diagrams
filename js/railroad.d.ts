@@ -3,6 +3,8 @@ export type DiagramType = "simple" | "complex";
 export type MultipleChoiceType = "any" | "all";
 export type SkipOption = boolean | "skip";
 export type DiagramNode = string | DiagramItem;
+export type Syntax = "auto" | "dsl" | "kdl" | "bikeshed";
+export type DetectedSyntax = "dsl" | "kdl";
 
 export interface RailroadOptions {
 	DEBUG: boolean;
@@ -275,6 +277,16 @@ export interface RailroadFunctions {
 	Skip(): Skip;
 	Block(options?: BlockOptions): Block;
 }
+
+export declare class ParseError extends Error {
+	line: number | null;
+	constructor(message: string, options?: { line?: number | null });
+}
+
+export declare function detectSyntax(source: string): DetectedSyntax;
+export declare function parseDsl(source: string): Diagram;
+export declare function parseKdl(source: string): Diagram;
+export declare function parse(source: string, syntax?: Syntax): Diagram;
 
 declare const funcs: RailroadFunctions;
 export default funcs;

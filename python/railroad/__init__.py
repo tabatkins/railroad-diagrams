@@ -34,6 +34,7 @@ __all__ = [
     "Optional",
     "OptionalSequence",
     "Options",
+    "ParseError",
     "Path",
     "Sequence",
     "Skip",
@@ -44,11 +45,15 @@ __all__ = [
     "TextDiagram",
     "ZeroOrMore",
     "addDebug",
+    "detectSyntax",
     "determineGaps",
     "doubleenumerate",
     "escapeAttr",
     "escapeHtml",
     "formatNum",
+    "parse",
+    "parseDsl",
+    "parseKdl",
     "wrapString",
 ]
 
@@ -2590,3 +2595,11 @@ class TextDiagram:
 
 # Default to Unicode box characters, they're much prettier than raw ASCII.
 TextDiagram.setFormatting(TextDiagram.PARTS_UNICODE)
+
+from .parser import (  # noqa: E402
+    ParseError,
+    detectSyntax,
+    parse,
+    parseDsl,
+    parseKdl,
+)

@@ -3,7 +3,7 @@
   "version": "3.0.1",
   "description": "A small JS+SVG library for drawing railroad syntax diagrams.",
   "type": "module",
-  "main": "./railroad.js",
+  "main": "./index.js",
   "types": "./railroad.d.ts",
   "bin": {
     "railroad-diagrams": "./cli.js"
@@ -11,14 +11,32 @@
   "exports": {
     ".": {
       "types": "./railroad.d.ts",
+      "import": "./index.js",
+      "default": "./index.js"
+    },
+    "./railroad.js": {
+      "types": "./railroad.d.ts",
       "import": "./railroad.js",
       "default": "./railroad.js"
+    },
+    "./dsl": {
+      "types": "./railroad.d.ts",
+      "import": "./dsl.js",
+      "default": "./dsl.js"
+    },
+    "./parser": {
+      "types": "./railroad.d.ts",
+      "import": "./parser.js",
+      "default": "./parser.js"
     },
     "./railroad.css": "./railroad.css",
     "./package.json": "./package.json"
   },
   "files": [
     "cli.js",
+    "index.js",
+    "dsl.js",
+    "parser.js",
     "railroad.js",
     "railroad.css",
     "railroad.d.ts",
@@ -52,5 +70,8 @@
   "homepage": "https://github.com/tabatkins/railroad-diagrams",
   "publishConfig": {
     "access": "public"
+  },
+  "dependencies": {
+    "kdljs": "^0.3.0"
   }
 }

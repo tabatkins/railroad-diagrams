@@ -1,0 +1,559 @@
+import { parse as parseKdlDoc } from "kdljs";
+import {
+	AlternatingSequence,
+	Block,
+	Choice,
+	Comment,
+	ComplexDiagram,
+	Diagram,
+	End,
+	Group,
+	HorizontalChoice,
+	MultipleChoice,
+	NonTerminal,
+	OneOrMore,
+	Optional,
+	OptionalSequence,
+	Sequence,
+	Skip,
+	Stack,
+	Start,
+	Style,
+	Terminal,
+	ZeroOrMore,
+} from "./railroad.js";
+import { ParseError, detectSyntax, parseDsl, _lookupCommand } from "./dsl.js";
+
+export { ParseError, detectSyntax, parseDsl };
+
+const _PROPS_TYPE = new Set(["type"]);
+const _PROPS_LEAF = new Set(["href", "title", "cls", "class"]);
+const _PROPS_START = new Set(["type", "label"]);
+const _PROPS_BLOCK = new Set(["width", "up", "height", "down", "needsSpace", "needs-space"]);
+const _PROPS_CHOICE = new Set(["default", "normal"]);
+const _PROPS_MULTI_CHOICE = new Set(["default", "normal", "type"]);
+const _PROPS_SKIP = new Set(["skip"]);
+const _PROPS_LABEL = new Set(["label"]);
+
+function _kdlRejectProps(props, cmd) {
+	if (!props) return;
+	for (const key in props) {
+		if (Object.hasOwn(props, key)) {
+			throw new ParseError(`${cmd} does not accept property '${key}'.`);
+		}
+	}
+}
+
+function _kdlCheckNoExtraProps(props, allowed, cmd) {
+	if (!props) return;
+	for (const key in props) {
+		if (Object.hasOwn(props, key) && !allowed.has(key)) {
+			throw new ParseError(`${cmd} does not accept property '${key}'.`);
+		}
+	}
+}
+
+function _kdlExpectStr(val, context) {
+	if (typeof val !== "string") {
+		throw new ParseError(`${context} must be a string, got ${typeof val}.`);
+	}
+	return val;
+}
+
+function _kdlExpectInt(val, context) {
+	if (typeof val === "number" && Number.isInteger(val)) {
+		return val;
+	}
+	throw new ParseError(`${context} must be an integer, got ${JSON.stringify(val)}.`);
+}
+
+function _kdlExpectNumber(val, context) {
+	if (typeof val === "number" && Number.isFinite(val)) {
+		return val;
+	}
+	throw new ParseError(`${context} must be a finite number, got ${JSON.stringify(val)}.`);
+}
+
+function _kdlExpectBool(val, context) {
+	if (typeof val !== "boolean") {
+		throw new ParseError(`${context} must be a boolean, got ${JSON.stringify(val)}.`);
+	}
+	return val;
+}
+
+function _kdlExpectSkip(val, cmd) {
+	if (typeof val === "boolean") {
+		return val;
+	}
+	if (val === "skip") {
+		return true;
+	}
+	throw new ParseError(`${cmd} skip option must be a boolean or 'skip', got ${JSON.stringify(val)}.`);
+}
+
+function _buildKdlChildren(children) {
+	const len = children.length;
+	const out = new Array(len);
+	for (let i = 0; i < len; i++) {
+		out[i] = _buildKdlItem(children[i]);
+	}
+	return out;
+}
+
+function _buildKdlDiagramNode(node, canonical) {
+	const args = node.values || [];
+	const props = node.properties || {};
+	const items = _buildKdlChildren(node.children || []);
+
+	if (canonical === "ComplexDiagram") {
+		if (args.length) {
+			throw new ParseError("ComplexDiagram does not accept positional arguments.");
+		}
+		_kdlRejectProps(props, "ComplexDiagram");
+		return new ComplexDiagram(...items);
+	}
+
+	_kdlCheckNoExtraProps(props, _PROPS_TYPE, "Diagram");
+	if (args.length > 1) {
+		throw new ParseError("Diagram accepts at most one positional argument ('simple' or 'complex').");
+	}
+	if (args.length && Object.hasOwn(props, "type")) {
+		throw new ParseError("Diagram cannot specify both a positional type argument and a 'type' property.");
+	}
+	let diagramType = "simple";
+	if (args.length) {
+		diagramType = _kdlExpectStr(args[0], "Diagram type");
+	} else if (Object.hasOwn(props, "type")) {
+		diagramType = _kdlExpectStr(props.type, "Diagram 'type'");
+	}
+
+	if (diagramType === "simple") {
+		return new Diagram(...items);
+	}
+	if (diagramType === "complex") {
+		return new ComplexDiagram(...items);
+	}
+	throw new ParseError(`Diagram type must be 'simple' or 'complex', got ${JSON.stringify(diagramType)}.`);
+}
+
+function _buildKdlLeaf(cmd, LeafClass, args, props, children) {
+	if (children.length) {
+		throw new ParseError(`${cmd} nodes cannot have children.`);
+	}
+	if (args.length !== 1) {
+		throw new ParseError(`${cmd} requires exactly one text argument.`);
+	}
+	const text = _kdlExpectStr(args[0], `${cmd} text`);
+	let hasProps = false;
+	for (const key in props) {
+		if (Object.hasOwn(props, key)) {
+			hasProps = true;
+			if (!_PROPS_LEAF.has(key)) {
+				throw new ParseError(`${cmd} does not accept property '${key}'.`);
+			}
+		}
+	}
+	if (!hasProps) {
+		return new LeafClass(text);
+	}
+	if (Object.hasOwn(props, "cls") && Object.hasOwn(props, "class")) {
+		throw new ParseError(`${cmd} cannot specify both 'cls' and 'class' properties.`);
+	}
+	const href = Object.hasOwn(props, "href") ? _kdlExpectStr(props.href, `${cmd} 'href'`) : undefined;
+	const title = Object.hasOwn(props, "title") ? _kdlExpectStr(props.title, `${cmd} 'title'`) : undefined;
+	const clsRaw = Object.hasOwn(props, "cls") ? props.cls : Object.hasOwn(props, "class") ? props.class : undefined;
+	const cls = clsRaw !== undefined ? _kdlExpectStr(clsRaw, `${cmd} 'cls'`) : "";
+	return new LeafClass(text, { href, title, cls });
+}
+
+function _buildKdlItem(node, entry = undefined) {
+	if (entry === undefined) {
+		entry = _lookupCommand(node.name);
+	}
+	if (entry === undefined) {
+		throw new ParseError(`Unknown node '${node.name}'.`);
+	}
+	const cmd = entry.canonical;
+
+	const args = node.values || [];
+	const props = node.properties || {};
+	const children = node.children || [];
+
+	switch (cmd) {
+		case "Terminal":
+			return _buildKdlLeaf("Terminal", Terminal, args, props, children);
+		case "NonTerminal":
+			return _buildKdlLeaf("NonTerminal", NonTerminal, args, props, children);
+		case "Comment":
+			return _buildKdlLeaf("Comment", Comment, args, props, children);
+
+		case "Sequence":
+			if (args.length) {
+				throw new ParseError("Sequence does not accept positional arguments.");
+			}
+			_kdlRejectProps(props, "Sequence");
+			if (!children.length) {
+				throw new ParseError("Sequence requires at least one child.");
+			}
+			return new Sequence(..._buildKdlChildren(children));
+
+		case "Choice": {
+			_kdlCheckNoExtraProps(props, _PROPS_CHOICE, "Choice");
+			if (Object.hasOwn(props, "default") && Object.hasOwn(props, "normal")) {
+				throw new ParseError("Choice cannot specify both 'default' and 'normal'.");
+			}
+			if (args.length > 1) {
+				throw new ParseError("Choice accepts at most one positional argument (default index).");
+			}
+			if (args.length && (Object.hasOwn(props, "default") || Object.hasOwn(props, "normal"))) {
+				throw new ParseError("Choice cannot specify both a positional index and a 'default'/'normal' property.");
+			}
+			let def = 0;
+			if (args.length) {
+				def = _kdlExpectInt(args[0], "Choice index");
+			} else if (Object.hasOwn(props, "default")) {
+				def = _kdlExpectInt(props.default, "Choice 'default'");
+			} else if (Object.hasOwn(props, "normal")) {
+				def = _kdlExpectInt(props.normal, "Choice 'normal'");
+			}
+			if (!children.length) {
+				throw new ParseError("Choice requires at least one child.");
+			}
+			if (def < 0 || def >= children.length) {
+				throw new ParseError(`Choice index ${def} is out of range for ${children.length} children.`);
+			}
+			return new Choice(def, ..._buildKdlChildren(children));
+		}
+
+		case "Optional": {
+			_kdlCheckNoExtraProps(props, _PROPS_SKIP, "Optional");
+			if (args.length > 1) {
+				throw new ParseError("Optional accepts at most one positional argument ('skip' or boolean).");
+			}
+			if (args.length && Object.hasOwn(props, "skip")) {
+				throw new ParseError("Optional cannot specify both a positional argument and a 'skip' property.");
+			}
+			let skip = false;
+			if (args.length) {
+				skip = _kdlExpectSkip(args[0], "Optional");
+			} else if (Object.hasOwn(props, "skip")) {
+				skip = _kdlExpectSkip(props.skip, "Optional");
+			}
+			if (children.length !== 1) {
+				throw new ParseError("Optional requires exactly one child.");
+			}
+			return new Optional(_buildKdlItem(children[0]), skip);
+		}
+
+		case "Stack":
+			if (args.length) {
+				throw new ParseError("Stack does not accept positional arguments.");
+			}
+			_kdlRejectProps(props, "Stack");
+			if (!children.length) {
+				throw new ParseError("Stack requires at least one child.");
+			}
+			return new Stack(..._buildKdlChildren(children));
+
+		case "OneOrMore":
+			if (args.length) {
+				throw new ParseError("OneOrMore does not accept positional arguments.");
+			}
+			_kdlRejectProps(props, "OneOrMore");
+			if (children.length < 1 || children.length > 2) {
+				throw new ParseError("OneOrMore requires one or two children.");
+			}
+			return new OneOrMore(..._buildKdlChildren(children));
+
+		case "ZeroOrMore": {
+			_kdlCheckNoExtraProps(props, _PROPS_SKIP, "ZeroOrMore");
+			if (args.length > 1) {
+				throw new ParseError("ZeroOrMore accepts at most one positional argument ('skip' or boolean).");
+			}
+			if (args.length && Object.hasOwn(props, "skip")) {
+				throw new ParseError("ZeroOrMore cannot specify both a positional argument and a 'skip' property.");
+			}
+			let skip = false;
+			if (args.length) {
+				skip = _kdlExpectSkip(args[0], "ZeroOrMore");
+			} else if (Object.hasOwn(props, "skip")) {
+				skip = _kdlExpectSkip(props.skip, "ZeroOrMore");
+			}
+			if (children.length < 1 || children.length > 2) {
+				throw new ParseError("ZeroOrMore requires one or two children.");
+			}
+			const built = _buildKdlChildren(children);
+			const repeat = built.length === 2 ? built[1] : undefined;
+			return new ZeroOrMore(built[0], repeat, skip);
+		}
+
+		case "Skip":
+			if (args.length) {
+				throw new ParseError("Skip does not accept arguments.");
+			}
+			_kdlRejectProps(props, "Skip");
+			if (children.length) {
+				throw new ParseError("Skip nodes cannot have children.");
+			}
+			return new Skip();
+
+		case "Group": {
+			_kdlCheckNoExtraProps(props, _PROPS_LABEL, "Group");
+			if (args.length > 1) {
+				throw new ParseError("Group accepts at most one positional argument (label).");
+			}
+			if (args.length && Object.hasOwn(props, "label")) {
+				throw new ParseError("Group cannot specify both a positional label argument and a 'label' property.");
+			}
+			let groupLabel = null;
+			if (args.length) {
+				groupLabel = _kdlExpectStr(args[0], "Group label");
+			} else if (Object.hasOwn(props, "label")) {
+				groupLabel = _kdlExpectStr(props.label, "Group 'label'");
+			}
+			if (groupLabel !== null) {
+				if (children.length !== 1) {
+					throw new ParseError("Group with a label argument/property requires exactly one child.");
+				}
+				return new Group(_buildKdlItem(children[0]), groupLabel);
+			}
+			if (children.length < 1 || children.length > 2) {
+				throw new ParseError("Group requires one or two children.");
+			}
+			const built = _buildKdlChildren(children);
+			return new Group(built[0], built.length === 2 ? built[1] : undefined);
+		}
+
+		case "Diagram":
+		case "ComplexDiagram":
+			throw new ParseError(`${cmd} cannot be nested inside another node.`);
+
+		case "Start": {
+			if (children.length) {
+				throw new ParseError("Start nodes cannot have children.");
+			}
+			_kdlCheckNoExtraProps(props, _PROPS_START, "Start");
+			if (args.length > 1) {
+				throw new ParseError("Start accepts at most one positional argument (label).");
+			}
+			if (args.length && Object.hasOwn(props, "label")) {
+				throw new ParseError("Start cannot specify both a positional label argument and a 'label' property.");
+			}
+			const startType = Object.hasOwn(props, "type") ? _kdlExpectStr(props.type, "Start 'type'") : "simple";
+			if (startType !== "simple" && startType !== "complex") {
+				throw new ParseError(`Start type must be 'simple' or 'complex', got ${JSON.stringify(startType)}.`);
+			}
+			let label;
+			if (args.length) {
+				label = _kdlExpectStr(args[0], "Start label");
+			} else if (Object.hasOwn(props, "label")) {
+				label = _kdlExpectStr(props.label, "Start 'label'");
+			}
+			return new Start({ type: startType, label: label || undefined });
+		}
+
+		case "End": {
+			if (children.length) {
+				throw new ParseError("End nodes cannot have children.");
+			}
+			_kdlCheckNoExtraProps(props, _PROPS_TYPE, "End");
+			if (args.length > 1) {
+				throw new ParseError("End accepts at most one positional argument ('simple' or 'complex').");
+			}
+			if (args.length && Object.hasOwn(props, "type")) {
+				throw new ParseError("End cannot specify both a positional type argument and a 'type' property.");
+			}
+			let endType = "simple";
+			if (args.length) {
+				endType = _kdlExpectStr(args[0], "End type");
+			} else if (Object.hasOwn(props, "type")) {
+				endType = _kdlExpectStr(props.type, "End 'type'");
+			}
+			if (endType !== "simple" && endType !== "complex") {
+				throw new ParseError(`End type must be 'simple' or 'complex', got ${JSON.stringify(endType)}.`);
+			}
+			return new End({ type: endType });
+		}
+
+		case "Block": {
+			if (children.length) {
+				throw new ParseError("Block nodes cannot have children.");
+			}
+			if (args.length) {
+				throw new ParseError("Block does not accept positional arguments.");
+			}
+			_kdlCheckNoExtraProps(props, _PROPS_BLOCK, "Block");
+			if (Object.hasOwn(props, "needsSpace") && Object.hasOwn(props, "needs-space")) {
+				throw new ParseError("Block cannot specify both 'needsSpace' and 'needs-space'.");
+			}
+			const opts = {};
+			if (Object.hasOwn(props, "width")) opts.width = _kdlExpectNumber(props.width, "Block 'width'");
+			if (Object.hasOwn(props, "up")) opts.up = _kdlExpectNumber(props.up, "Block 'up'");
+			if (Object.hasOwn(props, "height")) opts.height = _kdlExpectNumber(props.height, "Block 'height'");
+			if (Object.hasOwn(props, "down")) opts.down = _kdlExpectNumber(props.down, "Block 'down'");
+			if (Object.hasOwn(props, "needsSpace")) {
+				opts.needsSpace = _kdlExpectBool(props.needsSpace, "Block 'needsSpace'");
+			} else if (Object.hasOwn(props, "needs-space")) {
+				opts.needsSpace = _kdlExpectBool(props["needs-space"], "Block 'needs-space'");
+			}
+			return new Block(opts);
+		}
+
+		case "Style":
+			if (children.length) {
+				throw new ParseError("Style nodes cannot have children.");
+			}
+			_kdlRejectProps(props, "Style");
+			if (args.length !== 1) {
+				throw new ParseError("Style requires exactly one CSS string argument.");
+			}
+			return new Style(_kdlExpectStr(args[0], "Style css"));
+
+		case "OptionalSequence":
+			if (args.length) {
+				throw new ParseError("OptionalSequence does not accept positional arguments.");
+			}
+			_kdlRejectProps(props, "OptionalSequence");
+			if (!children.length) {
+				throw new ParseError("OptionalSequence requires at least one child.");
+			}
+			return new OptionalSequence(..._buildKdlChildren(children));
+
+		case "AlternatingSequence":
+			if (args.length) {
+				throw new ParseError("AlternatingSequence does not accept positional arguments.");
+			}
+			_kdlRejectProps(props, "AlternatingSequence");
+			if (children.length !== 2) {
+				throw new ParseError("AlternatingSequence requires exactly two children.");
+			}
+			return new AlternatingSequence(_buildKdlItem(children[0]), _buildKdlItem(children[1]));
+
+		case "HorizontalChoice":
+			if (args.length) {
+				throw new ParseError("HorizontalChoice does not accept positional arguments.");
+			}
+			_kdlRejectProps(props, "HorizontalChoice");
+			if (!children.length) {
+				throw new ParseError("HorizontalChoice requires at least one child.");
+			}
+			return new HorizontalChoice(..._buildKdlChildren(children));
+
+		case "MultipleChoice": {
+			_kdlCheckNoExtraProps(props, _PROPS_MULTI_CHOICE, "MultipleChoice");
+			if (Object.hasOwn(props, "default") && Object.hasOwn(props, "normal")) {
+				throw new ParseError("MultipleChoice cannot specify both 'default' and 'normal'.");
+			}
+			if (args.length > 2) {
+				throw new ParseError("MultipleChoice accepts at most two positional arguments ([default] [type]).");
+			}
+
+			let posDefault = null;
+			let posType = null;
+			for (let i = 0; i < args.length; i++) {
+				const arg = args[i];
+				if (typeof arg === "string") {
+					if (posType !== null) {
+						throw new ParseError("MultipleChoice received multiple type arguments.");
+					}
+					posType = arg;
+				} else {
+					if (posDefault !== null) {
+						throw new ParseError("MultipleChoice received multiple index arguments.");
+					}
+					posDefault = _kdlExpectInt(arg, "MultipleChoice index");
+				}
+			}
+
+			if (posDefault !== null && (Object.hasOwn(props, "default") || Object.hasOwn(props, "normal"))) {
+				throw new ParseError("MultipleChoice cannot specify both a positional index and 'default'/'normal'.");
+			}
+			if (posType !== null && Object.hasOwn(props, "type")) {
+				throw new ParseError("MultipleChoice cannot specify both a positional type and a 'type' property.");
+			}
+
+			let def = 0;
+			if (posDefault !== null) {
+				def = posDefault;
+			} else if (Object.hasOwn(props, "default")) {
+				def = _kdlExpectInt(props.default, "MultipleChoice 'default'");
+			} else if (Object.hasOwn(props, "normal")) {
+				def = _kdlExpectInt(props.normal, "MultipleChoice 'normal'");
+			}
+
+			let mcType = "any";
+			if (posType !== null) {
+				mcType = posType;
+			} else if (Object.hasOwn(props, "type")) {
+				mcType = _kdlExpectStr(props.type, "MultipleChoice 'type'");
+			}
+
+			if (mcType !== "any" && mcType !== "all") {
+				throw new ParseError(`MultipleChoice type must be 'any' or 'all', got ${JSON.stringify(mcType)}.`);
+			}
+			if (!children.length) {
+				throw new ParseError("MultipleChoice requires at least one child.");
+			}
+			if (def < 0 || def >= children.length) {
+				throw new ParseError(`MultipleChoice index ${def} is out of range for ${children.length} children.`);
+			}
+			return new MultipleChoice(def, mcType, ..._buildKdlChildren(children));
+		}
+
+		default:
+			throw new ParseError(`Unknown node '${node.name}'.`);
+	}
+}
+
+export function parseKdl(source) {
+	const result = parseKdlDoc(source);
+	if (result.errors && result.errors.length > 0) {
+		const first = result.errors[0];
+		const line = first?.token?.startLine ?? null;
+		const msg = first?.message || String(first);
+		throw new ParseError(`Invalid KDL: ${msg}`, { line });
+	}
+	const nodes = result.output || [];
+	if (!nodes.length) {
+		return new Diagram();
+	}
+
+	if (nodes.length === 1) {
+		const firstEntry = _lookupCommand(nodes[0].name);
+		if (firstEntry !== undefined && (firstEntry.canonical === "Diagram" || firstEntry.canonical === "ComplexDiagram")) {
+			return _buildKdlDiagramNode(nodes[0], firstEntry.canonical);
+		}
+	}
+
+	const items = new Array(nodes.length);
+	for (let i = 0; i < nodes.length; i++) {
+		const node = nodes[i];
+		const entry = _lookupCommand(node.name);
+		if (entry !== undefined && (entry.canonical === "Diagram" || entry.canonical === "ComplexDiagram")) {
+			throw new ParseError(`${entry.canonical} must be the sole top-level node.`);
+		}
+		items[i] = _buildKdlItem(node, entry);
+	}
+	return new Diagram(...items);
+}
+
+export function parse(source, syntax = "auto") {
+	let mode;
+	if (syntax === "auto") {
+		mode = detectSyntax(source);
+	} else if (syntax === "dsl" || syntax === "kdl" || syntax === "bikeshed") {
+		mode = syntax;
+	} else {
+		mode = String(syntax).toLowerCase();
+		if (mode === "auto") {
+			mode = detectSyntax(source);
+		}
+	}
+	if (mode === "dsl" || mode === "bikeshed") {
+		return parseDsl(source);
+	}
+	if (mode === "kdl") {
+		return parseKdl(source);
+	}
+	throw new RangeError(`Unknown syntax ${JSON.stringify(syntax)}; expected 'auto', 'dsl', or 'kdl'.`);
+}

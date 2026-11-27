@@ -74,12 +74,51 @@ The `Diagram` class also has a few methods:
 CLI
 ---
 
-You can also render diagrams from the command line via `npx railroad-diagrams` (or `node cli.js`):
+You can also render diagrams from the command line via `npx railroad-diagrams` (or `node cli.js`), accepting JavaScript expressions (default), Bikeshed's indentation DSL (`-s dsl`), KDL 2.0 (`-s kdl`), or auto-detected DSL/KDL (`-s auto`):
 
 ```sh
 npx railroad-diagrams svg -e 'Diagram("foo", Choice(0, "bar", "baz"))'
-npx railroad-diagrams unicode -e 'Diagram("foo", Choice(0, "bar", "baz"))'
+npx railroad-diagrams unicode -s kdl -e 'choice 0 { t bar; t baz }'
 ```
+
+Parsing Text Syntaxes (DSL & KDL 2.0)
+-------------------------------------
+
+In addition to constructing diagrams programmatically, you can parse either [Bikeshed's indentation DSL](https://github.com/tabatkins/railroad-diagrams#indentation-dsl) or [KDL 2.0](https://github.com/tabatkins/railroad-diagrams#kdl-20). See the [Input Syntaxes](https://github.com/tabatkins/railroad-diagrams#input-syntaxes) section of the main README for the full grammar, supported commands/nodes, properties, and [auto-detection](https://github.com/tabatkins/railroad-diagrams#auto-detection) rules.
+
+```js
+import { parse, parseDsl, parseKdl, detectSyntax, ParseError } from "railroad-diagrams";
+
+// Auto-detect Bikeshed DSL vs KDL 2.0:
+const d1 = parse(`
+Stack:
+	Or: 1
+		T: --
+		Seq:
+			Opt: skip
+				T: -
+			N: ident
+`);
+
+const d2 = parse(`
+stack {
+	choice 1 {
+		t "--"
+		seq {
+			opt skip { t "-" }
+			n ident
+		}
+	}
+}
+`);
+```
+
+* `parse(source, syntax = "auto")`: parses `"dsl"` (`"bikeshed"`), `"kdl"`, or `"auto"` (auto-detect via `detectSyntax()`). Throws `ParseError` on invalid input.
+* `parseDsl(source)`: parses Bikeshed's significant-whitespace DSL (also available with zero dependencies via `railroad-diagrams/dsl`).
+* `parseKdl(source)`: parses KDL 2.0 via `kdljs` (supports `PascalCase`, `kebab-case`, and short aliases like `t`, `n`, `c`, `s`, `seq`, `or`, `opt`, `plus`, `star`).
+* `detectSyntax(source)`: returns `"dsl"` or `"kdl"`.
+* `ParseError`: `Error` subclass thrown on syntax or validation errors (with `.line`).
+* Zero-dependency core: `railroad-diagrams/railroad.js` exports the core diagram classes with no external dependencies (for direct browser `<script type="module">` usage without an import map).
 
 
 Components

@@ -71,12 +71,55 @@ Output methods on `Diagram` (and `.writeText()` / `.toText()` / `.toTextDiagram(
 CLI
 ---
 
-You can also render diagrams from the command line via `railroad-diagrams` (or `python -m railroad`):
+You can also render diagrams from the command line via `railroad-diagrams` (or `python -m railroad`), accepting Python expressions (default), Bikeshed's indentation DSL (`-s dsl`), KDL 2.0 (`-s kdl`), or auto-detected DSL/KDL (`-s auto`):
 
 ```sh
 railroad-diagrams svg -e 'Diagram("foo", Choice(0, "bar", "baz"))'
-railroad-diagrams unicode -e 'Diagram("foo", Choice(0, "bar", "baz"))'
+railroad-diagrams unicode -s dsl -e 'Choice: 0
+	T: bar
+	T: baz'
+railroad-diagrams svg -s kdl -e 'choice 0 { t bar; t baz }'
 ```
+
+Parsing Text Syntaxes (DSL & KDL 2.0)
+-------------------------------------
+
+In addition to constructing diagrams programmatically, you can parse either [Bikeshed's indentation DSL](https://github.com/tabatkins/railroad-diagrams#indentation-dsl) or [KDL 2.0](https://github.com/tabatkins/railroad-diagrams#kdl-20). See the [Input Syntaxes](https://github.com/tabatkins/railroad-diagrams#input-syntaxes) section of the main README for the full grammar, supported commands/nodes, properties, and [auto-detection](https://github.com/tabatkins/railroad-diagrams#auto-detection) rules.
+
+```python
+import railroad
+
+# Auto-detect Bikeshed DSL vs KDL 2.0:
+d1 = railroad.parse("""
+Stack:
+	Or: 1
+		T: --
+		Seq:
+			Opt: skip
+				T: -
+			N: ident
+""")
+
+d2 = railroad.parse("""
+stack {
+	choice 1 {
+		t "--"
+		seq {
+			opt skip { t "-" }
+			n ident
+		}
+	}
+}
+""")
+```
+
+Available helpers:
+
+* `parse(source, syntax="auto")`: parses `"dsl"` (`"bikeshed"`), `"kdl"`, or `"auto"` (auto-detect via `detectSyntax()`). Raises `ParseError` on invalid input.
+* `parseDsl(source)`: parses Bikeshed's significant-whitespace DSL.
+* `parseKdl(source)`: parses KDL 2.0 (supports `PascalCase`, `kebab-case`, and short aliases like `t`, `n`, `c`, `s`, `seq`, `or`, `opt`, `plus`, `star`).
+* `detectSyntax(source)`: returns `"dsl"` or `"kdl"`.
+* `ParseError`: `ValueError` subclass raised on syntax or validation errors (with optional `.line`).
 
 Components
 ----------
