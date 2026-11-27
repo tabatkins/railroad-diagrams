@@ -60,12 +60,23 @@ The `Diagram()` constructor also optionally takes a `type` keyword argument:
 
 After constructing a Diagram, you can call `.format(*paddings)` on it, specifying 0-4 padding values (just like CSS) for some additional "breathing space" around the diagram (the paddings default to 20px).
 
-Output methods on `Diagram`:
+Output methods on `Diagram` (and `.writeText()` / `.toText()` / `.toTextDiagram()` on any `DiagramItem`):
 
 * `.writeSvg(cb)` / `.toSvg()` / `str(diagram)`: produces an SVG fragment appropriate to include directly in HTML. For `.writeSvg(cb)`, pass a callback such as `sys.stdout.write` or any file object's `.write`.
 * `.writeStandalone(cb, css=None)` / `.toStandalone(css=None)`: formats the SVG as a standalone SVG document (including XML namespaces and an embedded `<style>` element). If `css` is omitted or `None`, `DEFAULT_STYLE` is included; pass your own CSS string to override it, or `""` to omit `<style>` altogether.
-* `.writeText(cb)` / `.toText()`: renders the diagram as pre-formatted Unicode (or ASCII) text. Use `TextDiagram.setFormatting(TextDiagram.PARTS_ASCII)` to switch to pure ASCII box characters.
+* `.writeText(cb)` / `.toText()`: renders the diagram (or any sub-component) as pre-formatted Unicode (or ASCII) text. Use `TextDiagram.setFormatting(TextDiagram.PARTS_ASCII)` to switch to pure ASCII box characters.
+* `.toTextDiagram()` (alias `.textDiagram()`): returns the underlying `TextDiagram` object.
 * `.walk(cb)`: walks the component tree in pre-order depth-first traversal (the node first, then each child).
+
+CLI
+---
+
+You can also render diagrams from the command line via `railroad-diagrams` (or `python -m railroad`):
+
+```sh
+railroad-diagrams svg -e 'Diagram("foo", Choice(0, "bar", "baz"))'
+railroad-diagrams unicode -e 'Diagram("foo", Choice(0, "bar", "baz"))'
+```
 
 Components
 ----------
@@ -149,7 +160,7 @@ The containers:
 Options
 -------
 
-There are a few options you can tweak, living as UPPERCASE_CONSTANTS at the top of the module; these can be adjusted via `railroad.OPTION_NAME_HERE = "whatever"`.
+There are a few options you can tweak, living as UPPERCASE_CONSTANTS at the top of the module (and mirrored on `railroad.Options` to match the JS API); these can be adjusted via either `railroad.OPTION_NAME_HERE = ...` or `railroad.Options.OPTION_NAME_HERE = ...`.
 Note that if you change the text sizes in the CSS,
 you'll have to adjust the text metrics here as well.
 

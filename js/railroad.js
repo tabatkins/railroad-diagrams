@@ -25,7 +25,7 @@ export const Options = {
 	ESCAPE_HTML: true, // Should Diagram.toText() produce HTML-escaped text, or raw?
 };
 
-export const defaultCSS = `svg.railroad-diagram {
+export const DEFAULT_STYLE = `svg.railroad-diagram {
 	background-color: hsl(30,20%,95%);
 }
 svg.railroad-diagram path {
@@ -73,9 +73,10 @@ svg.railroad-diagram g.diagram-text:hover path.diagram-text {
 	fill: #eee;
 }
 `;
+export const defaultCSS = DEFAULT_STYLE;
 
 
-export class FakeSVG {
+export class DiagramItem {
 	constructor(tagName, attrs, text) {
 		if(text) this.children = text;
 		else this.children = [];
@@ -86,7 +87,7 @@ export class FakeSVG {
 		// Virtual
 	}
 	addTo(parent) {
-		if(parent instanceof FakeSVG) {
+		if(parent instanceof DiagramItem) {
 			parent.children.push(this);
 			return this;
 		} else {
@@ -118,9 +119,7 @@ export class FakeSVG {
 		str += '>';
 		if(group) str += "\n";
 		if(typeof this.children == 'string') {
-			str += this.tagName === 'style'
-				? `/* <![CDATA[ */\n${this.children}\n/* ]]> */\n`
-				: escapeHtml(this.children);
+			str += escapeHtml(this.children);
 		} else {
 			this.children.forEach(function(e) {
 				str += e;
@@ -149,9 +148,30 @@ export class FakeSVG {
 		cb(this);
 	}
 }
+export { DiagramItem as FakeSVG };
 
 
-export class Path extends FakeSVG {
+export class Style extends DiagramItem {
+	constructor(css) {
+		super('style', {}, css);
+		this.css = css;
+		this.up = this.down = this.height = this.width = 0;
+		this.needsSpace = false;
+	}
+	format() {
+		return this;
+	}
+	toString() {
+		return `<style>/* <![CDATA[ */\n${this.css}\n/* ]]> */\n</style>\n`;
+	}
+	toTextDiagram() {
+		return new TextDiagram(0, 0, []);
+	}
+}
+funcs.Style = (...args)=>new Style(...args);
+
+
+export class Path extends DiagramItem {
 	constructor(x,y) {
 		super('path');
 		this.attrs.d = "M"+x+' '+y;
@@ -236,7 +256,7 @@ export class Path extends FakeSVG {
 }
 
 
-export class DiagramMultiContainer extends FakeSVG {
+export class DiagramMultiContainer extends DiagramItem {
 	constructor(tagName, items, attrs, text) {
 		super(tagName, attrs, text);
 		this.items = items.map(wrapString);
@@ -259,6 +279,9 @@ export class Diagram extends DiagramMultiContainer {
 		}
 		this.up = this.down = this.height = this.width = 0;
 		for(const item of this.items) {
+			if(item instanceof Style) {
+				continue;
+			}
 			this.width += item.width + (item.needsSpace?20:0);
 			this.up = Math.max(this.up, item.up - this.height);
 			this.height += item.height;
@@ -274,7 +297,7 @@ export class Diagram extends DiagramMultiContainer {
 		var x = paddingl;
 		var y = paddingt;
 		y += this.up;
-		var g = new FakeSVG('g', Options.STROKE_ODD_PIXEL_LENGTH ? {transform:'translate(.5 .5)'} : {});
+		var g = new DiagramItem('g', Options.STROKE_ODD_PIXEL_LENGTH ? {transform:'translate(.5 .5)'} : {});
 		for(var i = 0; i < this.items.length; i++) {
 			var item = this.items[i];
 			if(item.needsSpace) {
@@ -320,9 +343,9 @@ export class Diagram extends DiagramMultiContainer {
 		if(!this.formatted) {
 			this.format();
 		}
-		const css = style === undefined ? defaultCSS : style;
+		const css = style === undefined ? DEFAULT_STYLE : style;
 		if(css) {
-			const s = new FakeSVG('style', {}, css);
+			const s = new Style(css);
 			this.children.push(s);
 		}
 		this.attrs.xmlns = "http://www.w3.org/2000/svg";
@@ -339,6 +362,9 @@ export class Diagram extends DiagramMultiContainer {
 		var [separator] = TextDiagram._getParts(["separator"])
 		var diagramTD = this.items[0].toTextDiagram();
 		for(const item of this.items.slice(1)) {
+			if(item instanceof Style) {
+				continue;
+			}
 			var itemTD = item.toTextDiagram();
 			if(item.needsSpace) {
 				itemTD = itemTD.expand(1, 1, 0, 0);
@@ -1142,6 +1168,12 @@ export class Choice extends DiagramMultiContainer {
 		}
 		return diagramTD;
 	}
+	get default() {
+		return this.normal;
+	}
+	set default(val) {
+		this.normal = val;
+	}
 }
 funcs.Choice = (...args)=>new Choice(...args);
 
@@ -1502,22 +1534,22 @@ export class MultipleChoice extends DiagramMultiContainer {
 				distanceFromY += Math.max(Options.AR, item.height + item.down + Options.VS + this.items[i+1].up);
 			}
 		}
-		var text = new FakeSVG('g', {"class": "diagram-text"}).addTo(this);
-		new FakeSVG('title', {}, (this.type=="any"?"take one or more branches, once each, in any order":"take all branches, once each, in any order")).addTo(text);
-		new FakeSVG('path', {
+		var text = new DiagramItem('g', {"class": "diagram-text"}).addTo(this);
+		new DiagramItem('title', {}, (this.type=="any"?"take one or more branches, once each, in any order":"take all branches, once each, in any order")).addTo(text);
+		new DiagramItem('path', {
 			"d": "M "+(x+30)+" "+(y-10)+" h -26 a 4 4 0 0 0 -4 4 v 12 a 4 4 0 0 0 4 4 h 26 z",
 			"class": "diagram-text"
 			}).addTo(text);
-		new FakeSVG('text', {
+		new DiagramItem('text', {
 			"x": x + 15,
 			"y": y + 4,
 			"class": "diagram-text"
 			}, (this.type=="any"?"1+":"all")).addTo(text);
-		new FakeSVG('path', {
+		new DiagramItem('path', {
 			"d": "M "+(x+this.width-20)+" "+(y-10)+" h 16 a 4 4 0 0 1 4 4 v 12 a 4 4 0 0 1 -4 4 h -16 z",
 			"class": "diagram-text"
 			}).addTo(text);
-		new FakeSVG('path', {
+		new DiagramItem('path', {
 			"d": "M "+(x+this.width-13)+" "+(y-2)+" a 4 4 0 1 0 6 -1 m 2.75 -1 h -4 v 4 m 0 -3 h 2",
 			"style": "stroke-width: 1.75"
 			}).addTo(text);
@@ -1536,11 +1568,17 @@ export class MultipleChoice extends DiagramMultiContainer {
 		diagramTD = diagramTD.appendRight(repeatTD, "");
 		return diagramTD;
 	}
+	get default() {
+		return this.normal;
+	}
+	set default(val) {
+		this.normal = val;
+	}
 }
 funcs.MultipleChoice = (...args)=>new MultipleChoice(...args);
 
 
-export class Optional extends FakeSVG {
+export class Optional extends DiagramItem {
 	constructor(item, skip) {
 		if( skip === undefined || skip === false )
 			return new Choice(1, new Skip(), item);
@@ -1553,7 +1591,7 @@ export class Optional extends FakeSVG {
 funcs.Optional = (...args)=>new Optional(...args);
 
 
-export class OneOrMore extends FakeSVG {
+export class OneOrMore extends DiagramItem {
 	constructor(item, rep) {
 		super('g');
 		rep = rep || (new Skip());
@@ -1624,7 +1662,7 @@ export class OneOrMore extends FakeSVG {
 funcs.OneOrMore = (...args)=>new OneOrMore(...args);
 
 
-export class ZeroOrMore extends FakeSVG {
+export class ZeroOrMore extends DiagramItem {
 	constructor(item, rep, skip) {
 		return new Optional(new OneOrMore(item, rep), skip);
 	}
@@ -1632,12 +1670,12 @@ export class ZeroOrMore extends FakeSVG {
 funcs.ZeroOrMore = (...args)=>new ZeroOrMore(...args);
 
 
-export class Group extends FakeSVG {
+export class Group extends DiagramItem {
 	constructor(item, label) {
 		super('g');
 		this.item = wrapString(item);
 		this.label =
-			label instanceof FakeSVG
+			label instanceof DiagramItem
 			  ? label
 			: label
 			  ? new Comment(label)
@@ -1665,7 +1703,7 @@ export class Group extends FakeSVG {
 		new Path(x+gaps[0]+this.width,y+this.height).h(gaps[1]).addTo(this);
 		x += gaps[0];
 
-		new FakeSVG('rect', {
+		new DiagramItem('rect', {
 			x,
 			y:y-this.boxUp,
 			width:this.width,
@@ -1710,7 +1748,7 @@ export class Group extends FakeSVG {
 funcs.Group = (...args)=>new Group(...args);
 
 
-export class Start extends FakeSVG {
+export class Start extends DiagramItem {
 	constructor({type="simple", label}={}) {
 		if(type !== "simple" && type !== "complex") {
 			throw new RangeError(`Start type must be 'simple' or 'complex', got '${type}'.`);
@@ -1746,7 +1784,7 @@ export class Start extends FakeSVG {
 				.addTo(this);
 		}
 		if(this.label) {
-			new FakeSVG('text', {x:x, y:y-15, style:"text-anchor:start"}, this.label).addTo(this);
+			new DiagramItem('text', {x:x, y:y-15, style:"text-anchor:start"}, this.label).addTo(this);
 		}
 		return this;
 	}
@@ -1766,7 +1804,7 @@ export class Start extends FakeSVG {
 funcs.Start = (...args)=>new Start(...args);
 
 
-export class End extends FakeSVG {
+export class End extends DiagramItem {
 	constructor({type="simple"}={}) {
 		if(type !== "simple" && type !== "complex") {
 			throw new RangeError(`End type must be 'simple' or 'complex', got '${type}'.`);
@@ -1803,7 +1841,7 @@ export class End extends FakeSVG {
 funcs.End = (...args)=>new End(...args);
 
 
-export class Terminal extends FakeSVG {
+export class Terminal extends DiagramItem {
 	constructor(text, {href, title, cls=""}={}) {
 		super('g', {'class': cls ? `terminal ${cls}` : 'terminal'});
 		this.text = ""+text;
@@ -1827,14 +1865,14 @@ export class Terminal extends FakeSVG {
 		new Path(x+gaps[0]+this.width,y).h(gaps[1]).addTo(this);
 		x += gaps[0];
 
-		new FakeSVG('rect', {x:x, y:y-11, width:this.width, height:this.up+this.down, rx:10, ry:10}).addTo(this);
-		var text = new FakeSVG('text', {x:x+this.width/2, y:y+4}, this.text);
+		new DiagramItem('rect', {x:x, y:y-11, width:this.width, height:this.up+this.down, rx:10, ry:10}).addTo(this);
+		var text = new DiagramItem('text', {x:x+this.width/2, y:y+4}, this.text);
 		if(this.href)
-			new FakeSVG('a', {'xlink:href': this.href}, [text]).addTo(this);
+			new DiagramItem('a', {'xlink:href': this.href}, [text]).addTo(this);
 		else
 			text.addTo(this);
 		if(this.title)
-			new FakeSVG('title', {}, this.title).addTo(this);
+			new DiagramItem('title', {}, this.title).addTo(this);
 		return this;
 	}
 	toTextDiagram() {
@@ -1845,7 +1883,7 @@ export class Terminal extends FakeSVG {
 funcs.Terminal = (...args)=>new Terminal(...args);
 
 
-export class NonTerminal extends FakeSVG {
+export class NonTerminal extends DiagramItem {
 	constructor(text, {href, title, cls=""}={}) {
 		super('g', {'class': cls ? `non-terminal ${cls}` : 'non-terminal'});
 		this.text = ""+text;
@@ -1869,14 +1907,14 @@ export class NonTerminal extends FakeSVG {
 		new Path(x+gaps[0]+this.width,y).h(gaps[1]).addTo(this);
 		x += gaps[0];
 
-		new FakeSVG('rect', {x:x, y:y-11, width:this.width, height:this.up+this.down}).addTo(this);
-		var text = new FakeSVG('text', {x:x+this.width/2, y:y+4}, this.text);
+		new DiagramItem('rect', {x:x, y:y-11, width:this.width, height:this.up+this.down}).addTo(this);
+		var text = new DiagramItem('text', {x:x+this.width/2, y:y+4}, this.text);
 		if(this.href)
-			new FakeSVG('a', {'xlink:href': this.href}, [text]).addTo(this);
+			new DiagramItem('a', {'xlink:href': this.href}, [text]).addTo(this);
 		else
 			text.addTo(this);
 		if(this.title)
-			new FakeSVG('title', {}, this.title).addTo(this);
+			new DiagramItem('title', {}, this.title).addTo(this);
 		return this;
 	}
 	toTextDiagram() {
@@ -1887,7 +1925,7 @@ export class NonTerminal extends FakeSVG {
 funcs.NonTerminal = (...args)=>new NonTerminal(...args);
 
 
-export class Comment extends FakeSVG {
+export class Comment extends DiagramItem {
 	constructor(text, {href, title, cls=""}={}) {
 		super('g', {'class': cls ? `comment ${cls}` : 'comment'});
 		this.text = ""+text;
@@ -1911,13 +1949,13 @@ export class Comment extends FakeSVG {
 		new Path(x+gaps[0]+this.width,y+this.height).h(gaps[1]).addTo(this);
 		x += gaps[0];
 
-		var text = new FakeSVG('text', {x:x+this.width/2, y:y+5, class:'comment'}, this.text);
+		var text = new DiagramItem('text', {x:x+this.width/2, y:y+5, class:'comment'}, this.text);
 		if(this.href)
-			new FakeSVG('a', {'xlink:href': this.href}, [text]).addTo(this);
+			new DiagramItem('a', {'xlink:href': this.href}, [text]).addTo(this);
 		else
 			text.addTo(this);
 		if(this.title)
-			new FakeSVG('title', {}, this.title).addTo(this);
+			new DiagramItem('title', {}, this.title).addTo(this);
 		return this;
 	}
 	toTextDiagram() {
@@ -1928,7 +1966,7 @@ export class Comment extends FakeSVG {
 funcs.Comment = (...args)=>new Comment(...args);
 
 
-export class Skip extends FakeSVG {
+export class Skip extends DiagramItem {
 	constructor() {
 		super('g');
 		this.width = 0;
@@ -1953,7 +1991,7 @@ export class Skip extends FakeSVG {
 funcs.Skip = (...args)=>new Skip(...args);
 
 
-export class Block extends FakeSVG {
+export class Block extends DiagramItem {
 	constructor({width=50, up=15, height=25, down=15, needsSpace=true}={}) {
 		super('g');
 		this.width = width;
@@ -1973,7 +2011,7 @@ export class Block extends FakeSVG {
 		new Path(x+gaps[0]+this.width,y).h(gaps[1]).addTo(this);
 		x += gaps[0];
 
-		new FakeSVG('rect', {x:x, y:y-this.up, width:this.width, height:this.up+this.height+this.down}).addTo(this);
+		new DiagramItem('rect', {x:x, y:y-this.up, width:this.width, height:this.up+this.height+this.down}).addTo(this);
 		return this;
 	}
 	toTextDiagram() {
@@ -2478,7 +2516,7 @@ function determineGaps(outer, inner) {
 }
 
 function wrapString(value) {
-		return value instanceof FakeSVG ? value : new Terminal(""+value);
+		return value instanceof DiagramItem ? value : new Terminal(""+value);
 }
 
 function sum(iter, func) {

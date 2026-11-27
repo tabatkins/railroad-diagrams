@@ -2,7 +2,7 @@ export type Alignment = "center" | "left" | "right";
 export type DiagramType = "simple" | "complex";
 export type MultipleChoiceType = "any" | "all";
 export type SkipOption = boolean | "skip";
-export type DiagramNode = string | FakeSVG;
+export type DiagramNode = string | DiagramItem;
 
 export interface RailroadOptions {
 	DEBUG: boolean;
@@ -46,29 +46,38 @@ export interface TextDiagramAlterOptions {
 }
 
 export declare const Options: RailroadOptions;
+export declare const DEFAULT_STYLE: string;
 export declare const defaultCSS: string;
 
-export declare class FakeSVG {
+export declare class DiagramItem {
 	tagName: string;
 	attrs: Record<string, string | number>;
-	children: string | FakeSVG[];
+	children: string | DiagramItem[];
 	width: number;
 	height: number;
 	up: number;
 	down: number;
 	needsSpace: boolean;
-	constructor(tagName: string, attrs?: Record<string, string | number>, text?: string | FakeSVG[]);
+	constructor(tagName: string, attrs?: Record<string, string | number>, text?: string | DiagramItem[]);
 	format(x: number, y: number, width: number): this;
-	addTo(parent: FakeSVG): this;
+	addTo(parent: DiagramItem): this;
 	addTo(parent: Element): SVGElement;
 	toSVG(): SVGElement;
 	toString(): string;
 	toTextDiagram(): TextDiagram;
 	toText(): string;
-	walk(cb: (node: FakeSVG) => void): void;
+	walk(cb: (node: DiagramItem) => void): void;
 }
 
-export declare class Path extends FakeSVG {
+export { DiagramItem as FakeSVG };
+
+export declare class Style extends DiagramItem {
+	css: string;
+	constructor(css: string);
+	format(x?: number, y?: number, width?: number): this;
+}
+
+export declare class Path extends DiagramItem {
 	constructor(x: number, y: number);
 	m(x: number, y: number): this;
 	h(val: number): this;
@@ -83,8 +92,8 @@ export declare class Path extends FakeSVG {
 	format(): this;
 }
 
-export declare class DiagramMultiContainer extends FakeSVG {
-	items: FakeSVG[];
+export declare class DiagramMultiContainer extends DiagramItem {
+	items: DiagramItem[];
 	constructor(
 		tagName: string,
 		items: DiagramNode[],
@@ -130,6 +139,7 @@ export declare class AlternatingSequence extends DiagramMultiContainer {
 
 export declare class Choice extends DiagramMultiContainer {
 	normal: number;
+	default: number;
 	separators: number[];
 	constructor(normal: number, ...items: DiagramNode[]);
 }
@@ -140,6 +150,7 @@ export declare class HorizontalChoice extends DiagramMultiContainer {
 
 export declare class MultipleChoice extends DiagramMultiContainer {
 	normal: number;
+	default: number;
 	type: MultipleChoiceType;
 	innerWidth: number;
 	constructor(normal: number, type: MultipleChoiceType, ...items: DiagramNode[]);
@@ -149,9 +160,9 @@ export declare class Optional extends Choice {
 	constructor(item: DiagramNode, skip?: SkipOption);
 }
 
-export declare class OneOrMore extends FakeSVG {
-	item: FakeSVG;
-	rep: FakeSVG;
+export declare class OneOrMore extends DiagramItem {
+	item: DiagramItem;
+	rep: DiagramItem;
 	constructor(item: DiagramNode, rep?: DiagramNode);
 }
 
@@ -159,25 +170,25 @@ export declare class ZeroOrMore extends Choice {
 	constructor(item: DiagramNode, rep?: DiagramNode, skip?: SkipOption);
 }
 
-export declare class Group extends FakeSVG {
-	item: FakeSVG;
-	label: FakeSVG | undefined;
+export declare class Group extends DiagramItem {
+	item: DiagramItem;
+	label: DiagramItem | undefined;
 	boxUp: number;
 	constructor(item: DiagramNode, label?: DiagramNode);
 }
 
-export declare class Start extends FakeSVG {
+export declare class Start extends DiagramItem {
 	type: DiagramType;
 	label?: string;
 	constructor(options?: StartOptions);
 }
 
-export declare class End extends FakeSVG {
+export declare class End extends DiagramItem {
 	type: DiagramType;
 	constructor(options?: EndOptions);
 }
 
-export declare class Terminal extends FakeSVG {
+export declare class Terminal extends DiagramItem {
 	text: string;
 	href?: string;
 	title?: string;
@@ -185,7 +196,7 @@ export declare class Terminal extends FakeSVG {
 	constructor(text: string, options?: LeafOptions);
 }
 
-export declare class NonTerminal extends FakeSVG {
+export declare class NonTerminal extends DiagramItem {
 	text: string;
 	href?: string;
 	title?: string;
@@ -193,7 +204,7 @@ export declare class NonTerminal extends FakeSVG {
 	constructor(text: string, options?: LeafOptions);
 }
 
-export declare class Comment extends FakeSVG {
+export declare class Comment extends DiagramItem {
 	text: string;
 	href?: string;
 	title?: string;
@@ -201,11 +212,11 @@ export declare class Comment extends FakeSVG {
 	constructor(text: string, options?: LeafOptions);
 }
 
-export declare class Skip extends FakeSVG {
+export declare class Skip extends DiagramItem {
 	constructor();
 }
 
-export declare class Block extends FakeSVG {
+export declare class Block extends DiagramItem {
 	constructor(options?: BlockOptions);
 }
 
@@ -244,6 +255,7 @@ export declare class TextDiagram {
 export interface RailroadFunctions {
 	Diagram(...items: DiagramNode[]): Diagram;
 	ComplexDiagram(...items: DiagramNode[]): ComplexDiagram;
+	Style(css: string): Style;
 	Sequence(...items: DiagramNode[]): Sequence;
 	Stack(...items: DiagramNode[]): Stack;
 	OptionalSequence(...items: DiagramNode[]): OptionalSequence;

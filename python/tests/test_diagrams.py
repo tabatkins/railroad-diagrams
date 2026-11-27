@@ -22,10 +22,12 @@ from railroad import (
     OneOrMore,
     Optional,
     OptionalSequence,
+    Options,
     Sequence,
     Skip,
     Stack,
     Start,
+    Style,
     Terminal,
     TextDiagram,
     ZeroOrMore,
@@ -350,6 +352,35 @@ class TestSvgRendering(OptionsResetTestCase):
             if mode in ("svg", "standalone"):
                 ET.fromstring(out)
             del old_stdout
+
+    def test_aligned_apis_options_style_subcomponent_text_and_normal(self) -> None:
+        # Options proxy stays in sync with module globals in both directions.
+        Options.VS = 14
+        self.assertEqual(railroad.VS, 14)
+        railroad.AR = 12
+        self.assertEqual(Options.AR, 12)
+
+        # Choice and MultipleChoice expose both .normal and .default.
+        c = Choice(1, "a", "b")
+        self.assertEqual(c.normal, 1)
+        self.assertEqual(c.default, 1)
+        mc = MultipleChoice(0, "any", "a", "b")
+        self.assertEqual(mc.normal, 0)
+        self.assertEqual(mc.default, 0)
+
+        # Sub-components support .toText(), .writeText(), .toTextDiagram(), and legacy .textDiagram().
+        self.assertEqual(c.toTextDiagram().lines, c.textDiagram().lines)
+        self.assertIn("a", c.toText())
+        buf = io.StringIO()
+        c.writeText(buf.write)
+        self.assertEqual(buf.getvalue(), c.toText())
+
+        # Style works as a Diagram child without affecting layout or text output.
+        d = Diagram("foo", Style("svg { background: white; }"))
+        svg = d.toSvg()
+        self.assertIn("<style>/* <![CDATA[ */\nsvg { background: white; }\n/* ]]> */\n</style>", svg)
+        ET.fromstring(svg)
+        self.assertEqual(d.toText(), Diagram("foo").toText())
 
 
 if __name__ == "__main__":

@@ -5,6 +5,9 @@
   "type": "module",
   "main": "./railroad.js",
   "types": "./railroad.d.ts",
+  "bin": {
+    "railroad-diagrams": "./cli.js"
+  },
   "exports": {
     ".": {
       "types": "./railroad.d.ts",
@@ -15,6 +18,7 @@
     "./package.json": "./package.json"
   },
   "files": [
+    "cli.js",
     "railroad.js",
     "railroad.css",
     "railroad.d.ts",

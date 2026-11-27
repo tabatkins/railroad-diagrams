@@ -48,6 +48,7 @@ PARITY_CASES: list[dict[str, Any]] = [
     {"name": "labeled-start-long", "spec": ["Diagram", ["Start", "simple", "Labeled Start"], "foo"]},
     {"name": "labeled-start-short", "spec": ["Diagram", ["Start", "complex", "x"], "foo"]},
     {"name": "block", "spec": ["Diagram", ["Block", 40, 10, 20, 10, True]]},
+    {"name": "inline-style", "spec": ["Diagram", "foo", ["Style", "svg { fill: none; }"]]},
     {
         "name": "leaf-attrs-and-escaping",
         "spec": [
@@ -105,6 +106,8 @@ def build_python_node(spec: Any) -> Any:
         return railroad.Skip()
     if kind == "Block":
         return railroad.Block(*args)
+    if kind == "Style":
+        return railroad.Style(args[0])
     raise ValueError(f"Unknown spec kind: {kind!r}")
 
 
@@ -176,6 +179,7 @@ function buildNode(spec) {
     case "Comment": return rr.Comment(args[0], buildLeafOpts(args));
     case "Skip": return rr.Skip();
     case "Block": return rr.Block({ width: args[0], up: args[1], height: args[2], down: args[3], needsSpace: args[4] });
+    case "Style": return rr.Style(args[0]);
     default: throw new Error(`Unknown spec kind: ${kind}`);
   }
 }

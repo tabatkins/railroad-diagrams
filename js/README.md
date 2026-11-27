@@ -65,10 +65,21 @@ The `Diagram` class also has a few methods:
 * `.walk(cb)` calls the `cb` function on the diagram, then on its child nodes, recursing down the tree (pre-order depth-first traversal). Use this if you want to inspect or sanitize nodes in the diagram.
 * `.format(...paddings)` "formats" the Diagram to make it ready for output. Pass it 0-4 paddings, interpreted just like the CSS `padding` property, to give it some "breathing room" around its box; these default to `20` if not specified. This is automatically called by the output functions if you don't do so yourself.
 * `.toString()` outputs the SVG of the diagram as a string, ready to be put into your HTML. This is *not* a standalone SVG file; it's intended to be embedded into HTML.
-* `.toStandalone(style?)` outputs the SVG of the diagram as a standalone SVG document string. If `style` is omitted (`undefined`), `defaultCSS` is embedded; pass a CSS string to customize it, or `""` to omit `<style>` altogether.
+* `.toStandalone(style?)` outputs the SVG of the diagram as a standalone SVG document string. If `style` is omitted (`undefined`), `DEFAULT_STYLE` (aliased as `defaultCSS`) is embedded; pass a CSS string to customize it, or `""` to omit `<style>` altogether.
 * `.toSVG()` outputs the diagram as an actual `<svg>` DOM element, ready for appending into a document (browser/DOM environments).
-* `.toText()` outputs a text-mode diagram as a string, ready to be put into a file like your source code. Use `TextDiagram.setFormatting(TextDiagram.PARTS_ASCII)` to switch to pure ASCII characters.
+* `.toText()` outputs a text-mode diagram as a string (available on `Diagram` and any `DiagramItem` sub-component). Use `TextDiagram.setFormatting(TextDiagram.PARTS_ASCII)` to switch to pure ASCII characters.
+* `.toTextDiagram()` returns the underlying `TextDiagram` object.
 * `.addTo(parent?)` directly appends the diagram, as an `<svg>` element, to the specified parent element. If you omit the parent element, it appends to the parent of the last `<script>` element in the document.
+
+CLI
+---
+
+You can also render diagrams from the command line via `npx railroad-diagrams` (or `node cli.js`):
+
+```sh
+npx railroad-diagrams svg -e 'Diagram("foo", Choice(0, "bar", "baz"))'
+npx railroad-diagrams unicode -e 'Diagram("foo", Choice(0, "bar", "baz"))'
+```
 
 
 Components

@@ -1,9 +1,15 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 import rr, {
 	Options,
+	DEFAULT_STYLE,
 	defaultCSS,
+	DiagramItem,
+	FakeSVG,
+	Style,
 	Diagram,
 	ComplexDiagram,
 	Sequence,
@@ -241,5 +247,34 @@ describe("SVG rendering and components", () => {
 		Options.INTERNAL_ALIGNMENT = "right";
 		const svgRight = rr.Diagram(rr.Choice(0, "short", "much longer terminal")).toString();
 		assert.notEqual(svgLeft, svgRight);
+	});
+
+	it("exposes aligned APIs (DiagramItem/FakeSVG, DEFAULT_STYLE, Style, Choice.default, CLI)", () => {
+		assert.equal(DiagramItem, FakeSVG);
+		assert.equal(DEFAULT_STYLE, defaultCSS);
+
+		const c = rr.Choice(1, "a", "b");
+		assert.equal(c.normal, 1);
+		assert.equal(c.default, 1);
+		assert.ok(c.toText().includes("a"));
+
+		const mc = rr.MultipleChoice(0, "any", "a", "b");
+		assert.equal(mc.normal, 0);
+		assert.equal(mc.default, 0);
+
+		const d = rr.Diagram("foo", new Style("svg { background: white; }"));
+		assert.ok(d.toString().includes("<style>/* <![CDATA[ */\nsvg { background: white; }\n/* ]]> */\n</style>"));
+		assert.equal(d.toText(), rr.Diagram("foo").toText());
+
+		const cliPath = fileURLToPath(new URL("../cli.js", import.meta.url));
+		for (const mode of ["svg", "standalone", "unicode", "ascii"]) {
+			const out = execFileSync(process.execPath, [cliPath, mode, "-e", 'Diagram("foo", Choice(0, "bar", "baz"))'], {
+				encoding: "utf8",
+			});
+			assert.ok(out.trim().length > 0);
+			if (mode === "svg" || mode === "standalone") {
+				assert.match(out, /^<svg /);
+			}
+		}
 	});
 });

@@ -33,6 +33,7 @@ __all__ = [
     "OneOrMore",
     "Optional",
     "OptionalSequence",
+    "Options",
     "Path",
     "Sequence",
     "Skip",
@@ -47,6 +48,7 @@ __all__ = [
     "doubleenumerate",
     "escapeAttr",
     "escapeHtml",
+    "formatNum",
     "wrapString",
 ]
 
@@ -70,7 +72,95 @@ INTERNAL_ALIGNMENT: str = (
 )
 CHAR_WIDTH: float = 8.5  # width of each monospace character. play until you find the right value for your font
 COMMENT_CHAR_WIDTH: float = 7  # comments are in smaller text by default
-ESCAPE_HTML: bool = True  # Should Diagram.writeText()/toText() produce HTML-escaped text, or raw?
+ESCAPE_HTML: bool = True  # Should writeText()/toText() produce HTML-escaped text, or raw?
+
+
+class _OptionsProxy:
+    """View over the module-level display options, matching the JS `Options` object."""
+
+    @property
+    def DEBUG(self) -> bool:
+        return DEBUG
+
+    @DEBUG.setter
+    def DEBUG(self, value: bool) -> None:
+        global DEBUG
+        DEBUG = value
+
+    @property
+    def VS(self) -> float:
+        return VS
+
+    @VS.setter
+    def VS(self, value: float) -> None:
+        global VS
+        VS = value
+
+    @property
+    def AR(self) -> float:
+        return AR
+
+    @AR.setter
+    def AR(self, value: float) -> None:
+        global AR
+        AR = value
+
+    @property
+    def DIAGRAM_CLASS(self) -> str:
+        return DIAGRAM_CLASS
+
+    @DIAGRAM_CLASS.setter
+    def DIAGRAM_CLASS(self, value: str) -> None:
+        global DIAGRAM_CLASS
+        DIAGRAM_CLASS = value
+
+    @property
+    def STROKE_ODD_PIXEL_LENGTH(self) -> bool:
+        return STROKE_ODD_PIXEL_LENGTH
+
+    @STROKE_ODD_PIXEL_LENGTH.setter
+    def STROKE_ODD_PIXEL_LENGTH(self, value: bool) -> None:
+        global STROKE_ODD_PIXEL_LENGTH
+        STROKE_ODD_PIXEL_LENGTH = value
+
+    @property
+    def INTERNAL_ALIGNMENT(self) -> str:
+        return INTERNAL_ALIGNMENT
+
+    @INTERNAL_ALIGNMENT.setter
+    def INTERNAL_ALIGNMENT(self, value: str) -> None:
+        global INTERNAL_ALIGNMENT
+        INTERNAL_ALIGNMENT = value
+
+    @property
+    def CHAR_WIDTH(self) -> float:
+        return CHAR_WIDTH
+
+    @CHAR_WIDTH.setter
+    def CHAR_WIDTH(self, value: float) -> None:
+        global CHAR_WIDTH
+        CHAR_WIDTH = value
+
+    @property
+    def COMMENT_CHAR_WIDTH(self) -> float:
+        return COMMENT_CHAR_WIDTH
+
+    @COMMENT_CHAR_WIDTH.setter
+    def COMMENT_CHAR_WIDTH(self, value: float) -> None:
+        global COMMENT_CHAR_WIDTH
+        COMMENT_CHAR_WIDTH = value
+
+    @property
+    def ESCAPE_HTML(self) -> bool:
+        return ESCAPE_HTML
+
+    @ESCAPE_HTML.setter
+    def ESCAPE_HTML(self, value: bool) -> None:
+        global ESCAPE_HTML
+        ESCAPE_HTML = value
+
+
+Options = _OptionsProxy()
 
 
 def formatNum(val: float) -> str:
@@ -149,8 +239,26 @@ class DiagramItem:
     def format(self, x: float, y: float, width: float) -> DiagramItem:
         raise NotImplementedError  # Virtual
 
-    def textDiagram(self) -> TextDiagram:
+    def toTextDiagram(self) -> TextDiagram:
         raise NotImplementedError("Virtual")
+
+    def textDiagram(self) -> TextDiagram:
+        return self.toTextDiagram()
+
+    def writeText(self, write: WriterF) -> None:
+        write(self.toText())
+
+    def toText(self) -> str:
+        output = str(self.toTextDiagram())
+        if ESCAPE_HTML:
+            output = (
+                output.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace('"', "&quot;")
+                .replace("'", "&apos;")
+            )
+        return output
 
     def addTo(self, parent: DiagramItem) -> DiagramItem:
         parent.children.append(self)
@@ -312,8 +420,11 @@ class Path:
         self.attrs["d"] += "h.5"
         return self
 
-    def textDiagram(self) -> TextDiagram:
+    def toTextDiagram(self) -> TextDiagram:
         return TextDiagram(0, 0, [])
+
+    def textDiagram(self) -> TextDiagram:
+        return self.toTextDiagram()
 
     def __repr__(self) -> str:
         return f"Path({repr(self.x)}, {repr(self.y)})"
@@ -374,21 +485,18 @@ svg.railroad-diagram g.diagram-text:hover path.diagram-text {
 """
 
 
-class Style:
-    def __init__(self, css: str):
+class Style(DiagramItem):
+    def __init__(self, css: str) -> None:
+        DiagramItem.__init__(self, "style")
         self.css = css
 
     def __repr__(self) -> str:
         return f"Style({repr(self.css)})"
 
-    def addTo(self, parent: DiagramItem) -> Style:
-        parent.children.append(self)
+    def format(self, x: float = 0, y: float = 0, width: float = 0) -> Style:
         return self
 
-    def format(self) -> Style:
-        return self
-
-    def textDiagram(self) -> TextDiagram:
+    def toTextDiagram(self) -> TextDiagram:
         return TextDiagram(0, 0, [])
 
     def writeSvg(self, write: WriterF) -> None:
@@ -476,11 +584,13 @@ class Diagram(DiagramMultiContainer):
         self.formatted = True
         return self
 
-    def textDiagram(self) -> TextDiagram:
+    def toTextDiagram(self) -> TextDiagram:
         (separator,) = TextDiagram._getParts(["separator"])
-        diagramTD = self.items[0].textDiagram()
+        diagramTD = self.items[0].toTextDiagram()
         for item in self.items[1:]:
-            itemTD = item.textDiagram()
+            if isinstance(item, Style):
+                continue
+            itemTD = item.toTextDiagram()
             if item.needsSpace:
                 itemTD = itemTD.expand(1, 1, 0, 0)
             diagramTD = diagramTD.appendRight(itemTD, separator)
@@ -495,21 +605,6 @@ class Diagram(DiagramMultiContainer):
         buf = io.StringIO()
         self.writeSvg(buf.write)
         return buf.getvalue()
-
-    def writeText(self, write: WriterF) -> None:
-        write(self.toText())
-
-    def toText(self) -> str:
-        output = str(self.textDiagram())
-        if ESCAPE_HTML:
-            output = (
-                output.replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;")
-                .replace('"', "&quot;")
-                .replace("'", "&apos;")
-            )
-        return output
 
     def writeStandalone(self, write: WriterF, css: str | None = None) -> None:
         if not self.formatted:
@@ -582,11 +677,11 @@ class Sequence(DiagramMultiContainer):
                 x += 10
         return self
 
-    def textDiagram(self) -> TextDiagram:
-        (separator, ) = TextDiagram._getParts(["separator"])
+    def toTextDiagram(self) -> TextDiagram:
+        (separator,) = TextDiagram._getParts(["separator"])
         diagramTD = TextDiagram(0, 0, [""])
         for item in self.items:
-            itemTD = item.textDiagram()
+            itemTD = item.toTextDiagram()
             if item.needsSpace:
                 itemTD = itemTD.expand(1, 1, 0, 0)
             diagramTD = diagramTD.appendRight(itemTD, separator)
@@ -658,13 +753,13 @@ class Stack(DiagramMultiContainer):
         Path(x, y).h(rightGap).addTo(self)
         return self
 
-    def textDiagram(self) -> TextDiagram:
+    def toTextDiagram(self) -> TextDiagram:
         corner_bot_left, corner_bot_right, corner_top_left, corner_top_right, line, line_vertical = TextDiagram._getParts(["corner_bot_left", "corner_bot_right", "corner_top_left", "corner_top_right", "line", "line_vertical"])
 
         # Format all the child items, so we can know the maximum width.
         itemTDs = []
         for item in self.items:
-            itemTDs.append(item.textDiagram())
+            itemTDs.append(item.toTextDiagram())
         maxWidth = max([itemTD.width for itemTD in itemTDs])
 
         leftLines = []
@@ -834,13 +929,13 @@ class OptionalSequence(DiagramMultiContainer):
                 )
         return self
 
-    def textDiagram(self) -> TextDiagram:
+    def toTextDiagram(self) -> TextDiagram:
         line, line_vertical, roundcorner_bot_left, roundcorner_bot_right, roundcorner_top_left, roundcorner_top_right = TextDiagram._getParts(["line", "line_vertical", "roundcorner_bot_left", "roundcorner_bot_right", "roundcorner_top_left", "roundcorner_top_right"])
 
         # Format all the child items, so we can know the maximum entry.
         itemTDs = []
         for item in self.items:
-            itemTDs.append(item.textDiagram())
+            itemTDs.append(item.toTextDiagram())
         # diagramEntry: distance from top to lowest entry, aka distance from top to diagram entry, aka final diagram entry and exit.
         diagramEntry = max([itemTD.entry for itemTD in itemTDs])
         # SOILHeight: distance from top to lowest entry before rightmost item, aka distance from skip-over-items line to rightmost entry, aka SOIL height.
@@ -1014,11 +1109,11 @@ class AlternatingSequence(DiagramMultiContainer):
 
         return self
 
-    def textDiagram(self) -> TextDiagram:
+    def toTextDiagram(self) -> TextDiagram:
         cross_diag, corner_bot_left, corner_bot_right, corner_top_left, corner_top_right, line, line_vertical, tee_left, tee_right = TextDiagram._getParts(["cross_diag", "roundcorner_bot_left", "roundcorner_bot_right", "roundcorner_top_left", "roundcorner_top_right", "line", "line_vertical", "tee_left", "tee_right"])
 
-        firstTD = self.items[0].textDiagram()
-        secondTD = self.items[1].textDiagram()
+        firstTD = self.items[0].toTextDiagram()
+        secondTD = self.items[1].toTextDiagram()
         maxWidth = max(3, TextDiagram._maxWidth(firstTD, secondTD))
         leftLines: list[str] = []
         rightLines: list[str] = []
@@ -1066,7 +1161,7 @@ class Choice(DiagramMultiContainer):
         if default < 0 or default >= len(items):
             raise IndexError("The first argument of Choice() must be an index for one of the items.")
         DiagramMultiContainer.__init__(self, "g", items)
-        self.default = default
+        self.normal = default
         self.width = AR * 4 + max(item.width for item in self.items)
 
         # The size of the vertical separation between an item
@@ -1116,7 +1211,15 @@ class Choice(DiagramMultiContainer):
 
     def __repr__(self) -> str:
         items = ", ".join(repr(item) for item in self.items)
-        return f"Choice({self.default}, {items})"
+        return f"Choice({self.normal}, {items})"
+
+    @property
+    def default(self) -> int:
+        return self.normal
+
+    @default.setter
+    def default(self, value: int) -> None:
+        self.normal = value
 
     def format(self, x: float, y: float, width: float) -> Choice:
         leftGap, rightGap = determineGaps(width, self.width)
@@ -1164,12 +1267,12 @@ class Choice(DiagramMultiContainer):
 
         return self
 
-    def textDiagram(self) -> TextDiagram:
+    def toTextDiagram(self) -> TextDiagram:
         cross, line, line_vertical, roundcorner_bot_left, roundcorner_bot_right, roundcorner_top_left, roundcorner_top_right = TextDiagram._getParts(["cross", "line", "line_vertical", "roundcorner_bot_left", "roundcorner_bot_right", "roundcorner_top_left", "roundcorner_top_right"])
         # Format all the child items, so we can know the maximum width.
         itemTDs = []
         for item in self.items:
-            itemTDs.append(item.textDiagram().expand(1, 1, 0, 0))
+            itemTDs.append(item.toTextDiagram().expand(1, 1, 0, 0))
         max_item_width = max([i.width for i in itemTDs])
         diagramTD = TextDiagram(0, 0, [])
         # Format the choice collection.
@@ -1240,7 +1343,7 @@ class MultipleChoice(DiagramMultiContainer):
         if type not in ("any", "all"):
             raise ValueError("The second argument of MultipleChoice() must be 'any' or 'all'.")
         DiagramMultiContainer.__init__(self, "g", items)
-        self.default = default
+        self.normal = default
         self.type = type
         self.needsSpace = True
         self.innerWidth = max(item.width for item in self.items)
@@ -1360,14 +1463,22 @@ class MultipleChoice(DiagramMultiContainer):
         ).addTo(text)
         return self
 
-    def textDiagram(self) -> TextDiagram:
+    def toTextDiagram(self) -> TextDiagram:
         (multi_repeat,) = TextDiagram._getParts(["multi_repeat"])
         anyAll = TextDiagram.rect("1+" if self.type == "any" else "all")
-        diagramTD = Choice.textDiagram(self)  # type: ignore[arg-type]
+        diagramTD = Choice.toTextDiagram(self)  # type: ignore[arg-type]
         repeatTD = TextDiagram.rect(multi_repeat)
         diagramTD = anyAll.appendRight(diagramTD, "")
         diagramTD = diagramTD.appendRight(repeatTD, "")
         return diagramTD
+
+    @property
+    def default(self) -> int:
+        return self.normal
+
+    @default.setter
+    def default(self, value: int) -> None:
+        self.normal = value
 
 
 class HorizontalChoice(DiagramMultiContainer):
@@ -1517,13 +1628,13 @@ class HorizontalChoice(DiagramMultiContainer):
         items = ", ".join(repr(item) for item in self.items)
         return f"HorizontalChoice({items})"
 
-    def textDiagram(self) -> TextDiagram:
+    def toTextDiagram(self) -> TextDiagram:
         line, line_vertical, roundcorner_bot_left, roundcorner_bot_right, roundcorner_top_left, roundcorner_top_right = TextDiagram._getParts(["line", "line_vertical", "roundcorner_bot_left", "roundcorner_bot_right", "roundcorner_top_left", "roundcorner_top_right"])
 
         # Format all the child items, so we can know the maximum entry, exit, and height.
         itemTDs = []
         for item in self.items:
-            itemTDs.append(item.textDiagram())
+            itemTDs.append(item.toTextDiagram())
         # diagramEntry: distance from top to lowest entry, aka distance from top to diagram entry, aka final diagram entry and exit.
         diagramEntry = max([itemTD.entry for itemTD in itemTDs])
         # SOILToBaseline: distance from top to lowest entry before rightmost item, aka distance from skip-over-items line to rightmost entry, aka SOIL height.
@@ -1651,11 +1762,11 @@ class OneOrMore(DiagramItem):
 
         return self
 
-    def textDiagram(self) -> TextDiagram:
+    def toTextDiagram(self) -> TextDiagram:
         line, repeat_top_left, repeat_left, repeat_bot_left, repeat_top_right, repeat_right, repeat_bot_right = TextDiagram._getParts(["line", "repeat_top_left", "repeat_left", "repeat_bot_left", "repeat_top_right", "repeat_right", "repeat_bot_right"])
         # Format the item and then format the repeat and append it to the bottom.
-        itemTD = self.item.textDiagram()
-        repeatTD = self.rep.textDiagram()
+        itemTD = self.item.toTextDiagram()
+        repeatTD = self.rep.toTextDiagram()
         itemAndRepeatTD = itemTD.appendBelow(repeatTD, [])
         # Build the left side of the repeat line and append the combined item and repeat to its right.
         leftLines: list[str] = []
@@ -1741,10 +1852,10 @@ class Group(DiagramItem):
 
         return self
 
-    def textDiagram(self) -> TextDiagram:
-        diagramTD = TextDiagram.roundrect(self.item.textDiagram(), dashed=True)
+    def toTextDiagram(self) -> TextDiagram:
+        diagramTD = TextDiagram.roundrect(self.item.toTextDiagram(), dashed=True)
         if self.label:
-            labelTD = self.label.textDiagram()
+            labelTD = self.label.toTextDiagram()
             if labelTD.width < diagramTD.width:
                 leftGap, rightGap = TextDiagram._gaps(diagramTD.width, labelTD.width)
                 labelTD = labelTD.alter(
@@ -1798,7 +1909,7 @@ class Start(DiagramItem):
             ).addTo(self)
         return self
 
-    def textDiagram(self) -> TextDiagram:
+    def toTextDiagram(self) -> TextDiagram:
         cross, line, tee_right = TextDiagram._getParts(["cross", "line", "tee_right"])
         start = tee_right + cross + line if self.type == "simple" else tee_right + line
         labelTD = TextDiagram(0, 0, [])
@@ -1831,7 +1942,7 @@ class End(DiagramItem):
             self.attrs["d"] = f"M {formatNum(x)} {formatNum(y)} h 20 m 0 -10 v 20"
         return self
 
-    def textDiagram(self) -> TextDiagram:
+    def toTextDiagram(self) -> TextDiagram:
         cross, line, tee_left = TextDiagram._getParts(["cross", "line", "tee_left"])
         end = line + cross + tee_left if self.type == "simple" else line + tee_left
         return TextDiagram(0, 0, [end])
@@ -1887,7 +1998,7 @@ class Terminal(DiagramItem):
             DiagramItem("title", {}, self.title).addTo(self)
         return self
 
-    def textDiagram(self) -> TextDiagram:
+    def toTextDiagram(self) -> TextDiagram:
         # Note: href, title, and cls are ignored for text diagrams.
         return TextDiagram.roundrect(self.text)
 
@@ -1937,7 +2048,7 @@ class NonTerminal(DiagramItem):
             DiagramItem("title", {}, self.title).addTo(self)
         return self
 
-    def textDiagram(self) -> TextDiagram:
+    def toTextDiagram(self) -> TextDiagram:
         # Note: href, title, and cls are ignored for text diagrams.
         return TextDiagram.rect(self.text)
 
@@ -1980,7 +2091,7 @@ class Comment(DiagramItem):
             DiagramItem("title", {}, self.title).addTo(self)
         return self
 
-    def textDiagram(self) -> TextDiagram:
+    def toTextDiagram(self) -> TextDiagram:
         # Note: href, title, and cls are ignored for text diagrams.
         return TextDiagram(0, 0, [self.text])
 
@@ -1997,7 +2108,7 @@ class Skip(DiagramItem):
         Path(x, y).right(width).addTo(self)
         return self
 
-    def textDiagram(self) -> TextDiagram:
+    def toTextDiagram(self) -> TextDiagram:
         (line,) = TextDiagram._getParts(["line"])
         return TextDiagram(0, 0, [line])
 
@@ -2039,7 +2150,7 @@ class Block(DiagramItem):
         ).addTo(self)
         return self
 
-    def textDiagram(self) -> TextDiagram:
+    def toTextDiagram(self) -> TextDiagram:
         return TextDiagram.rect("")
 
     def __repr__(self) -> str:
