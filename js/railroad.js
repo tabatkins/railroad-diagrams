@@ -25,8 +25,7 @@ export const Options = {
 	ESCAPE_HTML: true, // Should Diagram.toText() produce HTML-escaped text, or raw?
 };
 
-export const defaultCSS = `
-svg.railroad-diagram {
+export const defaultCSS = `svg.railroad-diagram {
 	background-color: hsl(30,20%,95%);
 }
 svg.railroad-diagram path {
@@ -110,15 +109,18 @@ export class FakeSVG {
 	toString() {
 		var str = '<' + this.tagName;
 		var group = this.tagName == "g" || this.tagName == "svg";
-		for(var attr in this.attrs) {
-			str += ' ' + attr + '="' + (this.attrs[attr]+'').replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '"';
+		for(const attr of Object.keys(this.attrs).sort()) {
+			str += ' ' + attr + '="' + escapeAttr(this.attrs[attr]) + '"';
+		}
+		if(this.children.length === 0) {
+			return str + ' />\n';
 		}
 		str += '>';
 		if(group) str += "\n";
 		if(typeof this.children == 'string') {
 			str += this.tagName === 'style'
 				? `/* <![CDATA[ */\n${this.children}\n/* ]]> */\n`
-				: escapeString(this.children);
+				: escapeHtml(this.children);
 		} else {
 			this.children.forEach(function(e) {
 				str += e;
@@ -2502,11 +2504,19 @@ function SVG(name, attrs, text) {
 	return el;
 }
 
-function escapeString(string) {
-	// Escape markdown and HTML special characters
-	return string.replace(/[*_\`\[\]<&]/g, function(charString) {
-		return '&#' + charString.charCodeAt(0) + ';';
-	});
+function escapeAttr(val) {
+	return (val + '')
+		.replaceAll('&', '&amp;')
+		.replaceAll('<', '&lt;')
+		.replaceAll('>', '&gt;')
+		.replaceAll('"', '&quot;');
+}
+
+function escapeHtml(string) {
+	return string
+		.replaceAll('&', '&amp;')
+		.replaceAll('<', '&lt;')
+		.replaceAll('>', '&gt;');
 }
 
 function* enumerate(iter) {

@@ -286,16 +286,27 @@ class TestSvgRendering(OptionsResetTestCase):
         root = ET.fromstring(svg)
         self.assertEqual(root.attrib["class"], "custom-rr")
         self.assertNotIn("translate(.5 .5)", svg)
-        self.assertIn("data-x=", svg)
+        self.assertIn("data-updown=", svg)
+        self.assertIn('data-type="choice"', svg)
+        self.assertIn('data-type="comment"', svg)
 
         railroad.INTERNAL_ALIGNMENT = "right"
         svg_right = Diagram(Choice(0, "short", "much longer terminal")).toSvg()
         self.assertNotEqual(svg, svg_right)
 
     def test_xml_escaping_in_svg_text_and_attrs(self) -> None:
-        d = Diagram(Terminal("<a & \"b\" 'c'>", href="https://example.com?a=1&b=2", title='x & "y"'))
-        root = ET.fromstring(d.toStandalone())
+        d = Diagram(Terminal("<a & \"b\" 'c'>", href="https://example.com?a=1&b=2<3>", title='x & "y"'))
+        svg = d.toStandalone()
+        root = ET.fromstring(svg)
         self.assertEqual(root.tag, "{http://www.w3.org/2000/svg}svg")
+        # Minimal named-entity escaping: text escapes & < > only; attrs escape & < > " only.
+        self.assertIn("&lt;a &amp; \"b\" 'c'&gt;</text>", svg)
+        self.assertIn('xlink:href="https://example.com?a=1&amp;b=2&lt;3&gt;"', svg)
+        self.assertIn("<title>x &amp; \"y\"</title>", svg)
+        # Self-closing empty elements and no trailing .0 on integer coordinates.
+        self.assertIn(" />", svg)
+        self.assertNotIn(".0\"", svg)
+        self.assertNotIn("h0.0", svg)
 
     def test_reprs(self) -> None:
         items: list[DiagramItem] = [

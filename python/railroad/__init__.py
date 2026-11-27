@@ -73,14 +73,27 @@ COMMENT_CHAR_WIDTH: float = 7  # comments are in smaller text by default
 ESCAPE_HTML: bool = True  # Should Diagram.writeText()/toText() produce HTML-escaped text, or raw?
 
 
+def formatNum(val: float) -> str:
+    if isinstance(val, int):
+        return str(val)
+    if Math.isfinite(val) and val.is_integer():
+        return str(int(val))
+    return str(val)
+
+
 def escapeAttr(val: str | float) -> str:
     if isinstance(val, str):
-        return val.replace("&", "&amp;").replace("'", "&apos;").replace('"', "&quot;")
-    return f"{val:g}"
+        return (
+            val.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace('"', "&quot;")
+        )
+    return formatNum(val)
 
 
 def escapeHtml(val: str) -> str:
-    return escapeAttr(val).replace("<", "&lt;")
+    return val.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def determineGaps(outer: float, inner: float) -> tuple[float, float]:
@@ -99,10 +112,18 @@ def doubleenumerate(seq: Seq[T]) -> Generator[tuple[int, int, T], None, None]:
         yield i, i - length, item
 
 
+_DEBUG_TYPE_NAMES: dict[str, str] = {
+    "OptionalSequence": "optseq",
+    "AlternatingSequence": "altseq",
+}
+
+
 def addDebug(el: DiagramItem) -> None:
     if not DEBUG:
         return
-    el.attrs["data-x"] = f"{type(el).__name__} w:{el.width} h:{el.up}/{el.height}/{el.down}"
+    el.attrs["data-updown"] = f"{formatNum(el.up)} {formatNum(el.height)} {formatNum(el.down)}"
+    cls_name = type(el).__name__
+    el.attrs["data-type"] = _DEBUG_TYPE_NAMES.get(cls_name, cls_name.lower())
 
 
 class DiagramItem:
@@ -139,15 +160,18 @@ class DiagramItem:
         write(f"<{self.name}")
         for name, value in sorted(self.attrs.items()):
             write(f' {name}="{escapeAttr(value)}"')
+        if not self.children:
+            write(" />\n")
+            return
         write(">")
-        if self.name in ["g", "svg"]:
+        if self.name in ("g", "svg"):
             write("\n")
         for child in self.children:
             if isinstance(child, DiagramItem | Path | Style):
                 child.writeSvg(write)
             else:
                 write(escapeHtml(child))
-        write(f"</{self.name}>")
+        write(f"</{self.name}>\n")
 
     def walk(self, cb: WalkerF) -> None:
         cb(self)
@@ -183,18 +207,18 @@ class Path:
     def __init__(self, x: float, y: float):
         self.x = x
         self.y = y
-        self.attrs = {"d": f"M{x} {y}"}
+        self.attrs = {"d": f"M{formatNum(x)} {formatNum(y)}"}
 
     def m(self, x: float, y: float) -> Path:
-        self.attrs["d"] += f"m{x} {y}"
+        self.attrs["d"] += f"m{formatNum(x)} {formatNum(y)}"
         return self
 
     def l(self, x: float, y: float) -> Path:
-        self.attrs["d"] += f"l{x} {y}"
+        self.attrs["d"] += f"l{formatNum(x)} {formatNum(y)}"
         return self
 
     def h(self, val: float) -> Path:
-        self.attrs["d"] += f"h{val}"
+        self.attrs["d"] += f"h{formatNum(val)}"
         return self
 
     def right(self, val: float) -> Path:
@@ -204,7 +228,7 @@ class Path:
         return self.h(-max(0, val))
 
     def v(self, val: float) -> Path:
-        self.attrs["d"] += f"v{val}"
+        self.attrs["d"] += f"v{formatNum(val)}"
         return self
 
     def down(self, val: float) -> Path:
@@ -219,7 +243,8 @@ class Path:
         s2 = 1 / Math.sqrt(2) * arc
         s2inv = arc - s2
         sweep = "1" if dir == "cw" else "0"
-        path = f"a {arc} {arc} 0 0 {sweep} "
+        arc_s = formatNum(arc)
+        path = f"a {arc_s} {arc_s} 0 0 {sweep} "
         sd = start + dir
         offset: list[float]
         if sd == "ncw":
@@ -257,7 +282,7 @@ class Path:
         else:
             raise ValueError(f"Unknown arc_8 direction: {sd!r}")
 
-        path += " ".join(str(x) for x in offset)
+        path += " ".join(formatNum(x) for x in offset)
         self.attrs["d"] += path
         return self
 
@@ -269,7 +294,8 @@ class Path:
         if sweep[0] == "s" or sweep[1] == "n":
             y *= -1
         cw = 1 if sweep in ("ne", "es", "sw", "wn") else 0
-        self.attrs["d"] += f"a{AR} {AR} 0 0 {cw} {x} {y}"
+        arc_s = formatNum(AR)
+        self.attrs["d"] += f"a{arc_s} {arc_s} 0 0 {cw} {formatNum(x)} {formatNum(y)}"
         return self
 
     def addTo(self, parent: DiagramItem) -> Path:
@@ -280,7 +306,7 @@ class Path:
         write("<path")
         for name, value in sorted(self.attrs.items()):
             write(f' {name}="{escapeAttr(value)}"')
-        write(" />")
+        write(" />\n")
 
     def format(self) -> Path:
         self.attrs["d"] += "h.5"
@@ -299,51 +325,51 @@ def wrapString(value: Node) -> DiagramItem:
 
 DEFAULT_STYLE = """\
 svg.railroad-diagram {
-    background-color: hsl(30,20%,95%);
+\tbackground-color: hsl(30,20%,95%);
 }
 svg.railroad-diagram path {
-    stroke-width: 3;
-    stroke: black;
-    fill: rgba(0,0,0,0);
+\tstroke-width: 3;
+\tstroke: black;
+\tfill: rgba(0,0,0,0);
 }
 svg.railroad-diagram text {
-    font: bold 14px monospace;
-    text-anchor: middle;
-    white-space: pre;
+\tfont: bold 14px monospace;
+\ttext-anchor: middle;
+\twhite-space: pre;
 }
 svg.railroad-diagram text.diagram-text {
-    font-size: 12px;
+\tfont-size: 12px;
 }
 svg.railroad-diagram text.diagram-arrow {
-    font-size: 16px;
+\tfont-size: 16px;
 }
 svg.railroad-diagram text.label {
-    text-anchor: start;
+\ttext-anchor: start;
 }
 svg.railroad-diagram text.comment {
-    font: italic 12px monospace;
+\tfont: italic 12px monospace;
 }
 svg.railroad-diagram g.non-terminal text {
-    /*font-style: italic;*/
+\t/*font-style: italic;*/
 }
 svg.railroad-diagram rect {
-    stroke-width: 3;
-    stroke: black;
-    fill: hsl(120,100%,90%);
+\tstroke-width: 3;
+\tstroke: black;
+\tfill: hsl(120,100%,90%);
 }
 svg.railroad-diagram rect.group-box {
-    stroke: gray;
-    stroke-dasharray: 10 5;
-    fill: none;
+\tstroke: gray;
+\tstroke-dasharray: 10 5;
+\tfill: none;
 }
 svg.railroad-diagram path.diagram-text {
-    stroke-width: 3;
-    stroke: black;
-    fill: white;
-    cursor: help;
+\tstroke-width: 3;
+\tstroke: black;
+\tfill: white;
+\tcursor: help;
 }
 svg.railroad-diagram g.diagram-text:hover path.diagram-text {
-    fill: #eee;
+\tfill: #eee;
 }
 """
 
@@ -368,7 +394,7 @@ class Style:
     def writeSvg(self, write: WriterF) -> None:
         # Write included stylesheet as CDATA. See https://developer.mozilla.org/en-US/docs/Web/SVG/Element/style
         cdata = f"/* <![CDATA[ */\n{self.css}\n/* ]]> */\n"
-        write(f"<style>{cdata}</style>")
+        write(f"<style>{cdata}</style>\n")
 
 
 class Diagram(DiagramMultiContainer):
@@ -443,8 +469,8 @@ class Diagram(DiagramMultiContainer):
             if item.needsSpace:
                 Path(x, y).h(10).addTo(g)
                 x += 10
-        self.attrs["width"] = f"{self.width + paddingLeft + paddingRight:g}"
-        self.attrs["height"] = f"{self.up + self.height + self.down + paddingTop + paddingBottom:g}"
+        self.attrs["width"] = formatNum(self.width + paddingLeft + paddingRight)
+        self.attrs["height"] = formatNum(self.up + self.height + self.down + paddingTop + paddingBottom)
         self.attrs["viewBox"] = f"0 0 {self.attrs['width']} {self.attrs['height']}"
         g.addTo(self)
         self.formatted = True
@@ -1309,7 +1335,7 @@ class MultipleChoice(DiagramMultiContainer):
         DiagramItem(
             "path",
             attrs={
-                "d": f"M {x + 30} {y - 10} h -26 a 4 4 0 0 0 -4 4 v 12 a 4 4 0 0 0 4 4 h 26 z",
+                "d": f"M {formatNum(x + 30)} {formatNum(y - 10)} h -26 a 4 4 0 0 0 -4 4 v 12 a 4 4 0 0 0 4 4 h 26 z",
                 "class": "diagram-text",
             },
         ).addTo(text)
@@ -1321,14 +1347,14 @@ class MultipleChoice(DiagramMultiContainer):
         DiagramItem(
             "path",
             attrs={
-                "d": f"M {x + self.width - 20} {y - 10} h 16 a 4 4 0 0 1 4 4 v 12 a 4 4 0 0 1 -4 4 h -16 z",
+                "d": f"M {formatNum(x + self.width - 20)} {formatNum(y - 10)} h 16 a 4 4 0 0 1 4 4 v 12 a 4 4 0 0 1 -4 4 h -16 z",
                 "class": "diagram-text",
             },
         ).addTo(text)
         DiagramItem(
             "path",
             attrs={
-                "d": f"M {x + self.width - 13} {y - 2} a 4 4 0 1 0 6 -1 m 2.75 -1 h -4 v 4 m 0 -3 h 2",
+                "d": f"M {formatNum(x + self.width - 13)} {formatNum(y - 2)} a 4 4 0 1 0 6 -1 m 2.75 -1 h -4 v 4 m 0 -3 h 2",
                 "style": "stroke-width: 1.75",
             },
         ).addTo(text)
@@ -1800,9 +1826,9 @@ class End(DiagramItem):
 
     def format(self, x: float, y: float, width: float) -> End:
         if self.type == "simple":
-            self.attrs["d"] = f"M {x} {y} h 20 m -10 -10 v 20 m 10 -20 v 20"
+            self.attrs["d"] = f"M {formatNum(x)} {formatNum(y)} h 20 m -10 -10 v 20 m 10 -20 v 20"
         elif self.type == "complex":
-            self.attrs["d"] = f"M {x} {y} h 20 m 0 -10 v 20"
+            self.attrs["d"] = f"M {formatNum(x)} {formatNum(y)} h 20 m 0 -10 v 20"
         return self
 
     def textDiagram(self) -> TextDiagram:

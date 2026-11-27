@@ -43,11 +43,18 @@ describe("SVG rendering and components", () => {
 		const d2 = rr.Diagram("foo", rr.Choice(0, "bar", "baz"));
 		const svg = d1.toString();
 		assert.equal(svg, d2.toString());
-		assert.match(svg, /^<svg class="railroad-diagram"/);
-		assert.match(svg, /width="[0-9.]+"/);
-		assert.match(svg, /height="[0-9.]+"/);
-		assert.match(svg, /viewBox="0 0 [0-9.]+ [0-9.]+"/);
+		assert.match(svg, /^<svg class="railroad-diagram" height="[0-9.]+" viewBox="0 0 [0-9.]+ [0-9.]+" width="[0-9.]+">/);
+		assert.ok(svg.includes(" />\n"));
 		assert.ok(!svg.includes("xmlns="));
+
+		// Minimal named-entity HTML/XML escaping (no markdown numeric entities).
+		const escaped = rr.Diagram(
+			rr.Terminal("<a & \"b\" 'c' [*_]>", { href: "https://example.com?a=1&b=2<3>", title: 'x & "y"' }),
+		).toString();
+		assert.ok(escaped.includes("&lt;a &amp; \"b\" 'c' [*_]&gt;</text>"));
+		assert.ok(escaped.includes('xlink:href="https://example.com?a=1&amp;b=2&lt;3&gt;"'));
+		assert.ok(escaped.includes('<title>x &amp; "y"</title>'));
+		assert.ok(!escaped.includes("&#"));
 	});
 
 	it("handles toStandalone CSS options and cleans up attributes", () => {

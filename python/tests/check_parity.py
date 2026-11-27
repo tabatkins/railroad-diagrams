@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 import shutil
 import subprocess
@@ -47,7 +48,15 @@ PARITY_CASES: list[dict[str, Any]] = [
     {"name": "labeled-start-long", "spec": ["Diagram", ["Start", "simple", "Labeled Start"], "foo"]},
     {"name": "labeled-start-short", "spec": ["Diagram", ["Start", "complex", "x"], "foo"]},
     {"name": "block", "spec": ["Diagram", ["Block", 40, 10, 20, 10, True]]},
-    {"name": "html-escaping", "spec": ["Diagram", "<a & b> \"q\" 's'"]},
+    {
+        "name": "leaf-attrs-and-escaping",
+        "spec": [
+            "Diagram",
+            ["Terminal", "<a & \"b\" 'c' [*_]>", "https://example.com?a=1&b=2<3>", 'tip & "q"', "hi"],
+            ["NonTerminal", "nt", "#nt", "nt tip", ""],
+            ["Comment", "note", "#c", "c tip", "dim"],
+        ],
+    },
 ]
 
 
@@ -87,11 +96,11 @@ def build_python_node(spec: Any) -> Any:
     if kind == "Start":
         return railroad.Start(type=args[0], label=args[1])
     if kind == "Terminal":
-        return railroad.Terminal(args[0])
+        return railroad.Terminal(*args)
     if kind == "NonTerminal":
-        return railroad.NonTerminal(args[0])
+        return railroad.NonTerminal(*args)
     if kind == "Comment":
-        return railroad.Comment(args[0])
+        return railroad.Comment(*args)
     if kind == "Skip":
         return railroad.Skip()
     if kind == "Block":
@@ -101,21 +110,27 @@ def build_python_node(spec: Any) -> Any:
 
 def collect_python_results() -> dict[str, Any]:
     results: dict[str, Any] = {}
-    for align in ("center", "left", "right"):
-        railroad.INTERNAL_ALIGNMENT = align
-        for charset_name, charset in (
-            ("unicode", railroad.TextDiagram.PARTS_UNICODE),
-            ("ascii", railroad.TextDiagram.PARTS_ASCII),
-        ):
-            railroad.TextDiagram.setFormatting(charset)
-            for case in PARITY_CASES:
-                diagram = build_python_node(case["spec"]).format()
-                key = f"{case['name']}|{align}|{charset_name}"
-                results[key] = {
-                    "width": float(diagram.attrs["width"]),
-                    "height": float(diagram.attrs["height"]),
-                    "text": diagram.toText(),
-                }
+    for debug in (False, True):
+        railroad.DEBUG = debug
+        for align in ("center", "left", "right"):
+            railroad.INTERNAL_ALIGNMENT = align
+            for charset_name, charset in (
+                ("unicode", railroad.TextDiagram.PARTS_UNICODE),
+                ("ascii", railroad.TextDiagram.PARTS_ASCII),
+            ):
+                railroad.TextDiagram.setFormatting(charset)
+                for case in PARITY_CASES:
+                    diagram = build_python_node(case["spec"])
+                    key = f"{case['name']}|debug={debug}|{align}|{charset_name}"
+                    entry: dict[str, str] = {
+                        "svg": diagram.toSvg(),
+                        "text": diagram.toText(),
+                    }
+                    if not debug and align == "center" and charset_name == "unicode":
+                        entry["standalone"] = diagram.toStandalone()
+                        entry["standalone_nocss"] = diagram.toStandalone("")
+                    results[key] = entry
+    railroad.DEBUG = False
     railroad.INTERNAL_ALIGNMENT = "center"
     railroad.TextDiagram.setFormatting(railroad.TextDiagram.PARTS_UNICODE)
     return results
@@ -129,6 +144,14 @@ const rrMod = await import(pathToFileURL(modulePath).href);
 const rr = rrMod.default;
 const { Options, TextDiagram } = rrMod;
 const cases = JSON.parse(casesJson);
+
+function buildLeafOpts(args) {
+  const opts = {};
+  if (args[1]) opts.href = args[1];
+  if (args[2]) opts.title = args[2];
+  if (args[3]) opts.cls = args[3];
+  return opts;
+}
 
 function buildNode(spec) {
   if (typeof spec === "string") return spec;
@@ -148,9 +171,9 @@ function buildNode(spec) {
     case "ZeroOrMore": return rr.ZeroOrMore(buildNode(args[0]), args[1] != null ? buildNode(args[1]) : undefined, args[2]);
     case "Group": return rr.Group(...args.map(buildNode));
     case "Start": return rr.Start({ type: args[0], label: args[1] });
-    case "Terminal": return rr.Terminal(args[0]);
-    case "NonTerminal": return rr.NonTerminal(args[0]);
-    case "Comment": return rr.Comment(args[0]);
+    case "Terminal": return rr.Terminal(args[0], buildLeafOpts(args));
+    case "NonTerminal": return rr.NonTerminal(args[0], buildLeafOpts(args));
+    case "Comment": return rr.Comment(args[0], buildLeafOpts(args));
     case "Skip": return rr.Skip();
     case "Block": return rr.Block({ width: args[0], up: args[1], height: args[2], down: args[3], needsSpace: args[4] });
     default: throw new Error(`Unknown spec kind: ${kind}`);
@@ -158,18 +181,25 @@ function buildNode(spec) {
 }
 
 const results = {};
-for (const align of ["center", "left", "right"]) {
-  Options.INTERNAL_ALIGNMENT = align;
-  for (const [charsetName, charset] of [["unicode", TextDiagram.PARTS_UNICODE], ["ascii", TextDiagram.PARTS_ASCII]]) {
-    TextDiagram.setFormatting(charset);
-    for (const c of cases) {
-      const diagram = buildNode(c.spec).format();
-      const key = `${c.name}|${align}|${charsetName}`;
-      results[key] = {
-        width: Number(diagram.attrs.width),
-        height: Number(diagram.attrs.height),
-        text: diagram.toText(),
-      };
+for (const debug of [false, true]) {
+  Options.DEBUG = debug;
+  for (const align of ["center", "left", "right"]) {
+    Options.INTERNAL_ALIGNMENT = align;
+    for (const [charsetName, charset] of [["unicode", TextDiagram.PARTS_UNICODE], ["ascii", TextDiagram.PARTS_ASCII]]) {
+      TextDiagram.setFormatting(charset);
+      for (const c of cases) {
+        const diagram = buildNode(c.spec);
+        const key = `${c.name}|debug=${debug ? "True" : "False"}|${align}|${charsetName}`;
+        const entry = {
+          svg: diagram.toString(),
+          text: diagram.toText(),
+        };
+        if (!debug && align === "center" && charsetName === "unicode") {
+          entry.standalone = diagram.toStandalone();
+          entry.standalone_nocss = diagram.toStandalone("");
+        }
+        results[key] = entry;
+      }
     }
   }
 }
@@ -198,21 +228,26 @@ def main() -> int:
     mismatches: list[str] = []
     for key, py_val in py_results.items():
         js_val = js_results[key]
-        if abs(py_val["width"] - js_val["width"]) > 1e-6 or abs(py_val["height"] - js_val["height"]) > 1e-6:
-            mismatches.append(
-                f"{key}: SVG size mismatch py=({py_val['width']}, {py_val['height']}) "
-                f"vs js=({js_val['width']}, {js_val['height']})"
-            )
-        if py_val["text"] != js_val["text"]:
-            mismatches.append(
-                f"{key}: text diagram mismatch\n--- python ---\n{py_val['text']}--- js ---\n{js_val['text']}"
-            )
+        for field, py_str in py_val.items():
+            js_str = js_val[field]
+            if py_str != js_str:
+                diff = "".join(
+                    difflib.unified_diff(
+                        py_str.splitlines(keepends=True),
+                        js_str.splitlines(keepends=True),
+                        fromfile=f"python:{key}:{field}",
+                        tofile=f"js:{key}:{field}",
+                    )
+                )
+                mismatches.append(diff)
 
     if mismatches:
-        print("\n".join(mismatches), file=sys.stderr)
+        print("\n".join(mismatches[:5]), file=sys.stderr)
+        if len(mismatches) > 5:
+            print(f"... and {len(mismatches) - 5} more mismatches.", file=sys.stderr)
         return 1
 
-    print(f"Parity verified across {len(py_results)} Python/JS combinations.")
+    print(f"Exact byte-for-byte parity verified across {len(py_results)} Python/JS combinations.")
     return 0
 
 
