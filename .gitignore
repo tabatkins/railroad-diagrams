@@ -14,5 +14,6 @@ htmlcov/
 /build
 node_modules/
 js/node_modules/
+package-lock.json
 *.tgz
 test.html

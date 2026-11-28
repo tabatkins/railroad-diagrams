@@ -34,6 +34,9 @@ jobs:
             echo "Version mismatch: tag=$TAG_VERSION js/package.json=$PKG_VERSION semver.txt=$SEMVER" >&2
             exit 1
           fi
+      - name: Install JS dependencies
+        working-directory: js
+        run: npm install --no-package-lock
       - name: Run JS tests
         working-directory: js
         run: npm test

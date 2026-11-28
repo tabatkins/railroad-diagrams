@@ -36,6 +36,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
+      - name: Install JS dependencies
+        working-directory: js
+        run: npm install --no-package-lock
       - name: Run JS tests
         working-directory: js
         run: npm test
@@ -55,5 +58,8 @@ jobs:
           node-version: "22"
       - name: Install Python package
         run: python -m pip install -e .
+      - name: Install JS dependencies
+        working-directory: js
+        run: npm install --no-package-lock
       - name: Verify Python and JS parity
         run: python python/tests/check_parity.py

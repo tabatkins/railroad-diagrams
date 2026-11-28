@@ -239,6 +239,7 @@ tablish bugfix             # publish patch release (or `feature` / `break` / exp
 
 ```sh
 cd js
+npm install
 npm test
 npm pack --dry-run
 npm publish --access public
