@@ -4,7 +4,7 @@ import io
 import math as Math
 from collections.abc import Callable, Generator
 from collections.abc import Sequence as Seq
-from typing import Any, Literal, TypeVar
+from typing import Any, Literal
 
 __all__ = [
     "AR",
@@ -57,7 +57,6 @@ __all__ = [
     "wrapString",
 ]
 
-T = TypeVar("T")
 type Node = str | DiagramItem
 type WriterF = Callable[[str], Any]
 type WalkerF = Callable[[DiagramItem], Any]
@@ -201,7 +200,7 @@ def determineGaps(outer: float, inner: float) -> tuple[float, float]:
         return diff / 2, diff / 2
 
 
-def doubleenumerate(seq: Seq[T]) -> Generator[tuple[int, int, T], None, None]:
+def doubleenumerate[T](seq: Seq[T]) -> Generator[tuple[int, int, T], None, None]:
     length = len(seq)
     for i, item in enumerate(seq):
         yield i, i - length, item
