@@ -446,7 +446,7 @@ def build_gallery() -> list[tuple[str, Callable[[], Diagram]]]:
 
 class TestGallery(OptionsResetTestCase):
     def test_gallery_all_modes(self) -> None:
-        railroad.ESCAPE_HTML = False
+        railroad.Options.ESCAPE_HTML = False
         for name, factory in build_gallery():
             with self.subTest(diagram=name):
                 svg = factory().toSvg()

@@ -18,6 +18,7 @@ from railroad import (
     OneOrMore,
     Optional,
     OptionalSequence,
+    RailroadOptions,
     Sequence,
     Skip,
     Stack,
@@ -52,13 +53,19 @@ class TestTextDiagramPrimitives(OptionsResetTestCase):
 
     def test_expand_width_and_height_and_center(self) -> None:
         td = TextDiagram(0, 0, ["ab"])
-        railroad.INTERNAL_ALIGNMENT = "center"
+        railroad.Options.INTERNAL_ALIGNMENT = "center"
         widened = td.expandWidth(6)
         self.assertEqual(widened.lines, ["──ab──"])
-        railroad.INTERNAL_ALIGNMENT = "left"
+        railroad.Options.INTERNAL_ALIGNMENT = "left"
         self.assertEqual(td.expandWidth(5).lines, ["ab───"])
-        railroad.INTERNAL_ALIGNMENT = "right"
+        railroad.Options.INTERNAL_ALIGNMENT = "right"
         self.assertEqual(td.expandWidth(5).lines, ["───ab"])
+        self.assertEqual(td.expandWidth(5, options=RailroadOptions(INTERNAL_ALIGNMENT="left")).lines, ["ab───"])
+        self.assertEqual(
+            td.appendBelow(TextDiagram(0, 0, ["cdef"]), [], options=RailroadOptions(INTERNAL_ALIGNMENT="left")).lines,
+            ["ab──", "cdef"],
+        )
+        self.assertEqual(railroad.Options.INTERNAL_ALIGNMENT, "right")
 
         tall = td.expandHeight(4)
         self.assertEqual(tall.height, 4)
@@ -106,7 +113,7 @@ class TestTextDiagramRendering(OptionsResetTestCase):
 
     def test_html_escaping_all_occurrences(self) -> None:
         d = Diagram("<a & b> \"q\" 's' <c & d>")
-        railroad.ESCAPE_HTML = True
+        railroad.Options.ESCAPE_HTML = True
         escaped = d.toText()
         self.assertNotIn("<", escaped)
         self.assertNotIn(">", escaped)
@@ -120,16 +127,17 @@ class TestTextDiagramRendering(OptionsResetTestCase):
         d.writeText(buf.write)
         self.assertEqual(buf.getvalue(), escaped)
 
-        railroad.ESCAPE_HTML = False
+        railroad.Options.ESCAPE_HTML = False
         raw = d.toText()
         self.assertIn("<a & b>", raw)
         self.assertIn("<c & d>", raw)
         self._assert_rectangular(raw)
+        self.assertEqual(d.toText(options=RailroadOptions(ESCAPE_HTML=True)), escaped)
 
     def test_group_label_has_no_stray_track_lines(self) -> None:
-        railroad.ESCAPE_HTML = False
+        railroad.Options.ESCAPE_HTML = False
         for align in ("center", "left", "right"):
-            railroad.INTERNAL_ALIGNMENT = align
+            railroad.Options.INTERNAL_ALIGNMENT = align
             # Narrow label above wider group box
             d1 = Diagram(Group(Terminal("wide terminal"), "top"))
             lines1 = self._assert_rectangular(d1.toText())
@@ -145,7 +153,7 @@ class TestTextDiagramRendering(OptionsResetTestCase):
             self._assert_rectangular(d3.toText())
 
     def test_start_short_and_long_labels(self) -> None:
-        railroad.ESCAPE_HTML = False
+        railroad.Options.ESCAPE_HTML = False
         for label in ("x", "ab", "Labeled Start"):
             for dtype in ("simple", "complex"):
                 start_td = Start(dtype, label=label).textDiagram()
@@ -157,7 +165,7 @@ class TestTextDiagramRendering(OptionsResetTestCase):
                 self.assertTrue(any(label in line for line in lines))
 
     def test_all_components_across_alignments_and_charsets(self) -> None:
-        railroad.ESCAPE_HTML = False
+        railroad.Options.ESCAPE_HTML = False
         diagrams = [
             Diagram("foo", NonTerminal("bar"), Comment("baz"), Skip(), Block()),
             ComplexDiagram("foo"),
@@ -180,7 +188,7 @@ class TestTextDiagramRendering(OptionsResetTestCase):
         for charset in (TextDiagram.PARTS_UNICODE, TextDiagram.PARTS_ASCII):
             TextDiagram.setFormatting(charset)
             for align in ("center", "left", "right"):
-                railroad.INTERNAL_ALIGNMENT = align
+                railroad.Options.INTERNAL_ALIGNMENT = align
                 for diagram in diagrams:
                     self._assert_rectangular(diagram.toText())
 

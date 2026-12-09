@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 import kdl
 
-from . import (
+from .diagram import (
     AlternatingSequence,
     Block,
     Choice,

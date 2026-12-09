@@ -23,6 +23,7 @@ from railroad import (
     Optional,
     OptionalSequence,
     Options,
+    RailroadOptions,
     Sequence,
     Skip,
     Stack,
@@ -48,15 +49,15 @@ OPTION_NAMES = (
 
 
 class OptionsResetTestCase(unittest.TestCase):
-    """Base test case that restores railroad module options and TextDiagram parts."""
+    """Base test case that restores railroad.Options and TextDiagram parts."""
 
     def setUp(self) -> None:
-        self._saved_options = {name: getattr(railroad, name) for name in OPTION_NAMES}
+        self._saved_options = {name: getattr(Options, name) for name in OPTION_NAMES}
         TextDiagram.setFormatting(TextDiagram.PARTS_UNICODE)
 
     def tearDown(self) -> None:
         for name, value in self._saved_options.items():
-            setattr(railroad, name, value)
+            setattr(Options, name, value)
         TextDiagram.setFormatting(TextDiagram.PARTS_UNICODE)
 
 
@@ -295,14 +296,14 @@ class TestSvgRendering(OptionsResetTestCase):
         self.assertEqual(float(d4.attrs["width"]) - float(d3.attrs["width"]), 20)
 
     def test_options_affect_svg_output(self) -> None:
-        railroad.DEBUG = True
-        railroad.DIAGRAM_CLASS = "custom-rr"
-        railroad.STROKE_ODD_PIXEL_LENGTH = False
-        railroad.VS = 12
-        railroad.AR = 15
-        railroad.CHAR_WIDTH = 10
-        railroad.COMMENT_CHAR_WIDTH = 8
-        railroad.INTERNAL_ALIGNMENT = "left"
+        Options.DEBUG = True
+        Options.DIAGRAM_CLASS = "custom-rr"
+        Options.STROKE_ODD_PIXEL_LENGTH = False
+        Options.VS = 12
+        Options.AR = 15
+        Options.CHAR_WIDTH = 10
+        Options.COMMENT_CHAR_WIDTH = 8
+        Options.INTERNAL_ALIGNMENT = "left"
 
         d = Diagram(Choice(0, "short", "much longer terminal"), Comment("note"))
         svg = d.toSvg()
@@ -313,9 +314,75 @@ class TestSvgRendering(OptionsResetTestCase):
         self.assertIn('data-type="choice"', svg)
         self.assertIn('data-type="comment"', svg)
 
-        railroad.INTERNAL_ALIGNMENT = "right"
+        Options.INTERNAL_ALIGNMENT = "right"
         svg_right = Diagram(Choice(0, "short", "much longer terminal")).toSvg()
         self.assertNotEqual(svg, svg_right)
+
+    def test_explicit_railroad_options(self) -> None:
+        custom = RailroadOptions(
+            DEBUG=True,
+            VS=12,
+            AR=15,
+            DIAGRAM_CLASS="custom-rr",
+            STROKE_ODD_PIXEL_LENGTH=False,
+            INTERNAL_ALIGNMENT="left",
+            CHAR_WIDTH=10,
+            COMMENT_CHAR_WIDTH=8,
+            ESCAPE_HTML=False,
+        )
+        default_snapshot = {name: getattr(Options, name) for name in OPTION_NAMES}
+
+        def make_diagram() -> Diagram:
+            return Diagram(Choice(0, "<short>", "much longer terminal"), Comment("note"))
+
+        diagram = make_diagram()
+        default_svg = diagram.toSvg()
+        default_text = diagram.toText()
+
+        custom_svg = diagram.toSvg(options=custom)
+        buf = io.StringIO()
+        diagram.writeSvg(buf.write, options=custom)
+        self.assertEqual(buf.getvalue(), custom_svg)
+
+        custom_standalone = diagram.toStandalone(options=custom)
+        buf = io.StringIO()
+        diagram.writeStandalone(buf.write, options=custom)
+        self.assertEqual(buf.getvalue(), custom_standalone)
+
+        custom_text = diagram.toText(options=custom)
+        buf = io.StringIO()
+        diagram.writeText(buf.write, options=custom)
+        self.assertEqual(buf.getvalue(), custom_text)
+        self.assertIn("<short>", custom_text)
+        self.assertEqual(
+            "\n".join(diagram.toTextDiagram(options=custom).lines) + "\n",
+            custom_text,
+        )
+
+        # Global Options and the Diagram instance remain untouched.
+        self.assertEqual({name: getattr(Options, name) for name in OPTION_NAMES}, default_snapshot)
+        self.assertEqual(diagram.toSvg(), default_svg)
+        self.assertEqual(diagram.toText(), default_text)
+
+        # Explicit padding set via .format() is preserved on toSvg(options=...).
+        padded = make_diagram().format(10)
+        padded_custom_svg = padded.toSvg(options=custom)
+        self.assertEqual(padded_custom_svg, make_diagram().format(10, options=custom).toSvg())
+        self.assertNotEqual(padded_custom_svg, custom_svg)
+
+        # Matches constructing and rendering with global Options set to the same values.
+        for name in OPTION_NAMES:
+            setattr(Options, name, getattr(custom, name))
+        debug_diagram = make_diagram()
+        self.assertEqual(custom_svg, debug_diagram.toSvg())
+        self.assertEqual(custom_standalone, debug_diagram.toStandalone())
+        self.assertEqual(custom_text, debug_diagram.toText())
+
+        # Overriding DEBUG=False removes debug attributes populated at construction time.
+        clean_svg = debug_diagram.toSvg(options=RailroadOptions(DEBUG=False))
+        self.assertNotIn("data-updown=", clean_svg)
+        self.assertNotIn("data-type=", clean_svg)
+        self.assertIn("data-updown=", debug_diagram.toSvg())
 
     def test_xml_escaping_in_svg_text_and_attrs(self) -> None:
         d = Diagram(Terminal("<a & \"b\" 'c'>", href="https://example.com?a=1&b=2<3>", title='x & "y"'))
@@ -375,11 +442,11 @@ class TestSvgRendering(OptionsResetTestCase):
             del old_stdout
 
     def test_aligned_apis_options_style_subcomponent_text_and_normal(self) -> None:
-        # Options proxy stays in sync with module globals in both directions.
+        # Options is a plain RailroadOptions dataclass without top-level module mirrors.
+        self.assertIsInstance(Options, RailroadOptions)
+        self.assertFalse(hasattr(railroad, "VS"))
         Options.VS = 14
-        self.assertEqual(railroad.VS, 14)
-        railroad.AR = 12
-        self.assertEqual(Options.AR, 12)
+        self.assertEqual(Options.VS, 14)
 
         # Choice and MultipleChoice expose both .normal and .default.
         c = Choice(1, "a", "b")

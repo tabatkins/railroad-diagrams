@@ -226,9 +226,9 @@ def build_python_node(spec: Any) -> Any:
 def collect_python_results() -> dict[str, Any]:
     results: dict[str, Any] = {}
     for debug in (False, True):
-        railroad.DEBUG = debug
+        railroad.Options.DEBUG = debug
         for align in ("center", "left", "right"):
-            railroad.INTERNAL_ALIGNMENT = align
+            railroad.Options.INTERNAL_ALIGNMENT = align
             for charset_name, charset in (
                 ("unicode", railroad.TextDiagram.PARTS_UNICODE),
                 ("ascii", railroad.TextDiagram.PARTS_ASCII),
@@ -245,8 +245,8 @@ def collect_python_results() -> dict[str, Any]:
                         entry["standalone"] = diagram.toStandalone()
                         entry["standalone_nocss"] = diagram.toStandalone("")
                     results[key] = entry
-    railroad.DEBUG = False
-    railroad.INTERNAL_ALIGNMENT = "center"
+    railroad.Options.DEBUG = False
+    railroad.Options.INTERNAL_ALIGNMENT = "center"
     railroad.TextDiagram.setFormatting(railroad.TextDiagram.PARTS_UNICODE)
 
     for pcase in PARSER_PARITY_CASES:
