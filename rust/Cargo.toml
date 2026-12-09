@@ -1,0 +1,28 @@
+[package]
+name = "railroad-diagrams"
+version = "3.0.1"
+edition = "2024"
+rust-version = "1.85"
+description = "Generate SVG and Unicode/ASCII text railroad syntax diagrams, like on JSON.org."
+license = "MIT"
+readme = "README.md"
+authors = ["Tab Atkins-Bittner <jackalmage@gmail.com>"]
+repository = "https://github.com/tabatkins/railroad-diagrams"
+documentation = "https://docs.rs/railroad-diagrams"
+keywords = ["railroad", "syntax", "diagrams", "grammar", "svg"]
+categories = ["graphics", "visualization", "parsing", "command-line-utilities"]
+exclude = ["examples/"]
+
+[features]
+default = ["kdl"]
+kdl = ["dep:kdl"]
+
+[dependencies]
+kdl = { version = "6.5", optional = true }
+
+[[bin]]
+name = "railroad-diagrams"
+path = "src/main.rs"
+
+[package.metadata.docs.rs]
+all-features = true

@@ -16,4 +16,6 @@ node_modules/
 js/node_modules/
 package-lock.json
 *.tgz
+rust/target/
+rust/Cargo.lock
 test.html

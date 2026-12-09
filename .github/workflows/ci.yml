@@ -46,6 +46,38 @@ jobs:
         working-directory: js
         run: npm pack --dry-run
 
+  rust:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        toolchain: ["1.85", "stable"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.toolchain }}
+          components: rustfmt, clippy
+      - name: Check formatting
+        if: matrix.toolchain == 'stable'
+        working-directory: rust
+        run: cargo fmt --check
+      - name: Run Clippy
+        if: matrix.toolchain == 'stable'
+        working-directory: rust
+        run: |
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --no-default-features --all-targets -- -D warnings
+      - name: Run Rust tests
+        working-directory: rust
+        run: |
+          cargo test
+          cargo test --no-default-features
+      - name: Verify crates.io package archive
+        if: matrix.toolchain == 'stable'
+        working-directory: rust
+        run: cargo package --list
+
   parity:
     runs-on: ubuntu-latest
     steps:
@@ -56,10 +88,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
       - name: Install Python package
         run: python -m pip install -e .
       - name: Install JS dependencies
         working-directory: js
         run: npm install --no-package-lock
-      - name: Verify Python and JS parity
-        run: python python/tests/check_parity.py
+      - name: Verify Python, JS, and Rust parity
+        run: python python/tests/check_parity.py --require js --require rust

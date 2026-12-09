@@ -1,0 +1,70 @@
+name: Publish to crates.io
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Run cargo publish --dry-run instead of publishing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Verify tag matches rust/Cargo.toml and semver.txt
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          CARGO_VERSION="$(python3 -c "import pathlib, tomllib; print(tomllib.loads(pathlib.Path('rust/Cargo.toml').read_text(encoding='utf-8'))['package']['version'])")"
+          SEMVER="$(tr -d '[:space:]' < semver.txt)"
+          if [ "$TAG_VERSION" != "$CARGO_VERSION" ] || [ "$TAG_VERSION" != "$SEMVER" ]; then
+            echo "Version mismatch: tag=$TAG_VERSION rust/Cargo.toml=$CARGO_VERSION semver.txt=$SEMVER" >&2
+            exit 1
+          fi
+      - name: Check formatting, Clippy, and tests
+        working-directory: rust
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --no-default-features --all-targets -- -D warnings
+          cargo test
+          cargo test --no-default-features
+      - name: Check crates.io auth mode
+        id: auth_mode
+        env:
+          # Optional: if not using crates.io Trusted Publishing (or for the initial publish),
+          # configure a CARGO_REGISTRY_TOKEN repository secret.
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          if [ -n "$CARGO_REGISTRY_TOKEN" ]; then
+            echo "has_secret=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_secret=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Authenticate with crates.io (OIDC Trusted Publishing)
+        id: auth
+        if: ${{ inputs.dry_run != true && steps.auth_mode.outputs.has_secret != 'true' }}
+        uses: rust-lang/crates-io-auth-action@v1
+      - name: Publish to crates.io
+        working-directory: rust
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN || steps.auth.outputs.token }}
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            cargo publish --dry-run
+          else
+            cargo publish
+          fi

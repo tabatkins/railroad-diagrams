@@ -78,6 +78,9 @@ ignore = [
     "js/node_modules/**/*",
     "js/package-lock.json",
     "lint",
+    "rust",
+    "rust/*",
+    "rust/**/*",
     "TODO.md",
 ]
 
@@ -91,6 +94,15 @@ command = [
     "python3",
     "-c",
     "import json, pathlib, sys; p = pathlib.Path('js/package.json'); d = json.loads(p.read_text(encoding='utf-8')); d['version'] = sys.argv[1]; print(json.dumps(d, indent=2))",
+    "{version}",
+]
+
+[[tool.tablish.generated-files]]
+path = "rust/Cargo.toml"
+command = [
+    "python3",
+    "-c",
+    "import pathlib, re, sys; text = pathlib.Path('rust/Cargo.toml').read_text(encoding='utf-8'); out, n = re.subn(r'(?m)^(version\\s*=\\s*\")[^\"]+(\")', lambda m: f'{m.group(1)}{sys.argv[1]}{m.group(2)}', text, count=1); assert n == 1; sys.stdout.write(out)",
     "{version}",
 ]
 

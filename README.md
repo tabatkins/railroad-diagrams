@@ -22,7 +22,7 @@ Railroad-diagram Generator
 
 This is a small library for generating railroad diagrams
 (like what [JSON.org](http://json.org) uses)
-using SVG or Unicode/ASCII text, with both JavaScript and Python implementations.
+using SVG or Unicode/ASCII text, with JavaScript, Python, and Rust implementations.
 
 Railroad diagrams are a way of visually representing a grammar
 in a form that is more readable than using regular expressions or BNF.
@@ -35,15 +35,16 @@ There are several railroad-diagram generators out there, but none of them had th
 Libraries
 ---------
 
-This repository contains both the JavaScript and Python implementations with equivalent functionality:
+This repository contains JavaScript, Python, and Rust implementations with exact byte-for-byte output parity:
 
 * [JavaScript README](js/README.md) (`js/`, published on npm as `railroad-diagrams`)
 * [Python README](python/README.md) (`python/`, published on PyPI as `railroad-diagrams`)
+* [Rust README](rust/README.md) (`rust/`, published on crates.io as `railroad-diagrams`)
 
 Input Syntaxes
 --------------
 
-In addition to constructing diagrams programmatically, both the Python and JavaScript libraries (and the [online generator](https://tabatkins.github.io/railroad-diagrams/docs/generator.html)) can parse diagrams from two text formats via `parse(source, syntax="auto")`, `parseDsl(source)`, and `parseKdl(source)`.
+In addition to constructing diagrams programmatically, all three libraries (and the [online generator](https://tabatkins.github.io/railroad-diagrams/docs/generator.html)) can parse diagrams from two text formats via `parse()` / `parseDsl()` / `parseKdl()` (`parse_dsl()` / `parse_kdl()` in Rust).
 
 In both formats, command/node names are matched case-insensitively and ignore `-` and `_` (so `OneOrMore`, `one-or-more`, and `one_or_more` are all equivalent), and top-level items are implicitly wrapped in a `Diagram` unless the document consists of a single top-level `Diagram` or `ComplexDiagram`.
 
@@ -207,16 +208,17 @@ Repository Layout
 railroad-diagrams/
 ├── python/          # Python 3.12+ package (`import railroad`) and pytest suite
 ├── js/              # JavaScript ESM package (`railroad-diagrams`), CSS, TypeScript defs, and node:test suite
+├── rust/            # Rust crate (`railroad-diagrams`, MSRV 1.85+), CLI, and cargo test suite
 ├── docs/            # Interactive generator, examples, and documentation images
 ├── pyproject.toml   # Python packaging, linting, and tablish release configuration
-├── semver.txt       # Shared version source of truth for PyPI and npm
-└── lint             # Local test and lint runner
+├── semver.txt       # Shared version source of truth for PyPI, npm, and crates.io
+└── lint             # Local test, lint, and 3-way parity runner
 ```
 
 Development & Releasing
 -----------------------
 
-Run all local checks (Python tests, linters, manifest check, and JS tests when `node` is installed):
+Run all local checks (Python tests/linters/manifest check, JS tests, Rust fmt/clippy/tests, and 3-way parity check):
 
 ```sh
 ./lint
@@ -224,7 +226,7 @@ Run all local checks (Python tests, linters, manifest check, and JS tests when `
 
 ### Publishing to PyPI (via `tablish`)
 
-Releases are managed with [`tablish`](https://github.com/tabatkins/tablish). Running `tablish` bumps `semver.txt`, automatically syncs `js/package.json` to the same version, runs `./lint`, builds and uploads the Python package to PyPI, commits the version bump, creates an annotated `vX.Y.Z` git tag, and pushes with `--follow-tags`:
+Releases are managed with [`tablish`](https://github.com/tabatkins/tablish). Running `tablish` bumps `semver.txt`, automatically syncs `js/package.json` and `rust/Cargo.toml` to the same version, runs `./lint`, builds and uploads the Python package to PyPI, commits the version bump, creates an annotated `vX.Y.Z` git tag, and pushes with `--follow-tags`:
 
 ```sh
 tablish info               # inspect resolved publish settings
@@ -243,6 +245,20 @@ npm install
 npm test
 npm pack --dry-run
 npm publish --access public
+```
+
+### Publishing to crates.io
+
+* **Initial release:** crates.io requires the very first release of a new crate to be published with an API token (either locally via `cargo login` + `cargo publish`, or by temporarily adding a `CARGO_REGISTRY_TOKEN` GitHub Actions secret).
+* **Automated (recommended after initial release):** Pushing a `vX.Y.Z` tag (which `tablish` does automatically) triggers [.github/workflows/publish-crates.yml](.github/workflows/publish-crates.yml) to verify versions, run `cargo fmt`/`clippy`/`test`, and publish `rust/` to crates.io. Configure [crates.io Trusted Publishing](https://crates.io/docs/trusted-publishing) for `railroad-diagrams` pointing at `publish-crates.yml` (or add a `CARGO_REGISTRY_TOKEN` repository secret).
+* **Manual local publish:** Run from `rust/`:
+
+```sh
+cd rust
+cargo test
+cargo test --no-default-features
+cargo publish --dry-run
+cargo publish
 ```
 
 Caveats

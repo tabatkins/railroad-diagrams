@@ -1,13 +1,14 @@
 #!/bin/sh
 set -eu
 
-echo "==> Verifying semver.txt matches js/package.json..."
+echo "==> Verifying semver.txt matches js/package.json and rust/Cargo.toml..."
 python3 -c '
-import json, pathlib, sys
+import json, pathlib, sys, tomllib
 semver = pathlib.Path("semver.txt").read_text(encoding="utf-8").strip()
 pkg = json.loads(pathlib.Path("js/package.json").read_text(encoding="utf-8"))["version"]
-if semver != pkg:
-    sys.exit(f"Version mismatch: semver.txt={semver!r} vs js/package.json={pkg!r}")
+cargo = tomllib.loads(pathlib.Path("rust/Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+if semver != pkg or semver != cargo:
+    sys.exit(f"Version mismatch: semver.txt={semver!r} vs js/package.json={pkg!r} vs rust/Cargo.toml={cargo!r}")
 '
 
 echo "==> Running Python tests..."
@@ -35,8 +36,24 @@ fi
 if command -v node >/dev/null 2>&1; then
     echo "==> Running JS tests..."
     (cd js && node --test tests/*.test.js)
-    echo "==> Running Python/JS parity check..."
+else
+    echo "Skipping JS tests (node not found on PATH)."
+fi
+
+if command -v cargo >/dev/null 2>&1; then
+    echo "==> Running Rust checks and tests..."
+    cargo fmt --manifest-path rust/Cargo.toml --check
+    cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
+    cargo clippy --manifest-path rust/Cargo.toml --no-default-features --all-targets -- -D warnings
+    cargo test --manifest-path rust/Cargo.toml
+    cargo test --manifest-path rust/Cargo.toml --no-default-features
+else
+    echo "Skipping Rust checks and tests (cargo not found on PATH)."
+fi
+
+if command -v node >/dev/null 2>&1 || command -v cargo >/dev/null 2>&1; then
+    echo "==> Running cross-language parity check..."
     PYTHONPATH=python python3 python/tests/check_parity.py
 else
-    echo "Skipping JS tests and parity check (node not found on PATH)."
+    echo "Skipping parity check (neither node nor cargo found on PATH)."
 fi

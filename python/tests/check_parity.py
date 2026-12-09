@@ -1,7 +1,8 @@
-"""Cross-language parity verifier comparing Python and JS railroad outputs."""
+"""Cross-language parity verifier comparing Python, JS, and Rust railroad outputs."""
 
 from __future__ import annotations
 
+import argparse
 import difflib
 import json
 import shutil
@@ -14,6 +15,7 @@ import railroad
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 JS_MODULE = REPO_ROOT / "js" / "index.js"
+RUST_MANIFEST = REPO_ROOT / "rust" / "Cargo.toml"
 
 # Parser parity cases run identically through Python and JS `parse()` + `detectSyntax()`.
 PARSER_PARITY_CASES: list[dict[str, str]] = [
@@ -354,13 +356,7 @@ process.stdout.write(JSON.stringify(results));
 """
 
 
-def main() -> int:
-    node = shutil.which("node")
-    if node is None:
-        print("node not found on PATH; cannot run JS parity check.", file=sys.stderr)
-        return 1
-
-    py_results = collect_python_results()
+def collect_js_results(node: str) -> dict[str, Any]:
     proc = subprocess.run(
         [
             node,
@@ -376,33 +372,112 @@ def main() -> int:
         check=False,
     )
     if proc.returncode != 0:
-        print(proc.stderr or proc.stdout, file=sys.stderr)
-        return proc.returncode
-    js_results: dict[str, Any] = json.loads(proc.stdout)
+        raise RuntimeError(proc.stderr or proc.stdout)
+    result: dict[str, Any] = json.loads(proc.stdout)
+    return result
 
+
+def collect_rust_results(cargo: str) -> dict[str, Any]:
+    proc = subprocess.run(
+        [
+            cargo,
+            "run",
+            "--quiet",
+            "--manifest-path",
+            str(RUST_MANIFEST),
+            "--example",
+            "parity_runner",
+            "--",
+            json.dumps(PARITY_CASES),
+            json.dumps(PARSER_PARITY_CASES),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(proc.stderr or proc.stdout)
+    result: dict[str, Any] = json.loads(proc.stdout)
+    return result
+
+
+def compare_results(
+    py_results: dict[str, Any], other_name: str, other_results: dict[str, Any]
+) -> list[str]:
     mismatches: list[str] = []
     for key, py_val in py_results.items():
-        js_val = js_results[key]
+        other_val = other_results[key]
         for field, py_str in py_val.items():
-            js_str = js_val[field]
-            if py_str != js_str:
+            other_str = other_val[field]
+            if py_str != other_str:
                 diff = "".join(
                     difflib.unified_diff(
                         py_str.splitlines(keepends=True),
-                        js_str.splitlines(keepends=True),
+                        other_str.splitlines(keepends=True),
                         fromfile=f"python:{key}:{field}",
-                        tofile=f"js:{key}:{field}",
+                        tofile=f"{other_name}:{key}:{field}",
                     )
                 )
                 mismatches.append(diff)
+    return mismatches
 
-    if mismatches:
-        print("\n".join(mismatches[:5]), file=sys.stderr)
-        if len(mismatches) > 5:
-            print(f"... and {len(mismatches) - 5} more mismatches.", file=sys.stderr)
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Verify byte-for-byte parity between Python, JS, and Rust railroad outputs."
+    )
+    parser.add_argument(
+        "--require",
+        action="append",
+        choices=["js", "rust"],
+        default=[],
+        help="Fail if the specified runtime is unavailable.",
+    )
+    args = parser.parse_args(argv)
+    required = set(args.require)
+
+    node = shutil.which("node")
+    cargo = shutil.which("cargo")
+
+    if "js" in required and node is None:
+        print("node not found on PATH; required for JS parity check.", file=sys.stderr)
+        return 1
+    if "rust" in required and cargo is None:
+        print("cargo not found on PATH; required for Rust parity check.", file=sys.stderr)
+        return 1
+    if node is None and cargo is None:
+        print("Neither node nor cargo found on PATH; cannot run parity check.", file=sys.stderr)
         return 1
 
-    print(f"Exact byte-for-byte parity verified across {len(py_results)} Python/JS combinations.")
+    py_results = collect_python_results()
+    targets: list[tuple[str, dict[str, Any]]] = []
+
+    if node is not None:
+        try:
+            targets.append(("js", collect_js_results(node)))
+        except RuntimeError as err:
+            print(f"JS parity runner failed:\n{err}", file=sys.stderr)
+            return 1
+
+    if cargo is not None:
+        try:
+            targets.append(("rust", collect_rust_results(cargo)))
+        except RuntimeError as err:
+            print(f"Rust parity runner failed:\n{err}", file=sys.stderr)
+            return 1
+
+    all_mismatches: list[str] = []
+    for name, other_results in targets:
+        all_mismatches.extend(compare_results(py_results, name, other_results))
+
+    if all_mismatches:
+        print("\n".join(all_mismatches[:5]), file=sys.stderr)
+        if len(all_mismatches) > 5:
+            print(f"... and {len(all_mismatches) - 5} more mismatches.", file=sys.stderr)
+        return 1
+
+    compared = "/".join(["Python", *(name.upper() if name == "js" else name.title() for name, _ in targets)])
+    print(f"Exact byte-for-byte parity verified across {len(py_results)} {compared} combinations.")
     return 0
 
 
