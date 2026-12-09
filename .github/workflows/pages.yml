@@ -33,9 +33,10 @@ jobs:
         uses: actions/configure-pages@v5
       - name: Assemble site
         run: |
-          mkdir -p _site/docs _site/js
-          cp -R docs/. _site/docs/
+          mkdir -p _site/js
+          cp -R docs/. _site/
           cp js/railroad.css js/railroad.js js/dsl.js js/parser.js _site/js/
+          sed -i 's|\.\./js/|./js/|g' _site/generator.html _site/example.html
           touch _site/.nojekyll
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

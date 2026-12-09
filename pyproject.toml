@@ -34,7 +34,7 @@ classifiers = [
 Homepage = "https://github.com/tabatkins/railroad-diagrams"
 Repository = "https://github.com/tabatkins/railroad-diagrams"
 Issues = "https://github.com/tabatkins/railroad-diagrams/issues"
-Generator = "https://tabatkins.github.io/railroad-diagrams/docs/generator.html"
+Generator = "https://tabatkins.github.io/railroad-diagrams/generator.html"
 
 [project.scripts]
 railroad-diagrams = "railroad.__main__:main"

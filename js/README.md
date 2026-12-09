@@ -4,7 +4,7 @@ Railroad-Diagram Generator, JS Version
 This is a small library for generating railroad diagrams
 (like what [JSON.org](http://json.org) uses)
 using SVG or Unicode/ASCII text, with JS, Python, and Rust ports.
-[Here's an online dingus for you to play with and get SVG code from!](https://tabatkins.github.io/railroad-diagrams/docs/generator.html)
+[Here's an online dingus for you to play with and get SVG code from!](https://tabatkins.github.io/railroad-diagrams/generator.html)
 
 (This is the README for the JS port;
 see the [main README](https://github.com/tabatkins/railroad-diagrams) for other ports,

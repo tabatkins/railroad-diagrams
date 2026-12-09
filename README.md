@@ -29,8 +29,8 @@ in a form that is more readable than using regular expressions or BNF.
 They can easily represent any context-free grammar, and some more powerful grammars.
 There are several railroad-diagram generators out there, but none of them had the visual appeal I wanted, so I wrote my own.
 
-* [Interactive online generator](https://tabatkins.github.io/railroad-diagrams/docs/generator.html)
-* [Example gallery](https://tabatkins.github.io/railroad-diagrams/docs/example.html)
+* [Interactive online generator](https://tabatkins.github.io/railroad-diagrams/generator.html)
+* [Example gallery](https://tabatkins.github.io/railroad-diagrams/example.html)
 
 Libraries
 ---------
@@ -44,7 +44,7 @@ This repository contains JavaScript, Python, and Rust implementations with exact
 Input Syntaxes
 --------------
 
-In addition to constructing diagrams programmatically, all three libraries (and the [online generator](https://tabatkins.github.io/railroad-diagrams/docs/generator.html)) can parse diagrams from two text formats via `parse()` / `parseDsl()` / `parseKdl()` (`parse_dsl()` / `parse_kdl()` in Rust).
+In addition to constructing diagrams programmatically, all three libraries (and the [online generator](https://tabatkins.github.io/railroad-diagrams/generator.html)) can parse diagrams from two text formats via `parse()` / `parseDsl()` / `parseKdl()` (`parse_dsl()` / `parse_kdl()` in Rust).
 
 In both formats, command/node names are matched case-insensitively and ignore `-` and `_` (so `OneOrMore`, `one-or-more`, and `one_or_more` are all equivalent), and top-level items are implicitly wrapped in a `Diagram` unless the document consists of a single top-level `Diagram` or `ComplexDiagram`.
 

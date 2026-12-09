@@ -1,0 +1,67 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Railroad Diagrams</title>
+<style>
+:root {
+	color-scheme: light dark;
+}
+:root.light {
+	color-scheme: light;
+}
+:root.dark {
+	color-scheme: dark;
+}
+body {
+	font-family: system-ui, sans-serif;
+	line-height: 1.5;
+	max-width: 36rem;
+	margin: 3rem auto;
+	padding: 0 1.25rem;
+	background: light-dark(hsl(30, 20%, 95%), hsl(30, 8%, 12%));
+	color: light-dark(#1a1a1a, #eaeaea);
+}
+header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+}
+h1 {
+	font-size: 1.4rem;
+	margin: 0;
+}
+button {
+	font: inherit;
+	padding: 0.25rem 0.65rem;
+	border-radius: 4px;
+	border: 1px solid light-dark(#bbb, #555);
+	background: light-dark(#fff, #222);
+	color: inherit;
+	cursor: pointer;
+}
+a {
+	color: light-dark(#0969da, #58a6ff);
+}
+</style>
+<header>
+	<h1>Railroad Diagrams</h1>
+	<button type="button" id="theme-toggle">◐ Theme</button>
+</header>
+<p>A small library by <a href="https://tabatkins.com">Tab Atkins-Bittner</a> for generating SVG and Unicode/ASCII text railroad syntax diagrams, with JavaScript, Python, and Rust implementations. See the <a href="https://github.com/tabatkins/railroad-diagrams">GitHub repository</a> for documentation and source code.</p>
+<ul>
+	<li><a href="generator.html">Interactive online generator</a></li>
+	<li><a href="example.html">Example gallery</a></li>
+</ul>
+<script type="module">
+const root = document.documentElement;
+document.getElementById("theme-toggle").addEventListener("click", () => {
+	const prefersDark = matchMedia("(prefers-color-scheme: dark)").matches;
+	const isDark = root.classList.contains("dark") || (!root.classList.contains("light") && prefersDark);
+	const wantDark = !isDark;
+	root.classList.remove("light", "dark");
+	if (wantDark !== prefersDark) {
+		root.classList.add(wantDark ? "dark" : "light");
+	}
+});
+</script>
