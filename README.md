@@ -208,7 +208,7 @@ Repository Layout
 railroad-diagrams/
 ├── python/          # Python 3.12+ package (`import railroad`) and pytest suite
 ├── js/              # JavaScript ESM package (`railroad-diagrams`), CSS, TypeScript defs, and node:test suite
-├── rust/            # Rust crate (`railroad-diagrams`, MSRV 1.85+), CLI, and cargo test suite
+├── rust/            # Rust crate (`railroad-diagrams`, MSRV 1.95+), CLI, and cargo test suite
 ├── docs/            # Interactive generator, examples, and documentation images
 ├── pyproject.toml   # Python packaging, linting, and tablish release configuration
 ├── semver.txt       # Shared version source of truth for PyPI, npm, and crates.io

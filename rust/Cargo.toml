@@ -2,7 +2,7 @@
 name = "railroad-diagrams"
 version = "3.0.1"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.95"
 description = "Generate SVG and Unicode/ASCII text railroad syntax diagrams, like on JSON.org."
 license = "MIT"
 readme = "README.md"
@@ -18,7 +18,7 @@ default = ["kdl"]
 kdl = ["dep:kdl"]
 
 [dependencies]
-kdl = { version = "6.5", optional = true }
+kdl = { version = "6.7", optional = true }
 
 [[bin]]
 name = "railroad-diagrams"

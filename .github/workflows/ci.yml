@@ -50,7 +50,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        toolchain: ["1.85", "stable"]
+        toolchain: ["1.95", "stable"]
     steps:
       - uses: actions/checkout@v4
       - name: Install Rust toolchain

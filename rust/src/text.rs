@@ -50,7 +50,7 @@ fn pad_r_char(s: &str, width: usize, pad: char) -> String {
 fn pad_l_str(s: &str, width: usize, pad: &str) -> Result<String, DiagramError> {
     let slen = char_len(s);
     let plen = char_len(pad);
-    if slen > width || plen == 0 || (width - slen) % plen != 0 {
+    if slen > width || plen == 0 || !(width - slen).is_multiple_of(plen) {
         return Err(DiagramError::new(format!(
             "Gap {} must be a non-negative multiple of pad string {pad:?}",
             width as isize - slen as isize
@@ -68,7 +68,7 @@ fn pad_l_str(s: &str, width: usize, pad: &str) -> Result<String, DiagramError> {
 fn pad_r_str(s: &str, width: usize, pad: &str) -> Result<String, DiagramError> {
     let slen = char_len(s);
     let plen = char_len(pad);
-    if slen > width || plen == 0 || (width - slen) % plen != 0 {
+    if slen > width || plen == 0 || !(width - slen).is_multiple_of(plen) {
         return Err(DiagramError::new(format!(
             "Gap {} must be a non-negative multiple of pad string {pad:?}",
             width as isize - slen as isize

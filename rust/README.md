@@ -13,7 +13,7 @@ and for more non-Rust-specific information.)
 Installation
 ------------
 
-Requires Rust 1.85+ (edition 2024).
+Requires Rust 1.95+ (edition 2024).
 
 ```sh
 cargo add railroad-diagrams
