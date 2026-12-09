@@ -201,21 +201,21 @@ async function process(input) {
 	let result;
 	try {
 		if (inputSyntax === 'js') {
-			result = eval(input).format();
+			result = eval(input);
 		} else if (inputSyntax === 'dsl') {
-			result = parseDsl(input).format();
+			result = parseDsl(input);
 		} else if (inputSyntax === 'kdl') {
 			const { parseKdl } = await loadKdlParser();
 			if (seq !== renderSeq) return;
-			result = parseKdl(input).format();
+			result = parseKdl(input);
 		} else if (inputSyntax === 'auto') {
 			const detected = detectSyntax(input);
 			if (detected === 'dsl') {
-				result = parseDsl(input).format();
+				result = parseDsl(input);
 			} else {
 				const { parseKdl } = await loadKdlParser();
 				if (seq !== renderSeq) return;
-				result = parseKdl(input).format();
+				result = parseKdl(input);
 			}
 		} else {
 			throw new Error(`Unknown input syntax '${inputSyntax}'.`);

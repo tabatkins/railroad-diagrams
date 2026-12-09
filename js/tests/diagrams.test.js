@@ -5,10 +5,11 @@ import { fileURLToPath } from "node:url";
 
 import rr, {
 	Options,
+	RailroadOptions,
 	DEFAULT_STYLE,
 	defaultCSS,
 	DiagramItem,
-	FakeSVG,
+	SvgElement,
 	Style,
 	Diagram,
 	ComplexDiagram,
@@ -73,9 +74,12 @@ describe("SVG rendering and components", () => {
 		assert.ok(standalone.includes("/*font-style: italic;*/"));
 		assert.ok(defaultCSS.includes("path.diagram-text"));
 
-		// Both namespaces and temporary style element must be cleaned up.
-		assert.equal(d.attrs.xmlns, undefined);
-		assert.equal(d.attrs["xmlns:xlink"], undefined);
+		// AST nodes hold no SVG attrs, and SvgElement.toStandalone() does not mutate its source element.
+		assert.equal("attrs" in d, false);
+		const formatted = d.format();
+		formatted.toStandalone();
+		assert.equal(formatted.attrs.xmlns, undefined);
+		assert.equal(formatted.attrs["xmlns:xlink"], undefined);
 		assert.ok(!d.toString().includes("<style>"));
 		assert.ok(!d.toString().includes("xmlns="));
 
@@ -286,8 +290,12 @@ describe("SVG rendering and components", () => {
 		assert.notEqual(svgLeft, svgRight);
 	});
 
-	it("exposes aligned APIs (DiagramItem/FakeSVG, DEFAULT_STYLE, Style, Choice.default, CLI)", () => {
-		assert.equal(DiagramItem, FakeSVG);
+	it("exposes aligned APIs (SvgElement separation, DEFAULT_STYLE, Style, Choice.default, CLI)", () => {
+		const sample = rr.Diagram("a");
+		assert.equal("attrs" in sample, false);
+		assert.equal("children" in sample, false);
+		assert.equal("width" in sample, false);
+		assert.ok(sample.format() instanceof SvgElement);
 		assert.equal(DEFAULT_STYLE, defaultCSS);
 
 		const c = rr.Choice(1, "a", "b");
@@ -313,5 +321,113 @@ describe("SVG rendering and components", () => {
 				assert.match(out, /^<svg /);
 			}
 		}
+	});
+
+	it("supports constructing and passing RailroadOptions without mutating global state", () => {
+		assert.ok(Options instanceof RailroadOptions);
+
+		const custom = new RailroadOptions({
+			DEBUG: true,
+			VS: 12,
+			AR: 15,
+			DIAGRAM_CLASS: "custom-rr",
+			STROKE_ODD_PIXEL_LENGTH: false,
+			INTERNAL_ALIGNMENT: "left",
+			CHAR_WIDTH: 10,
+			COMMENT_CHAR_WIDTH: 8,
+			ESCAPE_HTML: false,
+		});
+
+		const makeDiagram = () =>
+			new Diagram(
+				new Start({ label: "begin" }),
+				new Choice(0, "<short>", new NonTerminal("much longer terminal")),
+				new Stack("a", "bbb"),
+				new OptionalSequence("x", "y"),
+				new AlternatingSequence("p", "q"),
+				new HorizontalChoice("h1", "h2"),
+				new MultipleChoice(0, "any", "m1", "m2"),
+				new OneOrMore("item", ","),
+				new Group("grouped", "lbl"),
+				new Comment("note"),
+				new Skip(),
+				new Block(),
+				new End(),
+			);
+
+		const diagram = makeDiagram();
+		const defaultSvg = diagram.toString();
+		const defaultText = diagram.toText();
+
+		const customSvg = diagram.toString(custom);
+		const customStandalone = diagram.toStandalone(undefined, custom);
+		const customText = diagram.toText(custom);
+		assert.ok(customText.includes("<short>"));
+		assert.equal(diagram.toTextDiagram(custom).toString(), customText);
+
+		// Partial options bags resolve omitted fields against library defaults.
+		assert.equal(
+			diagram.toString({ VS: 12, AR: 15 }),
+			diagram.toString(new RailroadOptions({ VS: 12, AR: 15 })),
+		);
+
+		// Global Options and the Diagram instance remain untouched.
+		assert.deepEqual({ ...Options }, DEFAULT_OPTIONS);
+		assert.equal(diagram.toString(), defaultSvg);
+		assert.equal(diagram.toText(), defaultText);
+
+		// format() returns a fresh SvgElement with the requested padding and options.
+		const paddedCustom = makeDiagram().format(10, undefined, undefined, undefined, custom);
+		assert.ok(paddedCustom instanceof SvgElement);
+		assert.notEqual(paddedCustom.toString(), customSvg);
+
+		// toSVG() and addTo() honor explicit options without mutating the diagram.
+		const origDocument = globalThis.document;
+		globalThis.document = {
+			createElementNS(_ns, tag) {
+				const attrs = {};
+				const children = [];
+				return {
+					tag,
+					attrs,
+					children,
+					setAttribute(k, v) {
+						attrs[k] = String(v);
+					},
+					setAttributeNS(_attrNs, k, v) {
+						attrs[k] = String(v);
+					},
+					appendChild(child) {
+						children.push(child);
+						return child;
+					},
+				};
+			},
+		};
+		try {
+			const svgEl = diagram.toSVG(custom);
+			assert.equal(svgEl.attrs.class, "custom-rr");
+			const parent = { children: [], appendChild(c) { this.children.push(c); } };
+			diagram.addTo(parent, custom);
+			assert.equal(parent.children[0].attrs.class, "custom-rr");
+			assert.equal("attrs" in diagram, false);
+		} finally {
+			globalThis.document = origDocument;
+		}
+
+		// Layout is measured lazily, so mutating global Options applies to existing diagrams too.
+		Object.assign(Options, custom);
+		assert.equal(new RailroadOptions({ VS: 12 }).AR, 10);
+		assert.equal(diagram.toString(), customSvg);
+		const debugDiagram = makeDiagram();
+		assert.equal(customSvg, debugDiagram.toString());
+		assert.equal(customStandalone, debugDiagram.toStandalone());
+		assert.equal(customText, debugDiagram.toText());
+
+		// Overriding DEBUG=false clears debug attributes set during construction.
+		const cleanSvg = debugDiagram.toString(new RailroadOptions({ DEBUG: false }));
+		assert.ok(!cleanSvg.includes("data-updown="));
+		assert.ok(!cleanSvg.includes("data-type="));
+		assert.ok(debugDiagram.toString().includes("data-updown="));
 	});
 });

@@ -6,7 +6,7 @@ export type DiagramNode = string | DiagramItem;
 export type Syntax = "auto" | "dsl" | "kdl" | "bikeshed";
 export type DetectedSyntax = "dsl" | "kdl";
 
-export interface RailroadOptions {
+export declare class RailroadOptions {
 	DEBUG: boolean;
 	VS: number;
 	AR: number;
@@ -16,6 +16,7 @@ export interface RailroadOptions {
 	CHAR_WIDTH: number;
 	COMMENT_CHAR_WIDTH: number;
 	ESCAPE_HTML: boolean;
+	constructor(options?: Partial<RailroadOptions>);
 }
 
 export interface LeafOptions {
@@ -51,36 +52,36 @@ export declare const Options: RailroadOptions;
 export declare const DEFAULT_STYLE: string;
 export declare const defaultCSS: string;
 
-export declare class DiagramItem {
+export declare class SvgElement {
 	tagName: string;
 	attrs: Record<string, string | number>;
-	children: string | DiagramItem[];
-	width: number;
-	height: number;
-	up: number;
-	down: number;
-	needsSpace: boolean;
-	constructor(tagName: string, attrs?: Record<string, string | number>, text?: string | DiagramItem[]);
-	format(x: number, y: number, width: number): this;
-	addTo(parent: DiagramItem): this;
+	children: string | (SvgElement | Path)[];
+	constructor(
+		tagName: string,
+		attrs?: Record<string, string | number>,
+		text?: string | (SvgElement | Path)[],
+	);
+	addTo(parent: SvgElement): this;
 	addTo(parent: Element): SVGElement;
 	toSVG(): SVGElement;
 	toString(): string;
-	toTextDiagram(): TextDiagram;
-	toText(): string;
-	walk(cb: (node: DiagramItem) => void): void;
+	toStandalone(style?: string): string;
 }
 
-export { DiagramItem as FakeSVG };
+export declare class DiagramItem {
+	toTextDiagram(options?: Partial<RailroadOptions>): TextDiagram;
+	toText(options?: Partial<RailroadOptions>): string;
+	walk(cb: (node: DiagramItem) => void): void;
+}
 
 export declare class Style extends DiagramItem {
 	css: string;
 	constructor(css: string);
-	format(x?: number, y?: number, width?: number): this;
 }
 
-export declare class Path extends DiagramItem {
-	constructor(x: number, y: number);
+export declare class Path {
+	attrs: Record<string, string | number>;
+	constructor(x: number, y: number, options?: Partial<RailroadOptions>);
 	m(x: number, y: number): this;
 	h(val: number): this;
 	right(val: number): this;
@@ -92,31 +93,31 @@ export declare class Path extends DiagramItem {
 	arc_8(start: string, dir: "cw" | "ccw"): this;
 	l(x: number, y: number): this;
 	format(): this;
+	addTo(parent: SvgElement): this;
+	addTo(parent: Element): SVGElement;
+	toSVG(): SVGElement;
+	toString(): string;
+	toTextDiagram(): TextDiagram;
 }
 
 export declare class DiagramMultiContainer extends DiagramItem {
 	items: DiagramItem[];
-	constructor(
-		tagName: string,
-		items: DiagramNode[],
-		attrs?: Record<string, string | number>,
-		text?: string,
-	);
+	constructor(items: DiagramNode[]);
 }
 
 export declare class Diagram extends DiagramMultiContainer {
-	formatted: boolean;
 	constructor(...items: DiagramNode[]);
 	format(
 		paddingTop?: number,
 		paddingRight?: number,
 		paddingBottom?: number,
 		paddingLeft?: number,
-	): this;
-	addTo(parent?: Element | null): SVGElement;
-	toSVG(): SVGSVGElement;
-	toString(): string;
-	toStandalone(style?: string): string;
+		options?: Partial<RailroadOptions>,
+	): SvgElement;
+	addTo(parent?: Element | null, options?: Partial<RailroadOptions>): SVGElement;
+	toSVG(options?: Partial<RailroadOptions>): SVGSVGElement;
+	toString(options?: Partial<RailroadOptions>): string;
+	toStandalone(style?: string, options?: Partial<RailroadOptions>): string;
 }
 
 export declare class ComplexDiagram extends Diagram {
@@ -142,7 +143,6 @@ export declare class AlternatingSequence extends DiagramMultiContainer {
 export declare class Choice extends DiagramMultiContainer {
 	normal: number;
 	default: number;
-	separators: number[];
 	constructor(normal: number, ...items: DiagramNode[]);
 }
 
@@ -154,7 +154,6 @@ export declare class MultipleChoice extends DiagramMultiContainer {
 	normal: number;
 	default: number;
 	type: MultipleChoiceType;
-	innerWidth: number;
 	constructor(normal: number, type: MultipleChoiceType, ...items: DiagramNode[]);
 }
 
@@ -175,7 +174,6 @@ export declare class ZeroOrMore extends Choice {
 export declare class Group extends DiagramItem {
 	item: DiagramItem;
 	label: DiagramItem | undefined;
-	boxUp: number;
 	constructor(item: DiagramNode, label?: DiagramNode);
 }
 
@@ -219,6 +217,11 @@ export declare class Skip extends DiagramItem {
 }
 
 export declare class Block extends DiagramItem {
+	width: number;
+	height: number;
+	up: number;
+	down: number;
+	needsSpace: boolean;
 	constructor(options?: BlockOptions);
 }
 
@@ -239,9 +242,10 @@ export declare class TextDiagram {
 		linesBetween: string[],
 		moveEntry?: boolean,
 		moveExit?: boolean,
+		options?: Partial<RailroadOptions>,
 	): TextDiagram;
 	appendRight(item: TextDiagram, charsBetween: string): TextDiagram;
-	expandWidth(newWidth: number): TextDiagram;
+	expandWidth(newWidth: number, options?: Partial<RailroadOptions>): TextDiagram;
 	expandHeight(newHeight: number): TextDiagram;
 	center(width: number, pad: string): TextDiagram;
 	copy(): TextDiagram;

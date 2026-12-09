@@ -1,7 +1,7 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 
-import rr, { Options, TextDiagram } from "../railroad.js";
+import rr, { Options, RailroadOptions, TextDiagram } from "../railroad.js";
 
 const DEFAULT_OPTIONS = { ...Options };
 
@@ -50,6 +50,21 @@ describe("TextDiagram primitives", () => {
 		assert.deepEqual(td.expandWidth(5).lines, ["ab───"]);
 		Options.INTERNAL_ALIGNMENT = "right";
 		assert.deepEqual(td.expandWidth(5).lines, ["───ab"]);
+		assert.deepEqual(
+			td.expandWidth(5, new RailroadOptions({ INTERNAL_ALIGNMENT: "left" })).lines,
+			["ab───"],
+		);
+		assert.deepEqual(
+			td.appendBelow(
+				new TextDiagram(0, 0, ["cdef"]),
+				[],
+				false,
+				false,
+				new RailroadOptions({ INTERNAL_ALIGNMENT: "left" }),
+			).lines,
+			["ab──", "cdef"],
+		);
+		assert.equal(Options.INTERNAL_ALIGNMENT, "right");
 
 		const tall = td.expandHeight(4);
 		assert.equal(tall.height, 4);

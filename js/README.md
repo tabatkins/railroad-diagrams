@@ -63,13 +63,13 @@ and "container" types like Array (`ComplexDiagram()`).
 The `Diagram` class also has a few methods:
 
 * `.walk(cb)` calls the `cb` function on the diagram, then on its child nodes, recursing down the tree (pre-order depth-first traversal). Use this if you want to inspect or sanitize nodes in the diagram.
-* `.format(...paddings)` "formats" the Diagram to make it ready for output. Pass it 0-4 paddings, interpreted just like the CSS `padding` property, to give it some "breathing room" around its box; these default to `20` if not specified. This is automatically called by the output functions if you don't do so yourself.
-* `.toString()` outputs the SVG of the diagram as a string, ready to be put into your HTML. This is *not* a standalone SVG file; it's intended to be embedded into HTML.
-* `.toStandalone(style?)` outputs the SVG of the diagram as a standalone SVG document string. If `style` is omitted (`undefined`), `DEFAULT_STYLE` (aliased as `defaultCSS`) is embedded; pass a CSS string to customize it, or `""` to omit `<style>` altogether.
-* `.toSVG()` outputs the diagram as an actual `<svg>` DOM element, ready for appending into a document (browser/DOM environments).
-* `.toText()` outputs a text-mode diagram as a string (available on `Diagram` and any `DiagramItem` sub-component). Use `TextDiagram.setFormatting(TextDiagram.PARTS_ASCII)` to switch to pure ASCII characters.
-* `.toTextDiagram()` returns the underlying `TextDiagram` object.
-* `.addTo(parent?)` directly appends the diagram, as an `<svg>` element, to the specified parent element. If you omit the parent element, it appends to the parent of the last `<script>` element in the document.
+* `.format(paddingTop?, paddingRight?, paddingBottom?, paddingLeft?, options?)` lays out the Diagram without mutating it and returns a fresh `SvgElement` (supporting `.toString()`, `.toStandalone(style?)`, `.toSVG()`, and `.addTo(parent)`). Pass 0-4 paddings, interpreted just like the CSS `padding` property; these default to `20` if not specified.
+* `.toString(options?)` outputs the SVG of the diagram as a string, ready to be put into your HTML. This is *not* a standalone SVG file; it's intended to be embedded into HTML.
+* `.toStandalone(style?, options?)` outputs the SVG of the diagram as a standalone SVG document string. If `style` is omitted (`undefined`), `DEFAULT_STYLE` (aliased as `defaultCSS`) is embedded; pass a CSS string to customize it, or `""` to omit `<style>` altogether.
+* `.toSVG(options?)` outputs the diagram as an actual `<svg>` DOM element, ready for appending into a document (browser/DOM environments).
+* `.toText(options?)` outputs a text-mode diagram as a string (available on `Diagram` and any `DiagramItem` sub-component). Use `TextDiagram.setFormatting(TextDiagram.PARTS_ASCII)` to switch to pure ASCII characters.
+* `.toTextDiagram(options?)` returns the underlying `TextDiagram` object.
+* `.addTo(parent?, options?)` directly appends the diagram, as an `<svg>` element, to the specified parent element. If you omit the parent element, it appends to the parent of the last `<script>` element in the document.
 
 CLI
 ---
@@ -201,9 +201,7 @@ The containers:
 Options
 -------
 
-There are a few options you can tweak,
-in an `Options` object exported from the module.
-Just tweak either until the diagram looks like what you want.
+Default rendering options live on the exported `Options` object (an instance of `RailroadOptions`), which you can mutate directly. To render with custom settings without mutating global state, construct `new RailroadOptions({ ... })` (or pass a partial options object — omitted fields use the library defaults) to `.format()`, `.toString()`, `.toStandalone()`, `.toSVG()`, `.addTo()`, `.toText()`, or `.toTextDiagram()` (for example, `d.toString(new RailroadOptions({ VS: 12, AR: 15 }))`).
 You can also change the CSS file - feel free to tweak to your heart's content.
 Note, though, that if you change the text sizes in the CSS,
 you'll have to go adjust the options specifying the text metrics as well.

@@ -13,17 +13,35 @@ Licensed under the MIT License; see LICENSE.
 const funcs = {};
 export default funcs;
 
-export const Options = {
-	DEBUG: false, // if true, writes some debug information into attributes
-	VS: 8, // minimum vertical separation between things. For a 3px stroke, must be at least 4
-	AR: 10, // radius of arcs
-	DIAGRAM_CLASS: 'railroad-diagram', // class to put on the root <svg>
-	STROKE_ODD_PIXEL_LENGTH: true, // is the stroke width an odd (1px, 3px, etc) pixel length?
-	INTERNAL_ALIGNMENT: 'center', // how to align items when they have extra space. left/right/center
-	CHAR_WIDTH: 8.5, // width of each monospace character. play until you find the right value for your font
-	COMMENT_CHAR_WIDTH: 7, // comments are in smaller text by default
-	ESCAPE_HTML: true, // Should Diagram.toText() produce HTML-escaped text, or raw?
-};
+export class RailroadOptions {
+	constructor({
+		DEBUG = false,
+		VS = 8,
+		AR = 10,
+		DIAGRAM_CLASS = 'railroad-diagram',
+		STROKE_ODD_PIXEL_LENGTH = true,
+		INTERNAL_ALIGNMENT = 'center',
+		CHAR_WIDTH = 8.5,
+		COMMENT_CHAR_WIDTH = 7,
+		ESCAPE_HTML = true,
+	} = {}) {
+		this.DEBUG = DEBUG; // if true, writes some debug information into attributes
+		this.VS = VS; // minimum vertical separation between things. For a 3px stroke, must be at least 4
+		this.AR = AR; // radius of arcs
+		this.DIAGRAM_CLASS = DIAGRAM_CLASS; // class to put on the root <svg>
+		this.STROKE_ODD_PIXEL_LENGTH = STROKE_ODD_PIXEL_LENGTH; // is the stroke width an odd (1px, 3px, etc) pixel length?
+		this.INTERNAL_ALIGNMENT = INTERNAL_ALIGNMENT; // how to align items when they have extra space. left/right/center
+		this.CHAR_WIDTH = CHAR_WIDTH; // width of each monospace character. play until you find the right value for your font
+		this.COMMENT_CHAR_WIDTH = COMMENT_CHAR_WIDTH; // comments are in smaller text by default
+		this.ESCAPE_HTML = ESCAPE_HTML; // Should Diagram.toText() produce HTML-escaped text, or raw?
+	}
+}
+
+export const Options = new RailroadOptions();
+
+function resolveOptions(options) {
+	return options === undefined ? Options : new RailroadOptions(options);
+}
 
 export const DEFAULT_STYLE = `svg.railroad-diagram {
 	background-color: hsl(30,20%,95%);
@@ -76,38 +94,46 @@ svg.railroad-diagram g.diagram-text:hover path.diagram-text {
 export const defaultCSS = DEFAULT_STYLE;
 
 
-export class DiagramItem {
+// ---------------------------------------------------------------------------
+// SVG representation
+// ---------------------------------------------------------------------------
+
+export class SvgElement {
 	constructor(tagName, attrs, text) {
-		if(text) this.children = text;
-		else this.children = [];
 		this.tagName = tagName;
 		this.attrs = unnull(attrs, {});
+		this.children = text ? text : [];
+		this._raw = false;
 	}
-	format(x, y, width) {
-		// Virtual
+	static _rawStyle(css) {
+		const el = new SvgElement('style', {}, css);
+		el._raw = true;
+		return el;
 	}
 	addTo(parent) {
-		if(parent instanceof DiagramItem) {
+		if(parent instanceof SvgElement) {
 			parent.children.push(this);
 			return this;
-		} else {
-			var svg = this.toSVG();
-			parent.appendChild(svg);
-			return svg;
 		}
+		var svg = this.toSVG();
+		parent.appendChild(svg);
+		return svg;
 	}
 	toSVG() {
 		var el = SVG(this.tagName, this.attrs);
 		if(typeof this.children == 'string') {
 			el.textContent = this.children;
 		} else {
-			this.children.forEach(function(e) {
-				el.appendChild(e.toSVG());
-			});
+			for(const child of this.children) {
+				el.appendChild(child.toSVG());
+			}
 		}
 		return el;
 	}
 	toString() {
+		if(this._raw) {
+			return `<${this.tagName}>/* <![CDATA[ */\n${this.children}\n/* ]]> */\n</${this.tagName}>\n`;
+		}
 		var str = '<' + this.tagName;
 		var group = this.tagName == "g" || this.tagName == "svg";
 		for(const attr of Object.keys(this.attrs).sort()) {
@@ -121,62 +147,35 @@ export class DiagramItem {
 		if(typeof this.children == 'string') {
 			str += escapeHtml(this.children);
 		} else {
-			this.children.forEach(function(e) {
-				str += e;
-			});
+			for(const child of this.children) {
+				str += child;
+			}
 		}
 		str += '</' + this.tagName + '>\n';
 		return str;
 	}
-	toTextDiagram() {
-		return new TextDiagram(0, 0, []);
-	}
-	toText() {
-		var outputTD = this.toTextDiagram();
-		var output = outputTD+"";
-		if(Options.ESCAPE_HTML) {
-			output = output
-				.replaceAll("&", "&amp;")
-				.replaceAll("<", "&lt;")
-				.replaceAll(">", "&gt;")
-				.replaceAll('"', "&quot;")
-				.replaceAll("'", "&apos;");
-		}
-		return output;
-	}
-	walk(cb) {
-		cb(this);
+	toStandalone(style) {
+		const css = style === undefined ? DEFAULT_STYLE : style;
+		const attrs = {
+			...this.attrs,
+			xmlns: "http://www.w3.org/2000/svg",
+			'xmlns:xlink': "http://www.w3.org/1999/xlink",
+		};
+		const children = typeof this.children == 'string'
+			? this.children
+			: (css ? [...this.children, SvgElement._rawStyle(css)] : this.children);
+		const el = new SvgElement(this.tagName, attrs, children);
+		return el.toString();
 	}
 }
-export { DiagramItem as FakeSVG };
 
 
-export class Style extends DiagramItem {
-	constructor(css) {
-		super('style', {}, css);
-		this.css = css;
-		this.up = this.down = this.height = this.width = 0;
-		this.needsSpace = false;
+export class Path {
+	constructor(x, y, options) {
+		this._options = resolveOptions(options);
+		this.attrs = {d: "M"+x+' '+y};
 	}
-	format() {
-		return this;
-	}
-	toString() {
-		return `<style>/* <![CDATA[ */\n${this.css}\n/* ]]> */\n</style>\n`;
-	}
-	toTextDiagram() {
-		return new TextDiagram(0, 0, []);
-	}
-}
-funcs.Style = (...args)=>new Style(...args);
-
-
-export class Path extends DiagramItem {
-	constructor(x,y) {
-		super('path');
-		this.attrs.d = "M"+x+' '+y;
-	}
-	m(x,y) {
+	m(x, y) {
 		this.attrs.d += 'm'+x+' '+y;
 		return this;
 	}
@@ -192,10 +191,11 @@ export class Path extends DiagramItem {
 	}
 	down(val) { return this.v(Math.max(0, val)); }
 	up(val) { return this.v(-Math.max(0, val)); }
-	arc(sweep){
+	arc(sweep) {
 		// 1/4 of a circle
-		var x = Options.AR;
-		var y = Options.AR;
+		const arc = this._options.AR;
+		var x = arc;
+		var y = arc;
 		if(sweep[0] == 'e' || sweep[1] == 'w') {
 			x *= -1;
 		}
@@ -208,12 +208,12 @@ export class Path extends DiagramItem {
 		} else {
 			cw = 0;
 		}
-		this.attrs.d += "a"+Options.AR+" "+Options.AR+" 0 0 "+cw+' '+x+' '+y;
+		this.attrs.d += "a"+arc+" "+arc+" 0 0 "+cw+' '+x+' '+y;
 		return this;
 	}
 	arc_8(start, dir) {
 		// 1/8 of a circle
-		const arc = Options.AR;
+		const arc = this._options.AR;
 		const s2 = 1/Math.sqrt(2) * arc;
 		const s2inv = (arc - s2);
 		let path = "a " + arc + " " + arc + " 0 0 " + (dir=='cw' ? "1" : "0") + " ";
@@ -250,15 +250,74 @@ export class Path extends DiagramItem {
 		this.attrs.d += 'h.5';
 		return this;
 	}
+	addTo(parent) {
+		if(parent instanceof SvgElement) {
+			parent.children.push(this);
+			return this;
+		}
+		var svg = this.toSVG();
+		parent.appendChild(svg);
+		return svg;
+	}
+	toSVG() {
+		return SVG('path', this.attrs);
+	}
+	toString() {
+		var str = '<path';
+		for(const attr of Object.keys(this.attrs).sort()) {
+			str += ' ' + attr + '="' + escapeAttr(this.attrs[attr]) + '"';
+		}
+		return str + ' />\n';
+	}
 	toTextDiagram() {
 		return new TextDiagram(0, 0, []);
 	}
 }
 
 
+// ---------------------------------------------------------------------------
+// Diagram AST nodes
+// ---------------------------------------------------------------------------
+
+export class DiagramItem {
+	toTextDiagram(options) {
+		return new TextDiagram(0, 0, []);
+	}
+	toText(options) {
+		const opts = resolveOptions(options);
+		var outputTD = this.toTextDiagram(opts);
+		var output = outputTD+"";
+		if(opts.ESCAPE_HTML) {
+			output = output
+				.replaceAll("&", "&amp;")
+				.replaceAll("<", "&lt;")
+				.replaceAll(">", "&gt;")
+				.replaceAll('"', "&quot;")
+				.replaceAll("'", "&apos;");
+		}
+		return output;
+	}
+	walk(cb) {
+		cb(this);
+	}
+}
+
+
+export class Style extends DiagramItem {
+	constructor(css) {
+		super();
+		this.css = css;
+	}
+	toTextDiagram() {
+		return new TextDiagram(0, 0, []);
+	}
+}
+funcs.Style = (...args)=>new Style(...args);
+
+
 export class DiagramMultiContainer extends DiagramItem {
-	constructor(tagName, items, attrs, text) {
-		super(tagName, attrs, text);
+	constructor(items) {
+		super();
 		this.items = items.map(wrapString);
 	}
 	walk(cb) {
@@ -270,103 +329,46 @@ export class DiagramMultiContainer extends DiagramItem {
 
 export class Diagram extends DiagramMultiContainer {
 	constructor(...items) {
-		super('svg', items, {class: Options.DIAGRAM_CLASS});
+		super(items);
 		if(!(this.items[0] instanceof Start)) {
 			this.items.unshift(new Start());
 		}
 		if(!(this.items[this.items.length-1] instanceof End)) {
 			this.items.push(new End());
 		}
-		this.up = this.down = this.height = this.width = 0;
-		for(const item of this.items) {
-			if(item instanceof Style) {
-				continue;
-			}
-			this.width += item.width + (item.needsSpace?20:0);
-			this.up = Math.max(this.up, item.up - this.height);
-			this.height += item.height;
-			this.down = Math.max(this.down - item.height, item.down);
-		}
-		this.formatted = false;
 	}
-	format(paddingt, paddingr, paddingb, paddingl) {
-		paddingt = unnull(paddingt, 20);
-		paddingr = unnull(paddingr, paddingt, 20);
-		paddingb = unnull(paddingb, paddingt, 20);
-		paddingl = unnull(paddingl, paddingr, 20);
-		var x = paddingl;
-		var y = paddingt;
-		y += this.up;
-		var g = new DiagramItem('g', Options.STROKE_ODD_PIXEL_LENGTH ? {transform:'translate(.5 .5)'} : {});
-		for(var i = 0; i < this.items.length; i++) {
-			var item = this.items[i];
-			if(item.needsSpace) {
-				new Path(x,y).h(10).addTo(g);
-				x += 10;
-			}
-			item.format(x, y, item.width).addTo(g);
-			x += item.width;
-			y += item.height;
-			if(item.needsSpace) {
-				new Path(x,y).h(10).addTo(g);
-				x += 10;
-			}
-		}
-		this.attrs.width = this.width + paddingl + paddingr;
-		this.attrs.height = this.up + this.height + this.down + paddingt + paddingb;
-		this.attrs.viewBox = "0 0 " + this.attrs.width + " " + this.attrs.height;
-		g.addTo(this);
-		this.formatted = true;
-		return this;
+	format(paddingt, paddingr, paddingb, paddingl, options) {
+		return renderSvg(this, [paddingt, paddingr, paddingb, paddingl], resolveOptions(options));
 	}
-	addTo(parent) {
+	addTo(parent, options) {
 		if(!parent) {
 			var scriptTag = document.getElementsByTagName('script');
 			scriptTag = scriptTag[scriptTag.length - 1];
 			parent = scriptTag.parentNode;
 		}
-		return super.addTo.call(this, parent);
+		var svg = this.toSVG(options);
+		parent.appendChild(svg);
+		return svg;
 	}
-	toSVG() {
-		if(!this.formatted) {
-			this.format();
-		}
-		return super.toSVG.call(this);
+	toSVG(options) {
+		return this.format(undefined, undefined, undefined, undefined, options).toSVG();
 	}
-	toString() {
-		if(!this.formatted) {
-			this.format();
-		}
-		return super.toString.call(this);
+	toString(options) {
+		return this.format(undefined, undefined, undefined, undefined, options).toString();
 	}
-	toStandalone(style) {
-		if(!this.formatted) {
-			this.format();
-		}
-		const css = style === undefined ? DEFAULT_STYLE : style;
-		if(css) {
-			const s = new Style(css);
-			this.children.push(s);
-		}
-		this.attrs.xmlns = "http://www.w3.org/2000/svg";
-		this.attrs['xmlns:xlink'] = "http://www.w3.org/1999/xlink";
-		const result = super.toString.call(this);
-		if(css) {
-			this.children.pop();
-		}
-		delete this.attrs.xmlns;
-		delete this.attrs['xmlns:xlink'];
-		return result;
+	toStandalone(style, options) {
+		return this.format(undefined, undefined, undefined, undefined, options).toStandalone(style);
 	}
-	toTextDiagram() {
-		var [separator] = TextDiagram._getParts(["separator"])
-		var diagramTD = this.items[0].toTextDiagram();
+	toTextDiagram(options) {
+		const opts = resolveOptions(options);
+		var [separator] = TextDiagram._getParts(["separator"]);
+		var diagramTD = this.items[0].toTextDiagram(opts);
 		for(const item of this.items.slice(1)) {
 			if(item instanceof Style) {
 				continue;
 			}
-			var itemTD = item.toTextDiagram();
-			if(item.needsSpace) {
+			var itemTD = item.toTextDiagram(opts);
+			if(nodeNeedsSpace(item)) {
 				itemTD = itemTD.expand(1, 1, 0, 0);
 			}
 			diagramTD = diagramTD.appendRight(itemTD, separator);
@@ -394,55 +396,15 @@ funcs.ComplexDiagram = (...args)=>new ComplexDiagram(...args);
 
 export class Sequence extends DiagramMultiContainer {
 	constructor(...items) {
-		super('g', items, {class: 'sequence'});
-		var numberOfItems = this.items.length;
-		this.needsSpace = true;
-		this.up = this.down = this.height = this.width = 0;
-		for(var i = 0; i < this.items.length; i++) {
-			var item = this.items[i];
-			this.width += item.width + (item.needsSpace?20:0);
-			this.up = Math.max(this.up, item.up - this.height);
-			this.height += item.height;
-			this.down = Math.max(this.down - item.height, item.down);
-		}
-		if(this.items.length > 0) {
-			if(this.items[0].needsSpace) this.width -= 10;
-			if(this.items[this.items.length-1].needsSpace) this.width -= 10;
-		}
-		if(Options.DEBUG) {
-			this.attrs['data-updown'] = this.up + " " + this.height + " " + this.down;
-			this.attrs['data-type'] = "sequence";
-		}
+		super(items);
 	}
-	format(x,y,width) {
-		// Hook up the two sides if this is narrower than its stated width.
-		var gaps = determineGaps(width, this.width);
-		new Path(x,y).h(gaps[0]).addTo(this);
-		new Path(x+gaps[0]+this.width,y+this.height).h(gaps[1]).addTo(this);
-		x += gaps[0];
-
-		for(var i = 0; i < this.items.length; i++) {
-			var item = this.items[i];
-			if(item.needsSpace && i > 0) {
-				new Path(x,y).h(10).addTo(this);
-				x += 10;
-			}
-			item.format(x, y, item.width).addTo(this);
-			x += item.width;
-			y += item.height;
-			if(item.needsSpace && i < this.items.length-1) {
-				new Path(x,y).h(10).addTo(this);
-				x += 10;
-			}
-		}
-		return this;
-	}
-	toTextDiagram() {
-		var [separator] = TextDiagram._getParts(["separator"])
-		var diagramTD = new TextDiagram(0, 0, [""])
+	toTextDiagram(options) {
+		const opts = resolveOptions(options);
+		var [separator] = TextDiagram._getParts(["separator"]);
+		var diagramTD = new TextDiagram(0, 0, [""]);
 		for(const item of this.items) {
-			var itemTD = item.toTextDiagram();
-			if(item.needsSpace) {
+			var itemTD = item.toTextDiagram(opts);
+			if(nodeNeedsSpace(item)) {
 				itemTD = itemTD.expand(1, 1, 0, 0);
 			}
 			diagramTD = diagramTD.appendRight(itemTD, separator);
@@ -455,82 +417,19 @@ funcs.Sequence = (...args)=>new Sequence(...args);
 
 export class Stack extends DiagramMultiContainer {
 	constructor(...items) {
-		super('g', items, {class: 'stack'});
-		if( items.length === 0 ) {
+		super(items);
+		if(items.length === 0) {
 			throw new RangeError("Stack() must have at least one child.");
 		}
-		this.width = Math.max.apply(null, this.items.map(function(e) { return e.width + (e.needsSpace?20:0); }));
-		//if(this.items[0].needsSpace) this.width -= 10;
-		//if(this.items[this.items.length-1].needsSpace) this.width -= 10;
-		if(this.items.length > 1){
-			this.width += Options.AR*2;
-		}
-		this.needsSpace = true;
-		this.up = this.items[0].up;
-		this.down = this.items[this.items.length-1].down;
-
-		this.height = 0;
-		var last = this.items.length - 1;
-		for(var i = 0; i < this.items.length; i++) {
-			var item = this.items[i];
-			this.height += item.height;
-			if(i > 0) {
-				this.height += Math.max(Options.AR*2, item.up + Options.VS);
-			}
-			if(i < last) {
-				this.height += Math.max(Options.AR*2, item.down + Options.VS);
-			}
-		}
-		if(Options.DEBUG) {
-			this.attrs['data-updown'] = this.up + " " + this.height + " " + this.down;
-			this.attrs['data-type'] = "stack";
-		}
 	}
-	format(x,y,width) {
-		var gaps = determineGaps(width, this.width);
-		new Path(x,y).h(gaps[0]).addTo(this);
-		x += gaps[0];
-		var xInitial = x;
-		if(this.items.length > 1) {
-			new Path(x, y).h(Options.AR).addTo(this);
-			x += Options.AR;
-		}
-
-		for(var i = 0; i < this.items.length; i++) {
-			var item = this.items[i];
-			var innerWidth = this.width - (this.items.length>1 ? Options.AR*2 : 0);
-			item.format(x, y, innerWidth).addTo(this);
-			x += innerWidth;
-			y += item.height;
-
-			if(i !== this.items.length-1) {
-				new Path(x, y)
-					.arc('ne').down(Math.max(0, item.down + Options.VS - Options.AR*2))
-					.arc('es').left(innerWidth)
-					.arc('nw').down(Math.max(0, this.items[i+1].up + Options.VS - Options.AR*2))
-					.arc('ws').addTo(this);
-				y += Math.max(item.down + Options.VS, Options.AR*2) + Math.max(this.items[i+1].up + Options.VS, Options.AR*2);
-				//y += Math.max(Options.AR*4, item.down + Options.VS*2 + this.items[i+1].up)
-				x = xInitial+Options.AR;
-			}
-
-		}
-
-		if(this.items.length > 1) {
-			new Path(x,y).h(Options.AR).addTo(this);
-			x += Options.AR;
-		}
-		new Path(x,y).h(gaps[1]).addTo(this);
-
-		return this;
-	}
-	toTextDiagram() {
+	toTextDiagram(options) {
+		const opts = resolveOptions(options);
 		var [corner_bot_left, corner_bot_right, corner_top_left, corner_top_right, line, line_vertical] = TextDiagram._getParts(["corner_bot_left", "corner_bot_right", "corner_top_left", "corner_top_right", "line", "line_vertical"]);
 
 		// Format all the child items, so we can know the maximum width.
 		var itemTDs = [];
 		for(const item of this.items) {
-			itemTDs.push(item.toTextDiagram());
+			itemTDs.push(item.toTextDiagram(opts));
 		}
 		var maxWidth = Math.max(...(itemTDs.map(function(itemTD) {return itemTD.width;})));
 
@@ -549,10 +448,10 @@ export class Stack extends DiagramMultiContainer {
 			} else {
 				// All items below the top enter from a snake-line from the previous item's exit.
 				// Here, we resume that line, already having descended from above on the right.
-				diagramTD = diagramTD.appendBelow(separatorTD, []);
+				diagramTD = diagramTD.appendBelow(separatorTD, [], false, false, opts);
 				leftLines.push(corner_top_left + line);
 				for(i = 0; i < itemTD.entry; i++) {
-					leftLines.push(line_vertical + " ")
+					leftLines.push(line_vertical + " ");
 				}
 				leftLines.push(corner_bot_left + line);
 				for(i = 0; i < (itemTD.height - itemTD.entry - 1); i++) {
@@ -574,12 +473,12 @@ export class Stack extends DiagramMultiContainer {
 				// The bottom item exits directly to its right.
 				rightLines.push(line + line);
 			}
-			var [leftPad, rightPad] = TextDiagram._gaps(maxWidth, itemTD.width);
+			var [leftPad, rightPad] = TextDiagram._gaps(maxWidth, itemTD.width, undefined, opts);
 			itemTD = itemTD.expand(leftPad, rightPad, 0, 0);
 			if(itemNum == 0) {
 				diagramTD = itemTD;
 			} else {
-				diagramTD = diagramTD.appendBelow(itemTD, []);
+				diagramTD = diagramTD.appendBelow(itemTD, [], false, false, opts);
 			}
 		}
 
@@ -595,129 +494,22 @@ funcs.Stack = (...args)=>new Stack(...args);
 
 export class OptionalSequence extends DiagramMultiContainer {
 	constructor(...items) {
-		super('g', items, {class: 'optional-sequence'});
-		if( items.length === 0 ) {
+		super(items);
+		if(items.length === 0) {
 			throw new RangeError("OptionalSequence() must have at least one child.");
 		}
-		if( items.length === 1 ) {
+		if(items.length === 1) {
 			return new Sequence(...items);
 		}
-		var arc = Options.AR;
-		this.needsSpace = false;
-		this.width = 0;
-		this.up = 0;
-		this.height = sum(this.items, function(x){return x.height});
-		this.down = this.items[0].down;
-		var heightSoFar = 0;
-		for(var i = 0; i < this.items.length; i++) {
-			var item = this.items[i];
-			this.up = Math.max(this.up, Math.max(arc*2, item.up + Options.VS) - heightSoFar);
-			heightSoFar += item.height;
-			if(i > 0) {
-				this.down = Math.max(this.height + this.down, heightSoFar + Math.max(arc*2, item.down + Options.VS)) - this.height;
-			}
-			var itemWidth = (item.needsSpace?10:0) + item.width;
-			if(i === 0) {
-				this.width += arc + Math.max(itemWidth, arc);
-			} else {
-				this.width += arc*2 + Math.max(itemWidth, arc) + arc;
-			}
-		}
-		if(Options.DEBUG) {
-			this.attrs['data-updown'] = this.up + " " + this.height + " " + this.down;
-			this.attrs['data-type'] = "optseq";
-		}
 	}
-	format(x, y, width) {
-		var arc = Options.AR;
-		var gaps = determineGaps(width, this.width);
-		new Path(x, y).right(gaps[0]).addTo(this);
-		new Path(x + gaps[0] + this.width, y + this.height).right(gaps[1]).addTo(this);
-		x += gaps[0];
-		var upperLineY = y - this.up;
-		var last = this.items.length - 1;
-		for(var i = 0; i < this.items.length; i++) {
-			var item = this.items[i];
-			var itemSpace = (item.needsSpace?10:0);
-			var itemWidth = item.width + itemSpace;
-			if(i === 0) {
-				// Upper skip
-				new Path(x,y)
-					.arc('se')
-					.up(y - upperLineY - arc*2)
-					.arc('wn')
-					.right(itemWidth - arc)
-					.arc('ne')
-					.down(y + item.height - upperLineY - arc*2)
-					.arc('ws')
-					.addTo(this);
-				// Straight line
-				new Path(x, y)
-					.right(itemSpace + arc)
-					.addTo(this);
-				item.format(x + itemSpace + arc, y, item.width).addTo(this);
-				x += itemWidth + arc;
-				y += item.height;
-				// x ends on the far side of the first element,
-				// where the next element's skip needs to begin
-			} else if(i < last) {
-				// Upper skip
-				new Path(x, upperLineY)
-					.right(arc*2 + Math.max(itemWidth, arc) + arc)
-					.arc('ne')
-					.down(y - upperLineY + item.height - arc*2)
-					.arc('ws')
-					.addTo(this);
-				// Straight line
-				new Path(x,y)
-					.right(arc*2)
-					.addTo(this);
-				item.format(x + arc*2, y, item.width).addTo(this);
-				new Path(x + item.width + arc*2, y + item.height)
-					.right(itemSpace + arc)
-					.addTo(this);
-				// Lower skip
-				new Path(x,y)
-					.arc('ne')
-					.down(item.height + Math.max(item.down + Options.VS, arc*2) - arc*2)
-					.arc('ws')
-					.right(itemWidth - arc)
-					.arc('se')
-					.up(item.down + Options.VS - arc*2)
-					.arc('wn')
-					.addTo(this);
-				x += arc*2 + Math.max(itemWidth, arc) + arc;
-				y += item.height;
-			} else {
-				// Straight line
-				new Path(x, y)
-					.right(arc*2)
-					.addTo(this);
-				item.format(x + arc*2, y, item.width).addTo(this);
-				new Path(x + arc*2 + item.width, y + item.height)
-					.right(itemSpace + arc)
-					.addTo(this);
-				// Lower skip
-				new Path(x,y)
-					.arc('ne')
-					.down(item.height + Math.max(item.down + Options.VS, arc*2) - arc*2)
-					.arc('ws')
-					.right(itemWidth - arc)
-					.arc('se')
-					.up(item.down + Options.VS - arc*2)
-					.arc('wn')
-					.addTo(this);
-			}
-		}
-		return this;
-	}
-	toTextDiagram() {
+	toTextDiagram(options) {
+		const opts = resolveOptions(options);
 		var [line, line_vertical, roundcorner_bot_left, roundcorner_bot_right, roundcorner_top_left, roundcorner_top_right] = TextDiagram._getParts(["line", "line_vertical", "roundcorner_bot_left", "roundcorner_bot_right", "roundcorner_top_left", "roundcorner_top_right"]);
 
 		// Format all the child items, so we can know the maximum entry.
 		var itemTDs = [];
 		for(const item of this.items) {
-			itemTDs.push(item.toTextDiagram());
+			itemTDs.push(item.toTextDiagram(opts));
 		}
 		// diagramEntry: distance from top to lowest entry, aka distance from top to diagram entry, aka final diagram entry and exit.
 		var diagramEntry = Math.max(...(itemTDs.map(function(itemTD) {return itemTD.entry})));
@@ -726,7 +518,7 @@ export class OptionalSequence extends DiagramMultiContainer {
 		// topToSOIL: distance from top to skip-over-items line.
 		var topToSOIL = diagramEntry - SOILHeight;
 
-		// The diagram starts with a line from its entry up to the skip-over-items line {
+		// The diagram starts with a line from its entry up to the skip-over-items line
 		var lines = [];
 		for(var i = 0; i < topToSOIL; i++) {
 			lines.push("  ");
@@ -786,13 +578,13 @@ export class OptionalSequence extends DiagramMultiContainer {
 					lines.push(" ".repeat(itemTD.width));
 				}
 				var SOILSegment = new TextDiagram(0, 0, lines);
-				partTD = partTD.appendBelow(SOILSegment, []);
+				partTD = partTD.appendBelow(SOILSegment, [], false, false, opts);
 			}
-			partTD = partTD.appendBelow(itemTD, [], true, true);
-			if (itemNum > 0) {
+			partTD = partTD.appendBelow(itemTD, [], true, true, opts);
+			if(itemNum > 0) {
 				// All items except the leftmost have their skip-under-item line at the bottom.
 				var SUILSegment = new TextDiagram(0, 0, [line.repeat(itemTD.width)]);
-				partTD = partTD.appendBelow(SUILSegment, []);
+				partTD = partTD.appendBelow(SUILSegment, [], false, false, opts);
 			}
 			diagramTD = diagramTD.appendRight(partTD, "");
 			if(0 < itemNum) {
@@ -824,93 +616,25 @@ funcs.OptionalSequence = (...args)=>new OptionalSequence(...args);
 
 export class AlternatingSequence extends DiagramMultiContainer {
 	constructor(...items) {
-		super('g', items, {class: 'alternating-sequence'});
-		if( items.length === 1 ) {
+		super(items);
+		if(items.length === 1) {
 			return new Sequence(...items);
 		}
-		if( items.length !== 2 ) {
+		if(items.length !== 2) {
 			throw new RangeError("AlternatingSequence() must have one or two children.");
 		}
-		this.needsSpace = false;
-
-		const arc = Options.AR;
-		const vert = Options.VS;
-		const max = Math.max;
-		const first = this.items[0];
-		const second = this.items[1];
-
-		const arcX = 1 / Math.sqrt(2) * arc * 2;
-		const arcY = (1 - 1 / Math.sqrt(2)) * arc * 2;
-		const crossY = Math.max(arc, Options.VS);
-		const crossX = (crossY - arcY) + arcX;
-
-		const firstOut = max(arc + arc, crossY/2 + arc + arc, crossY/2 + vert + first.down);
-		this.up = firstOut + first.height + first.up;
-
-		const secondIn = max(arc + arc, crossY/2 + arc + arc, crossY/2 + vert + second.up);
-		this.down = secondIn + second.height + second.down;
-
-		this.height = 0;
-
-		const firstWidth = 2*(first.needsSpace?10:0) + first.width;
-		const secondWidth = 2*(second.needsSpace?10:0) + second.width;
-		this.width = 2*arc + max(firstWidth, crossX, secondWidth) + 2*arc;
-
-		if(Options.DEBUG) {
-			this.attrs['data-updown'] = this.up + " " + this.height + " " + this.down;
-			this.attrs['data-type'] = "altseq";
-		}
 	}
-	format(x, y, width) {
-		const arc = Options.AR;
-		const gaps = determineGaps(width, this.width);
-		new Path(x,y).right(gaps[0]).addTo(this);
-		x += gaps[0];
-		new Path(x+this.width, y).right(gaps[1]).addTo(this);
-		// bounding box
-		//new Path(x+gaps[0], y).up(this.up).right(this.width).down(this.up+this.down).left(this.width).up(this.down).addTo(this);
-		const first = this.items[0];
-		const second = this.items[1];
-
-		// top
-		const firstIn = this.up - first.up;
-		const firstOut = this.up - first.up - first.height;
-		new Path(x,y).arc('se').up(firstIn-2*arc).arc('wn').addTo(this);
-		first.format(x + 2*arc, y - firstIn, this.width - 4*arc).addTo(this);
-		new Path(x + this.width - 2*arc, y - firstOut).arc('ne').down(firstOut - 2*arc).arc('ws').addTo(this);
-
-		// bottom
-		const secondIn = this.down - second.down - second.height;
-		const secondOut = this.down - second.down;
-		new Path(x,y).arc('ne').down(secondIn - 2*arc).arc('ws').addTo(this);
-		second.format(x + 2*arc, y + secondIn, this.width - 4*arc).addTo(this);
-		new Path(x + this.width - 2*arc, y + secondOut).arc('se').up(secondOut - 2*arc).arc('wn').addTo(this);
-
-		// crossover
-		const arcX = 1 / Math.sqrt(2) * arc * 2;
-		const arcY = (1 - 1 / Math.sqrt(2)) * arc * 2;
-		const crossY = Math.max(arc, Options.VS);
-		const crossX = (crossY - arcY) + arcX;
-		const crossBar = (this.width - 4*arc - crossX)/2;
-		new Path(x+arc, y - crossY/2 - arc).arc('ws').right(crossBar)
-			.arc_8('n', 'cw').l(crossX - arcX, crossY - arcY).arc_8('sw', 'ccw')
-			.right(crossBar).arc('ne').addTo(this);
-		new Path(x+arc, y + crossY/2 + arc).arc('wn').right(crossBar)
-			.arc_8('s', 'ccw').l(crossX - arcX, -(crossY - arcY)).arc_8('nw', 'cw')
-			.right(crossBar).arc('se').addTo(this);
-
-		return this;
-	}
-	toTextDiagram() {
+	toTextDiagram(options) {
+		const opts = resolveOptions(options);
 		var [cross_diag, corner_bot_left, corner_bot_right, corner_top_left, corner_top_right, line, line_vertical, tee_left, tee_right] = TextDiagram._getParts(["cross_diag", "roundcorner_bot_left", "roundcorner_bot_right", "roundcorner_top_left", "roundcorner_top_right", "line", "line_vertical", "tee_left", "tee_right"]);
 
-		var firstTD = this.items[0].toTextDiagram();
-		var secondTD = this.items[1].toTextDiagram();
+		var firstTD = this.items[0].toTextDiagram(opts);
+		var secondTD = this.items[1].toTextDiagram(opts);
 		var maxWidth = Math.max(3, TextDiagram._maxWidth(firstTD, secondTD));
 		var leftLines = [];
 		var rightLines = [];
 		var separator = [];
-		var [leftGap, rightGap] = TextDiagram._gaps(maxWidth, firstTD.width);
+		var [leftGap, rightGap] = TextDiagram._gaps(maxWidth, firstTD.width, undefined, opts);
 		var diagramTD = firstTD.expand(leftGap, rightGap, 0, 0);
 		for(var i = 0; i < diagramTD.entry; i++) {
 			leftLines.push("  ");
@@ -929,16 +653,16 @@ export class AlternatingSequence extends DiagramMultiContainer {
 		}
 		rightLines.push(line + corner_bot_right);
 
-		var [leftSepWidth, rightSepWidth] = TextDiagram._gaps(maxWidth, 3, "center")
+		var [leftSepWidth, rightSepWidth] = TextDiagram._gaps(maxWidth, 3, "center");
 		separator.push((line.repeat(leftSepWidth)) + corner_top_right + " " + corner_top_left + (line.repeat(rightSepWidth)));
 		separator.push((" ".repeat(leftSepWidth)) + " " + cross_diag + " " + (" ".repeat(rightSepWidth)));
 		separator.push((line.repeat(leftSepWidth)) + corner_bot_right + " " + corner_bot_left + (line.repeat(rightSepWidth)));
 		leftLines.push("  ");
 		rightLines.push("  ");
 
-		[leftGap, rightGap] = TextDiagram._gaps(maxWidth, secondTD.width);
+		[leftGap, rightGap] = TextDiagram._gaps(maxWidth, secondTD.width, undefined, opts);
 		secondTD = secondTD.expand(leftGap, rightGap, 0, 0);
-		diagramTD = diagramTD.appendBelow(secondTD, separator, true, true);
+		diagramTD = diagramTD.appendBelow(secondTD, separator, true, true, opts);
 		leftLines.push(corner_top_left + line);
 		for(i = 0; i < secondTD.entry; i++) {
 			leftLines.push(line_vertical + " ");
@@ -963,145 +687,32 @@ funcs.AlternatingSequence = (...args)=>new AlternatingSequence(...args);
 
 export class Choice extends DiagramMultiContainer {
 	constructor(normal, ...items) {
-		super('g', items, {class: 'choice'});
-		if( typeof normal !== "number" || normal !== Math.floor(normal) ) {
+		super(items);
+		if(typeof normal !== "number" || normal !== Math.floor(normal)) {
 			throw new TypeError("The first argument of Choice() must be an integer.");
 		} else if(normal < 0 || normal >= items.length) {
 			throw new RangeError("The first argument of Choice() must be an index for one of the items.");
-		} else {
-			this.normal = normal;
 		}
-		this.width = max(this.items, el=>el.width) + Options.AR*4;
-		var firstItem = this.items[0];
-		var lastItem = this.items[items.length - 1];
-		var normalItem = this.items[normal];
-
-        // The size of the vertical separation between an item
-        // and the following item.
-        // The calcs are non-trivial and need to be done both here
-        // and in .format(), so no reason to do it twice.
-        this.separators = Array.from({length:items.length-1}, x=>0);
-
-        // If the entry or exit lines would be too close together
-        // to accommodate the arcs,
-        // bump up the vertical separation to compensate.
-        this.up = 0
-        var arcs;
-        for(var i = normal - 1; i >= 0; i--) {
-            if(i == normal-1) arcs = Options.AR * 2;
-            else arcs = Options.AR;
-
-            let item = this.items[i];
-            let lowerItem = this.items[i+1];
-
-            let entryDelta = lowerItem.up + Options.VS + item.down + item.height;
-            let exitDelta = lowerItem.height + lowerItem.up + Options.VS + item.down;
-
-            let separator = Options.VS;
-            if(exitDelta < arcs || entryDelta < arcs) {
-                separator += Math.max(arcs - entryDelta, arcs - exitDelta)
-            }
-            this.separators[i] = separator
-            this.up += lowerItem.up + separator + item.down + item.height
-        }
-        this.up += firstItem.up;
-
-        this.height = normalItem.height;
-
-        this.down = 0;
-        for(var i = normal+1; i < this.items.length; i++) {
-            if(i == normal+1) arcs = Options.AR * 2;
-            else arcs = Options.AR;
-
-            let item = this.items[i];
-            let upperItem = this.items[i-1];
-
-            let entryDelta = upperItem.height + upperItem.down + Options.VS + item.up;
-            let exitDelta = upperItem.down + Options.VS + item.up + item.height;
-
-            let separator = Options.VS;
-            if(entryDelta < arcs || exitDelta < arcs) {
-                separator += Math.max(arcs - entryDelta, arcs - exitDelta)
-            }
-            this.separators[i-1] = separator;
-            this.down += upperItem.down + separator + item.up + item.height;
-        }
-        this.down += lastItem.down;
-
-		if(Options.DEBUG) {
-			this.attrs['data-updown'] = this.up + " " + this.height + " " + this.down;
-			this.attrs['data-type'] = "choice";
-		}
+		this.normal = normal;
 	}
-	format(x,y,width) {
-		// Hook up the two sides if this is narrower than its stated width.
-		var gaps = determineGaps(width, this.width);
-		new Path(x,y).h(gaps[0]).addTo(this);
-		new Path(x+gaps[0]+this.width,y+this.height).h(gaps[1]).addTo(this);
-		x += gaps[0];
-
-		var last = this.items.length -1;
-		var innerWidth = this.width - Options.AR*4;
-
-		// Do the elements that curve above
-		var distanceFromY = 0;
-		for(var i = this.normal - 1; i >= 0; i--) {
-            let item = this.items[i];
-            let lowerItem = this.items[i+1];
-            distanceFromY += lowerItem.up + this.separators[i] + item.down + item.height;
-			new Path(x,y)
-				.arc('se')
-				.up(distanceFromY - Options.AR*2)
-				.arc('wn').addTo(this);
-			item.format(x+Options.AR*2,y - distanceFromY,innerWidth).addTo(this);
-			new Path(x+Options.AR*2+innerWidth, y-distanceFromY+item.height)
-				.arc('ne')
-				.down(distanceFromY - item.height + this.height - Options.AR*2)
-				.arc('ws').addTo(this);
-		}
-
-		// Do the straight-line path.
-		new Path(x,y).right(Options.AR*2).addTo(this);
-		this.items[this.normal].format(x+Options.AR*2, y, innerWidth).addTo(this);
-		new Path(x+Options.AR*2+innerWidth, y+this.height).right(Options.AR*2).addTo(this);
-
-		// Do the elements that curve below
-		var distanceFromY = 0;
-		for(var i = this.normal+1; i <= last; i++) {
-            let item = this.items[i];
-            let upperItem = this.items[i-1];
-            distanceFromY += upperItem.height + upperItem.down + this.separators[i-1] + item.up;
-			new Path(x,y)
-				.arc('ne')
-				.down(distanceFromY - Options.AR*2)
-				.arc('ws').addTo(this);
-			if(!item.format) console.log(item);
-			item.format(x+Options.AR*2, y+distanceFromY, innerWidth).addTo(this);
-			new Path(x+Options.AR*2+innerWidth, y+distanceFromY+item.height)
-				.arc('se')
-				.up(distanceFromY - Options.AR*2 + item.height - this.height)
-				.arc('wn').addTo(this);
-		}
-
-		return this;
-	}
-	toTextDiagram() {
+	toTextDiagram(options) {
+		const opts = resolveOptions(options);
 		var [cross, line, line_vertical, roundcorner_bot_left, roundcorner_bot_right, roundcorner_top_left, roundcorner_top_right] = TextDiagram._getParts(["cross", "line", "line_vertical", "roundcorner_bot_left", "roundcorner_bot_right", "roundcorner_top_left", "roundcorner_top_right"]);
 		// Format all the child items, so we can know the maximum width.
 		var itemTDs = [];
 		for(const item of this.items) {
-			itemTDs.push(item.toTextDiagram().expand(1, 1, 0, 0));
+			itemTDs.push(item.toTextDiagram(opts).expand(1, 1, 0, 0));
 		}
 		var max_item_width = Math.max(...(itemTDs.map(function(itemTD) {return itemTD.width})));
 		var diagramTD = new TextDiagram(0, 0, []);
 		// Format the choice collection.
 		for(var [itemNum, itemTD] of enumerate(itemTDs)) {
-			var [leftPad, rightPad] = TextDiagram._gaps(max_item_width, itemTD.width);
+			var [leftPad, rightPad] = TextDiagram._gaps(max_item_width, itemTD.width, undefined, opts);
 			itemTD = itemTD.expand(leftPad, rightPad, 0, 0);
 			var hasSeparator = true;
 			var leftLines = [];
 			var rightLines = [];
-			for (var i = 0; i < itemTD.height; i++) {
+			for(var i = 0; i < itemTD.height; i++) {
 				leftLines.push(line_vertical);
 				rightLines.push(line_vertical);
 			}
@@ -1164,7 +775,7 @@ export class Choice extends DiagramMultiContainer {
 			var rightJointTD = new TextDiagram(itemTD.exit, itemTD.exit, rightLines);
 			itemTD = leftJointTD.appendRight(itemTD, "").appendRight(rightJointTD, "");
 			var separator = hasSeparator ? [line_vertical + (" ".repeat(TextDiagram._maxWidth(diagramTD, itemTD) - 2)) + line_vertical] : [];
-			diagramTD = diagramTD.appendBelow(itemTD, separator, moveEntry, moveExit);
+			diagramTD = diagramTD.appendBelow(itemTD, separator, moveEntry, moveExit, opts);
 		}
 		return diagramTD;
 	}
@@ -1180,158 +791,22 @@ funcs.Choice = (...args)=>new Choice(...args);
 
 export class HorizontalChoice extends DiagramMultiContainer {
 	constructor(...items) {
-		super('g', items, {class: 'horizontal-choice'});
-		if( items.length === 0 ) {
+		super(items);
+		if(items.length === 0) {
 			throw new RangeError("HorizontalChoice() must have at least one child.");
 		}
-		if( items.length === 1) {
+		if(items.length === 1) {
 			return new Sequence(...items);
 		}
-		const allButLast = this.items.slice(0, -1);
-		const middles = this.items.slice(1, -1);
-		const first = this.items[0];
-		const last = this.items[this.items.length - 1];
-		this.needsSpace = false;
-
-		this.width = Options.AR; // starting track
-		this.width += Options.AR*2 * (this.items.length-1); // inbetween tracks
-		this.width += sum(this.items, x=>x.width + (x.needsSpace?20:0)); // items
-		this.width += (last.height > 0 ? Options.AR : 0); // needs space to curve up
-		this.width += Options.AR; //ending track
-
-		// Always exits at entrance height
-		this.height = 0;
-
-		// All but the last have a track running above them
-		this._upperTrack = Math.max(
-			Options.AR*2,
-			Options.VS,
-			max(allButLast, x=>x.up) + Options.VS
-		);
-		this.up = Math.max(this._upperTrack, last.up);
-
-		// All but the first have a track running below them
-		// Last either straight-lines or curves up, so has different calculation
-		this._lowerTrack = Math.max(
-			Options.VS,
-			max(middles, x=>x.height+Math.max(x.down+Options.VS, Options.AR*2)),
-			last.height + last.down + Options.VS
-		);
-		if(first.height < this._lowerTrack) {
-			// Make sure there's at least 2*AR room between first exit and lower track
-			this._lowerTrack = Math.max(this._lowerTrack, first.height + Options.AR*2);
-		}
-		this.down = Math.max(this._lowerTrack, first.height + first.down);
-
-
-		if(Options.DEBUG) {
-			this.attrs['data-updown'] = this.up + " " + this.height + " " + this.down;
-			this.attrs['data-type'] = "horizontalchoice";
-		}
 	}
-	format(x,y,width) {
-		// Hook up the two sides if this is narrower than its stated width.
-		var gaps = determineGaps(width, this.width);
-		new Path(x,y).h(gaps[0]).addTo(this);
-		new Path(x+gaps[0]+this.width,y+this.height).h(gaps[1]).addTo(this);
-		x += gaps[0];
-
-		const first = this.items[0];
-		const last = this.items[this.items.length-1];
-		const allButFirst = this.items.slice(1);
-		const allButLast = this.items.slice(0, -1);
-
-		// upper track
-		var upperSpan = (sum(allButLast, x=>x.width+(x.needsSpace?20:0))
-			+ (this.items.length - 2) * Options.AR*2
-			- Options.AR
-		);
-		new Path(x,y)
-			.arc('se')
-			.v(-(this._upperTrack - Options.AR*2))
-			.arc('wn')
-			.h(upperSpan)
-			.addTo(this);
-
-		// lower track
-		var lowerSpan = (sum(allButFirst, x=>x.width+(x.needsSpace?20:0))
-			+ (this.items.length - 2) * Options.AR*2
-			+ (last.height > 0 ? Options.AR : 0)
-			- Options.AR
-		);
-		var lowerStart = x + Options.AR + first.width+(first.needsSpace?20:0) + Options.AR*2;
-		new Path(lowerStart, y+this._lowerTrack)
-			.h(lowerSpan)
-			.arc('se')
-			.v(-(this._lowerTrack - Options.AR*2))
-			.arc('wn')
-			.addTo(this);
-
-		// Items
-		for(const [i, item] of enumerate(this.items)) {
-			// input track
-			if(i === 0) {
-				new Path(x,y)
-					.h(Options.AR)
-					.addTo(this);
-				x += Options.AR;
-			} else {
-				new Path(x, y - this._upperTrack)
-					.arc('ne')
-					.v(this._upperTrack - Options.AR*2)
-					.arc('ws')
-					.addTo(this);
-				x += Options.AR*2;
-			}
-
-			// item
-			var itemWidth = item.width + (item.needsSpace?20:0);
-			item.format(x, y, itemWidth).addTo(this);
-			x += itemWidth;
-
-			// output track
-			if(i === this.items.length-1) {
-				if(item.height === 0) {
-					new Path(x,y)
-						.h(Options.AR)
-						.addTo(this);
-				} else {
-					new Path(x,y+item.height)
-					.arc('se')
-					.addTo(this);
-				}
-			} else if(i === 0 && item.height > this._lowerTrack) {
-				// Needs to arc up to meet the lower track, not down.
-				if(item.height - this._lowerTrack >= Options.AR*2) {
-					new Path(x, y+item.height)
-						.arc('se')
-						.v(this._lowerTrack - item.height + Options.AR*2)
-						.arc('wn')
-						.addTo(this);
-				} else {
-					// Not enough space to fit two arcs
-					// so just bail and draw a straight line for now.
-					new Path(x, y+item.height)
-						.l(Options.AR*2, this._lowerTrack - item.height)
-						.addTo(this);
-				}
-			} else {
-				new Path(x, y+item.height)
-					.arc('ne')
-					.v(this._lowerTrack - item.height - Options.AR*2)
-					.arc('ws')
-					.addTo(this);
-			}
-		}
-		return this;
-	}
-	toTextDiagram() {
+	toTextDiagram(options) {
+		const opts = resolveOptions(options);
 		var [line, line_vertical, roundcorner_bot_left, roundcorner_bot_right, roundcorner_top_left, roundcorner_top_right] = TextDiagram._getParts(["line", "line_vertical", "roundcorner_bot_left", "roundcorner_bot_right", "roundcorner_top_left", "roundcorner_top_right"]);
 
 		// Format all the child items, so we can know the maximum entry, exit, and height.
 		var itemTDs = [];
 		for(const item of this.items) {
-			itemTDs.push(item.toTextDiagram());
+			itemTDs.push(item.toTextDiagram(opts));
 		}
 		// diagramEntry: distance from top to lowest entry, aka distance from top to diagram entry, aka final diagram entry and exit.
 		var diagramEntry = Math.max(...(itemTDs.map(function(itemTD) {return itemTD.entry})));
@@ -1342,7 +817,7 @@ export class HorizontalChoice extends DiagramMultiContainer {
 		// baselineToSUIL: distance from lowest entry or exit after leftmost item to bottom, aka distance from entry to skip-under-items line, aka SUIL height.
 		var baselineToSUIL = Math.max(...(itemTDs.slice(1).map(function(itemTD) {return itemTD.height - Math.min(itemTD.entry, itemTD.exit) - 1;})));
 
-		// The diagram starts with a line from its entry up to skip-over-items line {
+		// The diagram starts with a line from its entry up to skip-over-items line
 		var lines = [];
 		for(var i = 0; i < topToSOIL; i++) {
 			lines.push("  ");
@@ -1356,12 +831,12 @@ export class HorizontalChoice extends DiagramMultiContainer {
 		for(const [itemNum, itemTD] of enumerate(itemTDs)) {
 			if(itemNum > 0) {
 				// All items except the leftmost start with a line from the skip-over-items line down to their entry,
-				// with a joining-line across at the skip-under-items line {
+				// with a joining-line across at the skip-under-items line
 				lines = [];
 				for(i = 0; i < topToSOIL; i++) {
 					lines.push("  ");
 				}
-				// All such items except the rightmost also have a continuation of the skip-over-items line {
+				// All such items except the rightmost also have a continuation of the skip-over-items line
 				var lineToNextItem = itemNum == itemTDs.length - 1 ? " " : line;
 				lines.push(roundcorner_top_right + lineToNextItem);
 				for(i = 0; i < SOILToBaseline; i++) {
@@ -1378,31 +853,31 @@ export class HorizontalChoice extends DiagramMultiContainer {
 			var partTD = new TextDiagram(0, 0, []);
 			if(itemNum < itemTDs.length - 1) {
 				// All items except the rightmost start with a segment of the skip-over-items line at the top.
-				// followed by enough blank lines to push their entry down to the previous item's exit {
+				// followed by enough blank lines to push their entry down to the previous item's exit
 				lines = [];
 				lines.push(line.repeat(itemTD.width));
 				for(i = 0; i < (SOILToBaseline - itemTD.entry); i++) {
 					lines.push(" ".repeat(itemTD.width));
 				}
 				var SOILSegment = new TextDiagram(0, 0, lines);
-				partTD = partTD.appendBelow(SOILSegment, []);
+				partTD = partTD.appendBelow(SOILSegment, [], false, false, opts);
 			}
-			partTD = partTD.appendBelow(itemTD, [], true, true);
+			partTD = partTD.appendBelow(itemTD, [], true, true, opts);
 			if(itemNum > 0) {
 				// All items except the leftmost end with enough blank lines to pad down to the skip-under-items
-				// line, followed by a segment of the skip-under-items line {
+				// line, followed by a segment of the skip-under-items line
 				lines = [];
 				for(i = 0; i < (baselineToSUIL - (itemTD.height - itemTD.entry) + 1); i++) {
 					lines.push(" ".repeat(itemTD.width));
 				}
 				lines.push(line.repeat(itemTD.width));
 				var SUILSegment = new TextDiagram(0, 0, lines);
-				partTD = partTD.appendBelow(SUILSegment, []);
+				partTD = partTD.appendBelow(SUILSegment, [], false, false, opts);
 			}
 			diagramTD = diagramTD.appendRight(partTD, "");
 			if(itemNum < itemTDs.length - 1) {
 				// All items except the rightmost have a line from their exit down to the skip-under-items line,
-				// with a joining-line across at the skip-over-items line {
+				// with a joining-line across at the skip-over-items line
 				lines = [];
 				for(i = 0; i < topToSOIL; i++) {
 					lines.push("  ");
@@ -1415,14 +890,14 @@ export class HorizontalChoice extends DiagramMultiContainer {
 				for(i = 0; i < (baselineToSUIL - (diagramTD.exit - diagramTD.entry)); i++) {
 					lines.push(" " + line_vertical);
 				}
-				// All such items except the leftmost also have are continuing of the skip-under-items line from the previous item {
+				// All such items except the leftmost also have a continuation of the skip-under-items line from the previous item
 				var lineFromPrevItem = itemNum > 0 ? line : " ";
 				lines.push(lineFromPrevItem + roundcorner_bot_left);
 				var entry = diagramEntry + 1 + (diagramTD.exit - diagramTD.entry);
 				var exitTD = new TextDiagram(entry, diagramEntry + 1, lines);
 				diagramTD = diagramTD.appendRight(exitTD, "");
 			} else {
-				// The rightmost item has a line from the skip-under-items line and from its exit up to the diagram exit {
+				// The rightmost item has a line from the skip-under-items line and from its exit up to the diagram exit
 				lines = [];
 				var lineFromExit = diagramTD.exit != diagramTD.entry ? " " : line;
 				lines.push(lineFromExit + roundcorner_top_left);
@@ -1448,121 +923,23 @@ funcs.HorizontalChoice = (...args)=>new HorizontalChoice(...args);
 
 export class MultipleChoice extends DiagramMultiContainer {
 	constructor(normal, type, ...items) {
-		super('g', items, {class: 'multiple-choice'});
-		if( typeof normal !== "number" || normal !== Math.floor(normal) ) {
+		super(items);
+		if(typeof normal !== "number" || normal !== Math.floor(normal)) {
 			throw new TypeError("The first argument of MultipleChoice() must be an integer.");
 		} else if(normal < 0 || normal >= items.length) {
 			throw new RangeError("The first argument of MultipleChoice() must be an index for one of the items.");
-		} else {
-			this.normal = normal;
 		}
-		if( type != "any" && type != "all" ) {
+		this.normal = normal;
+		if(type != "any" && type != "all") {
 			throw new SyntaxError("The second argument of MultipleChoice must be 'any' or 'all'.");
-		} else {
-			this.type = type;
 		}
-		this.needsSpace = true;
-		this.innerWidth = max(this.items, function(x){return x.width});
-		this.width = 30 + Options.AR + this.innerWidth + Options.AR + 20;
-		this.up = this.items[0].up;
-		this.down = this.items[this.items.length-1].down;
-		this.height = this.items[normal].height;
-		for(var i = 0; i < this.items.length; i++) {
-			let item = this.items[i];
-			let minimum;
-			if(i == normal - 1 || i == normal + 1) minimum = 10 + Options.AR;
-			else minimum = Options.AR;
-			if(i < normal) {
-				this.up += Math.max(minimum, item.height + item.down + Options.VS + this.items[i+1].up);
-			} else if(i > normal) {
-				this.down += Math.max(minimum, item.up + Options.VS + this.items[i-1].down + this.items[i-1].height);
-			}
-		}
-		this.down -= this.items[normal].height; // already counted in this.height
-		if(Options.DEBUG) {
-			this.attrs['data-updown'] = this.up + " " + this.height + " " + this.down;
-			this.attrs['data-type'] = "multiplechoice";
-		}
+		this.type = type;
 	}
-	format(x, y, width) {
-		var gaps = determineGaps(width, this.width);
-		new Path(x, y).right(gaps[0]).addTo(this);
-		new Path(x + gaps[0] + this.width, y + this.height).right(gaps[1]).addTo(this);
-		x += gaps[0];
-
-		var normal = this.items[this.normal];
-
-		// Do the elements that curve above
-		var distanceFromY;
-		for(var i = this.normal - 1; i >= 0; i--) {
-			var item = this.items[i];
-			if( i == this.normal - 1 ) {
-				distanceFromY = Math.max(10 + Options.AR, normal.up + Options.VS + item.down + item.height);
-			}
-			new Path(x + 30,y)
-				.up(distanceFromY - Options.AR)
-				.arc('wn').addTo(this);
-			item.format(x + 30 + Options.AR, y - distanceFromY, this.innerWidth).addTo(this);
-			new Path(x + 30 + Options.AR + this.innerWidth, y - distanceFromY + item.height)
-				.arc('ne')
-				.down(distanceFromY - item.height + this.height - Options.AR - 10)
-				.addTo(this);
-			if(i !== 0) {
-				distanceFromY += Math.max(Options.AR, item.up + Options.VS + this.items[i-1].down + this.items[i-1].height);
-			}
-		}
-
-		new Path(x + 30, y).right(Options.AR).addTo(this);
-		normal.format(x + 30 + Options.AR, y, this.innerWidth).addTo(this);
-		new Path(x + 30 + Options.AR + this.innerWidth, y + this.height).right(Options.AR).addTo(this);
-
-		for(i = this.normal+1; i < this.items.length; i++) {
-			let item = this.items[i];
-			if(i == this.normal + 1) {
-				distanceFromY = Math.max(10+Options.AR, normal.height + normal.down + Options.VS + item.up);
-			}
-			new Path(x + 30, y)
-				.down(distanceFromY - Options.AR)
-				.arc('ws')
-				.addTo(this);
-			item.format(x + 30 + Options.AR, y + distanceFromY, this.innerWidth).addTo(this);
-			new Path(x + 30 + Options.AR + this.innerWidth, y + distanceFromY + item.height)
-				.arc('se')
-				.up(distanceFromY - Options.AR + item.height - normal.height - 10)
-				.addTo(this);
-			if(i != this.items.length - 1) {
-				distanceFromY += Math.max(Options.AR, item.height + item.down + Options.VS + this.items[i+1].up);
-			}
-		}
-		var text = new DiagramItem('g', {"class": "diagram-text"}).addTo(this);
-		new DiagramItem('title', {}, (this.type=="any"?"take one or more branches, once each, in any order":"take all branches, once each, in any order")).addTo(text);
-		new DiagramItem('path', {
-			"d": "M "+(x+30)+" "+(y-10)+" h -26 a 4 4 0 0 0 -4 4 v 12 a 4 4 0 0 0 4 4 h 26 z",
-			"class": "diagram-text"
-			}).addTo(text);
-		new DiagramItem('text', {
-			"x": x + 15,
-			"y": y + 4,
-			"class": "diagram-text"
-			}, (this.type=="any"?"1+":"all")).addTo(text);
-		new DiagramItem('path', {
-			"d": "M "+(x+this.width-20)+" "+(y-10)+" h 16 a 4 4 0 0 1 4 4 v 12 a 4 4 0 0 1 -4 4 h -16 z",
-			"class": "diagram-text"
-			}).addTo(text);
-		new DiagramItem('path', {
-			"d": "M "+(x+this.width-13)+" "+(y-2)+" a 4 4 0 1 0 6 -1 m 2.75 -1 h -4 v 4 m 0 -3 h 2",
-			"style": "stroke-width: 1.75"
-			}).addTo(text);
-		return this;
-	}
-	toTextDiagram() {
+	toTextDiagram(options) {
+		const opts = resolveOptions(options);
 		var [multi_repeat] = TextDiagram._getParts(["multi_repeat"]);
-		if(this.type == "any") {
-			var anyAll = TextDiagram.rect("1+");
-		} else {
-			anyAll = TextDiagram.rect("all");
-		}
-		var diagramTD = Choice.prototype.toTextDiagram.call(this);
+		var anyAll = TextDiagram.rect(this.type == "any" ? "1+" : "all");
+		var diagramTD = Choice.prototype.toTextDiagram.call(this, opts);
 		var repeatTD = TextDiagram.rect(multi_repeat);
 		diagramTD = anyAll.appendRight(diagramTD, "");
 		diagramTD = diagramTD.appendRight(repeatTD, "");
@@ -1580,9 +957,9 @@ funcs.MultipleChoice = (...args)=>new MultipleChoice(...args);
 
 export class Optional extends DiagramItem {
 	constructor(item, skip) {
-		if( skip === undefined || skip === false )
+		if(skip === undefined || skip === false)
 			return new Choice(1, new Skip(), item);
-		else if ( skip === "skip" || skip === true )
+		else if(skip === "skip" || skip === true)
 			return new Choice(0, new Skip(), item);
 		else
 			throw new RangeError("Unknown value for Optional()'s 'skip' argument.");
@@ -1593,46 +970,18 @@ funcs.Optional = (...args)=>new Optional(...args);
 
 export class OneOrMore extends DiagramItem {
 	constructor(item, rep) {
-		super('g', {class: 'one-or-more'});
+		super();
 		rep = rep || (new Skip());
 		this.item = wrapString(item);
 		this.rep = wrapString(rep);
-		this.width = Math.max(this.item.width, this.rep.width) + Options.AR*2;
-		this.height = this.item.height;
-		this.up = this.item.up;
-		this.down = Math.max(Options.AR*2, this.item.down + Options.VS + this.rep.up + this.rep.height + this.rep.down);
-		this.needsSpace = true;
-		if(Options.DEBUG) {
-			this.attrs['data-updown'] = this.up + " " + this.height + " " + this.down;
-			this.attrs['data-type'] = "oneormore";
-		}
 	}
-	format(x,y,width) {
-		// Hook up the two sides if this is narrower than its stated width.
-		var gaps = determineGaps(width, this.width);
-		new Path(x,y).h(gaps[0]).addTo(this);
-		new Path(x+gaps[0]+this.width,y+this.height).h(gaps[1]).addTo(this);
-		x += gaps[0];
-
-		// Draw item
-		new Path(x,y).right(Options.AR).addTo(this);
-		this.item.format(x+Options.AR,y,this.width-Options.AR*2).addTo(this);
-		new Path(x+this.width-Options.AR,y+this.height).right(Options.AR).addTo(this);
-
-		// Draw repeat arc
-		var distanceFromY = Math.max(Options.AR*2, this.item.height+this.item.down+Options.VS+this.rep.up);
-		new Path(x+Options.AR,y).arc('nw').down(distanceFromY-Options.AR*2).arc('ws').addTo(this);
-		this.rep.format(x+Options.AR, y+distanceFromY, this.width - Options.AR*2).addTo(this);
-		new Path(x+this.width-Options.AR, y+distanceFromY+this.rep.height).arc('se').up(distanceFromY-Options.AR*2+this.rep.height-this.item.height).arc('en').addTo(this);
-
-		return this;
-	}
-	toTextDiagram() {
+	toTextDiagram(options) {
+		const opts = resolveOptions(options);
 		var [line, repeat_top_left, repeat_left, repeat_bot_left, repeat_top_right, repeat_right, repeat_bot_right] = TextDiagram._getParts(["line", "repeat_top_left", "repeat_left", "repeat_bot_left", "repeat_top_right", "repeat_right", "repeat_bot_right"]);
-		// Format the item and then format the repeat append it to tbe bottom, after a spacer.
-		var itemTD = this.item.toTextDiagram();
-		var repeatTD = this.rep.toTextDiagram();
-		var itemAndRepeatTD = itemTD.appendBelow(repeatTD, []);
+		// Format the item and then format the repeat and append it to the bottom, after a spacer.
+		var itemTD = this.item.toTextDiagram(opts);
+		var repeatTD = this.rep.toTextDiagram(opts);
+		var itemAndRepeatTD = itemTD.appendBelow(repeatTD, [], false, false, opts);
 		// Build the left side of the repeat line and append the combined item and repeat to its right.
 		var leftLines = [];
 		leftLines.push(repeat_top_left + line);
@@ -1672,7 +1021,7 @@ funcs.ZeroOrMore = (...args)=>new ZeroOrMore(...args);
 
 export class Group extends DiagramItem {
 	constructor(item, label) {
-		super('g', {class: 'group'});
+		super();
 		this.item = wrapString(item);
 		this.label =
 			label instanceof DiagramItem
@@ -1680,62 +1029,21 @@ export class Group extends DiagramItem {
 			: label
 			  ? new Comment(label)
 			  : undefined;
-
-		this.width = Math.max(
-			this.item.width + (this.item.needsSpace?20:0),
-			this.label ? this.label.width : 0,
-			Options.AR*2);
-		this.height = this.item.height;
-		this.boxUp = this.up = Math.max(this.item.up + Options.VS, Options.AR);
-		if(this.label) {
-			this.up += this.label.up + this.label.height + this.label.down;
-		}
-		this.down = Math.max(this.item.down + Options.VS, Options.AR);
-		this.needsSpace = true;
-		if(Options.DEBUG) {
-			this.attrs['data-updown'] = this.up + " " + this.height + " " + this.down;
-			this.attrs['data-type'] = "group";
-		}
 	}
-	format(x, y, width) {
-		var gaps = determineGaps(width, this.width);
-		new Path(x,y).h(gaps[0]).addTo(this);
-		new Path(x+gaps[0]+this.width,y+this.height).h(gaps[1]).addTo(this);
-		x += gaps[0];
-
-		new DiagramItem('rect', {
-			x,
-			y:y-this.boxUp,
-			width:this.width,
-			height:this.boxUp + this.height + this.down,
-			rx: Options.AR,
-			ry: Options.AR,
-			'class':'group-box',
-		}).addTo(this);
-
-		this.item.format(x,y,this.width).addTo(this);
-		if(this.label) {
-			this.label.format(
-				x,
-				y-(this.boxUp+this.label.down+this.label.height),
-				this.label.width).addTo(this);
-		}
-
-		return this;
-	}
-	toTextDiagram() {
-		var diagramTD = TextDiagram.roundrect(this.item.toTextDiagram(), true);
+	toTextDiagram(options) {
+		const opts = resolveOptions(options);
+		var diagramTD = TextDiagram.roundrect(this.item.toTextDiagram(opts), true);
 		if(this.label != undefined) {
-			var labelTD = this.label.toTextDiagram();
+			var labelTD = this.label.toTextDiagram(opts);
 			if(labelTD.width < diagramTD.width) {
-				var [leftGap, rightGap] = TextDiagram._gaps(diagramTD.width, labelTD.width);
+				var [leftGap, rightGap] = TextDiagram._gaps(diagramTD.width, labelTD.width, undefined, opts);
 				var lefts = Array(labelTD.height).fill(" ".repeat(leftGap));
 				var rights = Array(labelTD.height).fill(" ".repeat(rightGap));
 				labelTD = labelTD.alter({lines: TextDiagram._encloseLines(labelTD.lines, lefts, rights)});
 			} else if(diagramTD.width < labelTD.width) {
-				diagramTD = diagramTD.expandWidth(labelTD.width);
+				diagramTD = diagramTD.expandWidth(labelTD.width, opts);
 			}
-			diagramTD = labelTD.appendBelow(diagramTD, [], true, true).expand(0, 0, 1, 0);
+			diagramTD = labelTD.appendBelow(diagramTD, [], true, true, opts).expand(0, 0, 1, 0);
 		}
 		return diagramTD;
 	}
@@ -1753,52 +1061,24 @@ export class Start extends DiagramItem {
 		if(type !== "simple" && type !== "complex") {
 			throw new RangeError(`Start type must be 'simple' or 'complex', got '${type}'.`);
 		}
-		super('g', {class: 'start'});
-		this.width = 20;
-		this.height = 0;
-		this.up = 10;
-		this.down = 10;
+		super();
 		this.type = type;
 		if(label) {
 			this.label = ""+label;
-			this.width = Math.max(20, this.label.length * Options.CHAR_WIDTH + 10);
-		}
-		if(Options.DEBUG) {
-			this.attrs['data-updown'] = this.up + " " + this.height + " " + this.down;
-			this.attrs['data-type'] = "start";
 		}
 	}
-	format(x,y) {
-		let path = new Path(x, y-10);
-		if (this.type === "complex") {
-			path.down(20)
-				.m(0, -10)
-				.right(this.width)
-				.addTo(this);
-		} else {
-			path.down(20)
-				.m(10, -20)
-				.down(20)
-				.m(-10, -10)
-				.right(this.width)
-				.addTo(this);
-		}
-		if(this.label) {
-			new DiagramItem('text', {x:x, y:y-15, style:"text-anchor:start"}, this.label).addTo(this);
-		}
-		return this;
-	}
-	toTextDiagram() {
+	toTextDiagram(options) {
+		const opts = resolveOptions(options);
 		var [cross, line, tee_right] = TextDiagram._getParts(["cross", "line", "tee_right"]);
 		var start = this.type === "simple" ? tee_right + cross + line : tee_right + line;
 		var labelTD = new TextDiagram(0, 0, []);
-		if (this.label != undefined) {
+		if(this.label != undefined) {
 			var width = Math.max(start.length, this.label.length);
 			labelTD = new TextDiagram(0, 0, [TextDiagram._padR(this.label, width, " ")]);
 			start = TextDiagram._padR(start, width, line);
 		}
 		var startTD = new TextDiagram(0, 0, [start]);
-		return labelTD.appendBelow(startTD, [], true, true);
+		return labelTD.appendBelow(startTD, [], true, true, opts);
 	}
 }
 funcs.Start = (...args)=>new Start(...args);
@@ -1809,32 +1089,12 @@ export class End extends DiagramItem {
 		if(type !== "simple" && type !== "complex") {
 			throw new RangeError(`End type must be 'simple' or 'complex', got '${type}'.`);
 		}
-		super('path', {class: 'end'});
-		this.width = 20;
-		this.height = 0;
-		this.up = 10;
-		this.down = 10;
+		super();
 		this.type = type;
-		if(Options.DEBUG) {
-			this.attrs['data-updown'] = this.up + " " + this.height + " " + this.down;
-			this.attrs['data-type'] = "end";
-		}
-	}
-	format(x,y) {
-		if (this.type === "complex") {
-			this.attrs.d = 'M '+x+' '+y+' h 20 m 0 -10 v 20';
-		} else {
-			this.attrs.d = 'M '+x+' '+y+' h 20 m -10 -10 v 20 m 10 -20 v 20';
-		}
-		return this;
 	}
 	toTextDiagram() {
 		var [cross, line, tee_left] = TextDiagram._getParts(["cross", "line", "tee_left"]);
-		if (this.type === "simple") {
-			var end = line + cross + tee_left;
-		} else {
-			end = line + tee_left;
-		}
+		var end = this.type === "simple" ? line + cross + tee_left : line + tee_left;
 		return new TextDiagram(0, 0, [end]);
 	}
 }
@@ -1843,37 +1103,11 @@ funcs.End = (...args)=>new End(...args);
 
 export class Terminal extends DiagramItem {
 	constructor(text, {href, title, cls=""}={}) {
-		super('g', {'class': cls ? `terminal ${cls}` : 'terminal'});
+		super();
 		this.text = ""+text;
 		this.href = href;
 		this.title = title;
 		this.cls = cls;
-		this.width = this.text.length * Options.CHAR_WIDTH + 20; /* Assume that each char is .5em, and that the em is 16px */
-		this.height = 0;
-		this.up = 11;
-		this.down = 11;
-		this.needsSpace = true;
-		if(Options.DEBUG) {
-			this.attrs['data-updown'] = this.up + " " + this.height + " " + this.down;
-			this.attrs['data-type'] = "terminal";
-		}
-	}
-	format(x, y, width) {
-		// Hook up the two sides if this is narrower than its stated width.
-		var gaps = determineGaps(width, this.width);
-		new Path(x,y).h(gaps[0]).addTo(this);
-		new Path(x+gaps[0]+this.width,y).h(gaps[1]).addTo(this);
-		x += gaps[0];
-
-		new DiagramItem('rect', {x:x, y:y-11, width:this.width, height:this.up+this.down, rx:10, ry:10}).addTo(this);
-		var text = new DiagramItem('text', {x:x+this.width/2, y:y+4}, this.text);
-		if(this.href)
-			new DiagramItem('a', {'xlink:href': this.href}, [text]).addTo(this);
-		else
-			text.addTo(this);
-		if(this.title)
-			new DiagramItem('title', {}, this.title).addTo(this);
-		return this;
 	}
 	toTextDiagram() {
 		// Note: href, title, and cls are ignored for text diagrams.
@@ -1885,37 +1119,11 @@ funcs.Terminal = (...args)=>new Terminal(...args);
 
 export class NonTerminal extends DiagramItem {
 	constructor(text, {href, title, cls=""}={}) {
-		super('g', {'class': cls ? `non-terminal ${cls}` : 'non-terminal'});
+		super();
 		this.text = ""+text;
 		this.href = href;
 		this.title = title;
 		this.cls = cls;
-		this.width = this.text.length * Options.CHAR_WIDTH + 20;
-		this.height = 0;
-		this.up = 11;
-		this.down = 11;
-		this.needsSpace = true;
-		if(Options.DEBUG) {
-			this.attrs['data-updown'] = this.up + " " + this.height + " " + this.down;
-			this.attrs['data-type'] = "nonterminal";
-		}
-	}
-	format(x, y, width) {
-		// Hook up the two sides if this is narrower than its stated width.
-		var gaps = determineGaps(width, this.width);
-		new Path(x,y).h(gaps[0]).addTo(this);
-		new Path(x+gaps[0]+this.width,y).h(gaps[1]).addTo(this);
-		x += gaps[0];
-
-		new DiagramItem('rect', {x:x, y:y-11, width:this.width, height:this.up+this.down}).addTo(this);
-		var text = new DiagramItem('text', {x:x+this.width/2, y:y+4}, this.text);
-		if(this.href)
-			new DiagramItem('a', {'xlink:href': this.href}, [text]).addTo(this);
-		else
-			text.addTo(this);
-		if(this.title)
-			new DiagramItem('title', {}, this.title).addTo(this);
-		return this;
 	}
 	toTextDiagram() {
 		// Note: href, title, and cls are ignored for text diagrams.
@@ -1927,36 +1135,11 @@ funcs.NonTerminal = (...args)=>new NonTerminal(...args);
 
 export class Comment extends DiagramItem {
 	constructor(text, {href, title, cls=""}={}) {
-		super('g', {'class': cls ? `comment ${cls}` : 'comment'});
+		super();
 		this.text = ""+text;
 		this.href = href;
 		this.title = title;
 		this.cls = cls;
-		this.width = this.text.length * Options.COMMENT_CHAR_WIDTH + 10;
-		this.height = 0;
-		this.up = 8;
-		this.down = 8;
-		this.needsSpace = true;
-		if(Options.DEBUG) {
-			this.attrs['data-updown'] = this.up + " " + this.height + " " + this.down;
-			this.attrs['data-type'] = "comment";
-		}
-	}
-	format(x, y, width) {
-		// Hook up the two sides if this is narrower than its stated width.
-		var gaps = determineGaps(width, this.width);
-		new Path(x,y).h(gaps[0]).addTo(this);
-		new Path(x+gaps[0]+this.width,y+this.height).h(gaps[1]).addTo(this);
-		x += gaps[0];
-
-		var text = new DiagramItem('text', {x:x+this.width/2, y:y+5, class:'comment'}, this.text);
-		if(this.href)
-			new DiagramItem('a', {'xlink:href': this.href}, [text]).addTo(this);
-		else
-			text.addTo(this);
-		if(this.title)
-			new DiagramItem('title', {}, this.title).addTo(this);
-		return this;
 	}
 	toTextDiagram() {
 		// Note: href, title, and cls are ignored for text diagrams.
@@ -1967,22 +1150,6 @@ funcs.Comment = (...args)=>new Comment(...args);
 
 
 export class Skip extends DiagramItem {
-	constructor() {
-		super('g', {class: 'skip'});
-		this.width = 0;
-		this.height = 0;
-		this.up = 0;
-		this.down = 0;
-		this.needsSpace = false;
-		if(Options.DEBUG) {
-			this.attrs['data-updown'] = this.up + " " + this.height + " " + this.down;
-			this.attrs['data-type'] = "skip";
-		}
-	}
-	format(x, y, width) {
-		new Path(x,y).right(width).addTo(this);
-		return this;
-	}
 	toTextDiagram() {
 		var [line] = TextDiagram._getParts(["line"]);
 		return new TextDiagram(0, 0, [line]);
@@ -1993,32 +1160,773 @@ funcs.Skip = (...args)=>new Skip(...args);
 
 export class Block extends DiagramItem {
 	constructor({width=50, up=15, height=25, down=15, needsSpace=true}={}) {
-		super('g', {class: 'block'});
+		super();
 		this.width = width;
 		this.height = height;
 		this.up = up;
 		this.down = down;
 		this.needsSpace = needsSpace;
-		if(Options.DEBUG) {
-			this.attrs['data-updown'] = this.up + " " + this.height + " " + this.down;
-			this.attrs['data-type'] = "block";
-		}
-	}
-	format(x, y, width) {
-		// Hook up the two sides if this is narrower than its stated width.
-		var gaps = determineGaps(width, this.width);
-		new Path(x,y).h(gaps[0]).addTo(this);
-		new Path(x+gaps[0]+this.width,y).h(gaps[1]).addTo(this);
-		x += gaps[0];
-
-		new DiagramItem('rect', {x:x, y:y-this.up, width:this.width, height:this.up+this.height+this.down}).addTo(this);
-		return this;
 	}
 	toTextDiagram() {
 		return TextDiagram.rect("");
 	}
 }
 funcs.Block = (...args)=>new Block(...args);
+
+
+// ---------------------------------------------------------------------------
+// SVG measurement and layout
+// ---------------------------------------------------------------------------
+
+function nodeNeedsSpace(node) {
+	if(node instanceof Block) return node.needsSpace;
+	return node instanceof Sequence
+		|| node instanceof Stack
+		|| node instanceof MultipleChoice
+		|| node instanceof OneOrMore
+		|| node instanceof Group
+		|| node instanceof Terminal
+		|| node instanceof NonTerminal
+		|| node instanceof Comment;
+}
+
+function measureNode(node, opts) {
+	const ar = opts.AR;
+	const vs = opts.VS;
+	if(node instanceof Style) {
+		return {node, width: 0, height: 0, up: 0, down: 0, needsSpace: false};
+	}
+	if(node instanceof Sequence) {
+		const items = node.items.map(item => measureNode(item, opts));
+		let up = 0, down = 0, height = 0, width = 0;
+		for(const item of items) {
+			width += item.width + (item.needsSpace ? 20 : 0);
+			up = Math.max(up, item.up - height);
+			height += item.height;
+			down = Math.max(down - item.height, item.down);
+		}
+		if(items.length > 0) {
+			if(items[0].needsSpace) width -= 10;
+			if(items[items.length - 1].needsSpace) width -= 10;
+		}
+		return {node, width, height, up, down, needsSpace: true, items};
+	}
+	if(node instanceof Stack) {
+		const items = node.items.map(item => measureNode(item, opts));
+		let width = Math.max(...items.map(e => e.width + (e.needsSpace ? 20 : 0)));
+		if(items.length > 1) {
+			width += ar * 2;
+		}
+		const up = items[0].up;
+		const down = items[items.length - 1].down;
+		let height = 0;
+		const last = items.length - 1;
+		for(let i = 0; i < items.length; i++) {
+			const item = items[i];
+			height += item.height;
+			if(i > 0) {
+				height += Math.max(ar * 2, item.up + vs);
+			}
+			if(i < last) {
+				height += Math.max(ar * 2, item.down + vs);
+			}
+		}
+		return {node, width, height, up, down, needsSpace: true, items};
+	}
+	if(node instanceof OptionalSequence) {
+		const items = node.items.map(item => measureNode(item, opts));
+		let width = 0;
+		let up = 0;
+		const height = sum(items, x => x.height);
+		let down = items[0].down;
+		let heightSoFar = 0;
+		for(let i = 0; i < items.length; i++) {
+			const item = items[i];
+			up = Math.max(up, Math.max(ar * 2, item.up + vs) - heightSoFar);
+			heightSoFar += item.height;
+			if(i > 0) {
+				down = Math.max(height + down, heightSoFar + Math.max(ar * 2, item.down + vs)) - height;
+			}
+			const itemWidth = (item.needsSpace ? 10 : 0) + item.width;
+			if(i === 0) {
+				width += ar + Math.max(itemWidth, ar);
+			} else {
+				width += ar * 2 + Math.max(itemWidth, ar) + ar;
+			}
+		}
+		return {node, width, height, up, down, needsSpace: false, items};
+	}
+	if(node instanceof AlternatingSequence) {
+		const first = measureNode(node.items[0], opts);
+		const second = measureNode(node.items[1], opts);
+		const arcX = 1 / Math.sqrt(2) * ar * 2;
+		const arcY = (1 - 1 / Math.sqrt(2)) * ar * 2;
+		const crossY = Math.max(ar, vs);
+		const crossX = (crossY - arcY) + arcX;
+		const firstOut = Math.max(ar + ar, crossY / 2 + ar + ar, crossY / 2 + vs + first.down);
+		const up = firstOut + first.height + first.up;
+		const secondIn = Math.max(ar + ar, crossY / 2 + ar + ar, crossY / 2 + vs + second.up);
+		const down = secondIn + second.height + second.down;
+		const firstWidth = 2 * (first.needsSpace ? 10 : 0) + first.width;
+		const secondWidth = 2 * (second.needsSpace ? 10 : 0) + second.width;
+		const width = 2 * ar + Math.max(firstWidth, crossX, secondWidth) + 2 * ar;
+		return {node, width, height: 0, up, down, needsSpace: false, items: [first, second]};
+	}
+	if(node instanceof Choice) {
+		const items = node.items.map(item => measureNode(item, opts));
+		const normal = node.normal;
+		const width = max(items, el => el.width) + ar * 4;
+		const separators = Array.from({length: items.length - 1}, () => 0);
+		let up = 0;
+		for(let i = normal - 1; i >= 0; i--) {
+			const arcs = i == normal - 1 ? ar * 2 : ar;
+			const item = items[i];
+			const lowerItem = items[i + 1];
+			const entryDelta = lowerItem.up + vs + item.down + item.height;
+			const exitDelta = lowerItem.height + lowerItem.up + vs + item.down;
+			let separator = vs;
+			if(exitDelta < arcs || entryDelta < arcs) {
+				separator += Math.max(arcs - entryDelta, arcs - exitDelta);
+			}
+			separators[i] = separator;
+			up += lowerItem.up + separator + item.down + item.height;
+		}
+		up += items[0].up;
+		const height = items[normal].height;
+		let down = 0;
+		for(let i = normal + 1; i < items.length; i++) {
+			const arcs = i == normal + 1 ? ar * 2 : ar;
+			const item = items[i];
+			const upperItem = items[i - 1];
+			const entryDelta = upperItem.height + upperItem.down + vs + item.up;
+			const exitDelta = upperItem.down + vs + item.up + item.height;
+			let separator = vs;
+			if(entryDelta < arcs || exitDelta < arcs) {
+				separator += Math.max(arcs - entryDelta, arcs - exitDelta);
+			}
+			separators[i - 1] = separator;
+			down += upperItem.down + separator + item.up + item.height;
+		}
+		down += items[items.length - 1].down;
+		return {node, width, height, up, down, needsSpace: false, items, separators};
+	}
+	if(node instanceof HorizontalChoice) {
+		const items = node.items.map(item => measureNode(item, opts));
+		const allButLast = items.slice(0, -1);
+		const middles = items.slice(1, -1);
+		const first = items[0];
+		const last = items[items.length - 1];
+		let width = ar; // starting track
+		width += ar * 2 * (items.length - 1); // inbetween tracks
+		width += sum(items, x => x.width + (x.needsSpace ? 20 : 0)); // items
+		width += (last.height > 0 ? ar : 0); // needs space to curve up
+		width += ar; // ending track
+		const upperTrack = Math.max(ar * 2, vs, max(allButLast, x => x.up) + vs);
+		const up = Math.max(upperTrack, last.up);
+		let lowerTrack = Math.max(
+			vs,
+			max(middles, x => x.height + Math.max(x.down + vs, ar * 2)),
+			last.height + last.down + vs,
+		);
+		if(first.height < lowerTrack) {
+			lowerTrack = Math.max(lowerTrack, first.height + ar * 2);
+		}
+		const down = Math.max(lowerTrack, first.height + first.down);
+		return {node, width, height: 0, up, down, needsSpace: false, items, upperTrack, lowerTrack};
+	}
+	if(node instanceof MultipleChoice) {
+		const items = node.items.map(item => measureNode(item, opts));
+		const normal = node.normal;
+		const innerWidth = max(items, x => x.width);
+		const width = 30 + ar + innerWidth + ar + 20;
+		let up = items[0].up;
+		let down = items[items.length - 1].down;
+		const height = items[normal].height;
+		for(let i = 0; i < items.length; i++) {
+			const item = items[i];
+			const minimum = (i == normal - 1 || i == normal + 1) ? 10 + ar : ar;
+			if(i < normal) {
+				up += Math.max(minimum, item.height + item.down + vs + items[i + 1].up);
+			} else if(i > normal) {
+				down += Math.max(minimum, item.up + vs + items[i - 1].down + items[i - 1].height);
+			}
+		}
+		down -= items[normal].height; // already counted in height
+		return {node, width, height, up, down, needsSpace: true, items, innerWidth};
+	}
+	if(node instanceof OneOrMore) {
+		const item = measureNode(node.item, opts);
+		const rep = measureNode(node.rep, opts);
+		const width = Math.max(item.width, rep.width) + ar * 2;
+		const down = Math.max(ar * 2, item.down + vs + rep.up + rep.height + rep.down);
+		return {node, width, height: item.height, up: item.up, down, needsSpace: true, item, rep};
+	}
+	if(node instanceof Group) {
+		const item = measureNode(node.item, opts);
+		const label = node.label ? measureNode(node.label, opts) : undefined;
+		const width = Math.max(item.width + (item.needsSpace ? 20 : 0), label ? label.width : 0, ar * 2);
+		const boxUp = Math.max(item.up + vs, ar);
+		const up = label ? boxUp + label.up + label.height + label.down : boxUp;
+		const down = Math.max(item.down + vs, ar);
+		return {node, width, height: item.height, up, down, needsSpace: true, item, label, boxUp};
+	}
+	if(node instanceof Start) {
+		const width = node.label ? Math.max(20, node.label.length * opts.CHAR_WIDTH + 10) : 20;
+		return {node, width, height: 0, up: 10, down: 10, needsSpace: false};
+	}
+	if(node instanceof End) {
+		return {node, width: 20, height: 0, up: 10, down: 10, needsSpace: false};
+	}
+	if(node instanceof Terminal || node instanceof NonTerminal) {
+		const width = node.text.length * opts.CHAR_WIDTH + 20;
+		return {node, width, height: 0, up: 11, down: 11, needsSpace: true};
+	}
+	if(node instanceof Comment) {
+		const width = node.text.length * opts.COMMENT_CHAR_WIDTH + 10;
+		return {node, width, height: 0, up: 8, down: 8, needsSpace: true};
+	}
+	if(node instanceof Skip) {
+		return {node, width: 0, height: 0, up: 0, down: 0, needsSpace: false};
+	}
+	if(node instanceof Block) {
+		return {node, width: node.width, height: node.height, up: node.up, down: node.down, needsSpace: node.needsSpace};
+	}
+	throw new TypeError(`Unknown diagram item: ${node}`);
+}
+
+function layoutNode(m, x, y, width, opts) {
+	const node = m.node;
+	const ar = opts.AR;
+	const vs = opts.VS;
+	if(node instanceof Style) {
+		return SvgElement._rawStyle(node.css);
+	}
+	if(node instanceof Sequence) {
+		const el = new SvgElement('g', {class: 'sequence'});
+		addDebug(el, "sequence", m, opts);
+		const gaps = determineGaps(width, m.width, opts);
+		new Path(x, y, opts).h(gaps[0]).addTo(el);
+		new Path(x + gaps[0] + m.width, y + m.height, opts).h(gaps[1]).addTo(el);
+		x += gaps[0];
+		for(let i = 0; i < m.items.length; i++) {
+			const item = m.items[i];
+			if(item.needsSpace && i > 0) {
+				new Path(x, y, opts).h(10).addTo(el);
+				x += 10;
+			}
+			layoutNode(item, x, y, item.width, opts).addTo(el);
+			x += item.width;
+			y += item.height;
+			if(item.needsSpace && i < m.items.length - 1) {
+				new Path(x, y, opts).h(10).addTo(el);
+				x += 10;
+			}
+		}
+		return el;
+	}
+	if(node instanceof Stack) {
+		const el = new SvgElement('g', {class: 'stack'});
+		addDebug(el, "stack", m, opts);
+		const gaps = determineGaps(width, m.width, opts);
+		new Path(x, y, opts).h(gaps[0]).addTo(el);
+		x += gaps[0];
+		const xInitial = x;
+		if(m.items.length > 1) {
+			new Path(x, y, opts).h(ar).addTo(el);
+			x += ar;
+		}
+		for(let i = 0; i < m.items.length; i++) {
+			const item = m.items[i];
+			const innerWidth = m.width - (m.items.length > 1 ? ar * 2 : 0);
+			layoutNode(item, x, y, innerWidth, opts).addTo(el);
+			x += innerWidth;
+			y += item.height;
+			if(i !== m.items.length - 1) {
+				new Path(x, y, opts)
+					.arc('ne').down(Math.max(0, item.down + vs - ar * 2))
+					.arc('es').left(innerWidth)
+					.arc('nw').down(Math.max(0, m.items[i + 1].up + vs - ar * 2))
+					.arc('ws').addTo(el);
+				y += Math.max(item.down + vs, ar * 2) + Math.max(m.items[i + 1].up + vs, ar * 2);
+				x = xInitial + ar;
+			}
+		}
+		if(m.items.length > 1) {
+			new Path(x, y, opts).h(ar).addTo(el);
+			x += ar;
+		}
+		new Path(x, y, opts).h(gaps[1]).addTo(el);
+		return el;
+	}
+	if(node instanceof OptionalSequence) {
+		const el = new SvgElement('g', {class: 'optional-sequence'});
+		addDebug(el, "optseq", m, opts);
+		const gaps = determineGaps(width, m.width, opts);
+		new Path(x, y, opts).right(gaps[0]).addTo(el);
+		new Path(x + gaps[0] + m.width, y + m.height, opts).right(gaps[1]).addTo(el);
+		x += gaps[0];
+		const upperLineY = y - m.up;
+		const last = m.items.length - 1;
+		for(let i = 0; i < m.items.length; i++) {
+			const item = m.items[i];
+			const itemSpace = item.needsSpace ? 10 : 0;
+			const itemWidth = item.width + itemSpace;
+			if(i === 0) {
+				new Path(x, y, opts)
+					.arc('se')
+					.up(y - upperLineY - ar * 2)
+					.arc('wn')
+					.right(itemWidth - ar)
+					.arc('ne')
+					.down(y + item.height - upperLineY - ar * 2)
+					.arc('ws')
+					.addTo(el);
+				new Path(x, y, opts)
+					.right(itemSpace + ar)
+					.addTo(el);
+				layoutNode(item, x + itemSpace + ar, y, item.width, opts).addTo(el);
+				x += itemWidth + ar;
+				y += item.height;
+			} else if(i < last) {
+				new Path(x, upperLineY, opts)
+					.right(ar * 2 + Math.max(itemWidth, ar) + ar)
+					.arc('ne')
+					.down(y - upperLineY + item.height - ar * 2)
+					.arc('ws')
+					.addTo(el);
+				new Path(x, y, opts)
+					.right(ar * 2)
+					.addTo(el);
+				layoutNode(item, x + ar * 2, y, item.width, opts).addTo(el);
+				new Path(x + item.width + ar * 2, y + item.height, opts)
+					.right(itemSpace + ar)
+					.addTo(el);
+				new Path(x, y, opts)
+					.arc('ne')
+					.down(item.height + Math.max(item.down + vs, ar * 2) - ar * 2)
+					.arc('ws')
+					.right(itemWidth - ar)
+					.arc('se')
+					.up(item.down + vs - ar * 2)
+					.arc('wn')
+					.addTo(el);
+				x += ar * 2 + Math.max(itemWidth, ar) + ar;
+				y += item.height;
+			} else {
+				new Path(x, y, opts)
+					.right(ar * 2)
+					.addTo(el);
+				layoutNode(item, x + ar * 2, y, item.width, opts).addTo(el);
+				new Path(x + ar * 2 + item.width, y + item.height, opts)
+					.right(itemSpace + ar)
+					.addTo(el);
+				new Path(x, y, opts)
+					.arc('ne')
+					.down(item.height + Math.max(item.down + vs, ar * 2) - ar * 2)
+					.arc('ws')
+					.right(itemWidth - ar)
+					.arc('se')
+					.up(item.down + vs - ar * 2)
+					.arc('wn')
+					.addTo(el);
+			}
+		}
+		return el;
+	}
+	if(node instanceof AlternatingSequence) {
+		const el = new SvgElement('g', {class: 'alternating-sequence'});
+		addDebug(el, "altseq", m, opts);
+		const gaps = determineGaps(width, m.width, opts);
+		new Path(x, y, opts).right(gaps[0]).addTo(el);
+		x += gaps[0];
+		new Path(x + m.width, y, opts).right(gaps[1]).addTo(el);
+		const [first, second] = m.items;
+
+		const firstIn = m.up - first.up;
+		const firstOut = m.up - first.up - first.height;
+		new Path(x, y, opts).arc('se').up(firstIn - 2 * ar).arc('wn').addTo(el);
+		layoutNode(first, x + 2 * ar, y - firstIn, m.width - 4 * ar, opts).addTo(el);
+		new Path(x + m.width - 2 * ar, y - firstOut, opts).arc('ne').down(firstOut - 2 * ar).arc('ws').addTo(el);
+
+		const secondIn = m.down - second.down - second.height;
+		const secondOut = m.down - second.down;
+		new Path(x, y, opts).arc('ne').down(secondIn - 2 * ar).arc('ws').addTo(el);
+		layoutNode(second, x + 2 * ar, y + secondIn, m.width - 4 * ar, opts).addTo(el);
+		new Path(x + m.width - 2 * ar, y + secondOut, opts).arc('se').up(secondOut - 2 * ar).arc('wn').addTo(el);
+
+		const arcX = 1 / Math.sqrt(2) * ar * 2;
+		const arcY = (1 - 1 / Math.sqrt(2)) * ar * 2;
+		const crossY = Math.max(ar, vs);
+		const crossX = (crossY - arcY) + arcX;
+		const crossBar = (m.width - 4 * ar - crossX) / 2;
+		new Path(x + ar, y - crossY / 2 - ar, opts).arc('ws').right(crossBar)
+			.arc_8('n', 'cw').l(crossX - arcX, crossY - arcY).arc_8('sw', 'ccw')
+			.right(crossBar).arc('ne').addTo(el);
+		new Path(x + ar, y + crossY / 2 + ar, opts).arc('wn').right(crossBar)
+			.arc_8('s', 'ccw').l(crossX - arcX, -(crossY - arcY)).arc_8('nw', 'cw')
+			.right(crossBar).arc('se').addTo(el);
+		return el;
+	}
+	if(node instanceof Choice) {
+		const el = new SvgElement('g', {class: 'choice'});
+		addDebug(el, "choice", m, opts);
+		const gaps = determineGaps(width, m.width, opts);
+		new Path(x, y, opts).h(gaps[0]).addTo(el);
+		new Path(x + gaps[0] + m.width, y + m.height, opts).h(gaps[1]).addTo(el);
+		x += gaps[0];
+		const last = m.items.length - 1;
+		const innerWidth = m.width - ar * 4;
+
+		let distanceFromY = 0;
+		for(let i = node.normal - 1; i >= 0; i--) {
+			const item = m.items[i];
+			const lowerItem = m.items[i + 1];
+			distanceFromY += lowerItem.up + m.separators[i] + item.down + item.height;
+			new Path(x, y, opts)
+				.arc('se')
+				.up(distanceFromY - ar * 2)
+				.arc('wn').addTo(el);
+			layoutNode(item, x + ar * 2, y - distanceFromY, innerWidth, opts).addTo(el);
+			new Path(x + ar * 2 + innerWidth, y - distanceFromY + item.height, opts)
+				.arc('ne')
+				.down(distanceFromY - item.height + m.height - ar * 2)
+				.arc('ws').addTo(el);
+		}
+
+		new Path(x, y, opts).right(ar * 2).addTo(el);
+		layoutNode(m.items[node.normal], x + ar * 2, y, innerWidth, opts).addTo(el);
+		new Path(x + ar * 2 + innerWidth, y + m.height, opts).right(ar * 2).addTo(el);
+
+		distanceFromY = 0;
+		for(let i = node.normal + 1; i <= last; i++) {
+			const item = m.items[i];
+			const upperItem = m.items[i - 1];
+			distanceFromY += upperItem.height + upperItem.down + m.separators[i - 1] + item.up;
+			new Path(x, y, opts)
+				.arc('ne')
+				.down(distanceFromY - ar * 2)
+				.arc('ws').addTo(el);
+			layoutNode(item, x + ar * 2, y + distanceFromY, innerWidth, opts).addTo(el);
+			new Path(x + ar * 2 + innerWidth, y + distanceFromY + item.height, opts)
+				.arc('se')
+				.up(distanceFromY - ar * 2 + item.height - m.height)
+				.arc('wn').addTo(el);
+		}
+		return el;
+	}
+	if(node instanceof HorizontalChoice) {
+		const el = new SvgElement('g', {class: 'horizontal-choice'});
+		addDebug(el, "horizontalchoice", m, opts);
+		const gaps = determineGaps(width, m.width, opts);
+		new Path(x, y, opts).h(gaps[0]).addTo(el);
+		new Path(x + gaps[0] + m.width, y + m.height, opts).h(gaps[1]).addTo(el);
+		x += gaps[0];
+		const first = m.items[0];
+		const last = m.items[m.items.length - 1];
+		const allButFirst = m.items.slice(1);
+		const allButLast = m.items.slice(0, -1);
+
+		const upperSpan = sum(allButLast, item => item.width + (item.needsSpace ? 20 : 0))
+			+ (m.items.length - 2) * ar * 2
+			- ar;
+		new Path(x, y, opts)
+			.arc('se')
+			.v(-(m.upperTrack - ar * 2))
+			.arc('wn')
+			.h(upperSpan)
+			.addTo(el);
+
+		const lowerSpan = sum(allButFirst, item => item.width + (item.needsSpace ? 20 : 0))
+			+ (m.items.length - 2) * ar * 2
+			+ (last.height > 0 ? ar : 0)
+			- ar;
+		const lowerStart = x + ar + first.width + (first.needsSpace ? 20 : 0) + ar * 2;
+		new Path(lowerStart, y + m.lowerTrack, opts)
+			.h(lowerSpan)
+			.arc('se')
+			.v(-(m.lowerTrack - ar * 2))
+			.arc('wn')
+			.addTo(el);
+
+		for(const [i, item] of enumerate(m.items)) {
+			if(i === 0) {
+				new Path(x, y, opts).h(ar).addTo(el);
+				x += ar;
+			} else {
+				new Path(x, y - m.upperTrack, opts)
+					.arc('ne')
+					.v(m.upperTrack - ar * 2)
+					.arc('ws')
+					.addTo(el);
+				x += ar * 2;
+			}
+			const itemWidth = item.width + (item.needsSpace ? 20 : 0);
+			layoutNode(item, x, y, itemWidth, opts).addTo(el);
+			x += itemWidth;
+			if(i === m.items.length - 1) {
+				if(item.height === 0) {
+					new Path(x, y, opts).h(ar).addTo(el);
+				} else {
+					new Path(x, y + item.height, opts).arc('se').addTo(el);
+				}
+			} else if(i === 0 && item.height > m.lowerTrack) {
+				if(item.height - m.lowerTrack >= ar * 2) {
+					new Path(x, y + item.height, opts)
+						.arc('se')
+						.v(m.lowerTrack - item.height + ar * 2)
+						.arc('wn')
+						.addTo(el);
+				} else {
+					new Path(x, y + item.height, opts)
+						.l(ar * 2, m.lowerTrack - item.height)
+						.addTo(el);
+				}
+			} else {
+				new Path(x, y + item.height, opts)
+					.arc('ne')
+					.v(m.lowerTrack - item.height - ar * 2)
+					.arc('ws')
+					.addTo(el);
+			}
+		}
+		return el;
+	}
+	if(node instanceof MultipleChoice) {
+		const el = new SvgElement('g', {class: 'multiple-choice'});
+		addDebug(el, "multiplechoice", m, opts);
+		const gaps = determineGaps(width, m.width, opts);
+		new Path(x, y, opts).right(gaps[0]).addTo(el);
+		new Path(x + gaps[0] + m.width, y + m.height, opts).right(gaps[1]).addTo(el);
+		x += gaps[0];
+		const normal = m.items[node.normal];
+
+		let distanceFromY;
+		for(let i = node.normal - 1; i >= 0; i--) {
+			const item = m.items[i];
+			if(i == node.normal - 1) {
+				distanceFromY = Math.max(10 + ar, normal.up + vs + item.down + item.height);
+			}
+			new Path(x + 30, y, opts)
+				.up(distanceFromY - ar)
+				.arc('wn').addTo(el);
+			layoutNode(item, x + 30 + ar, y - distanceFromY, m.innerWidth, opts).addTo(el);
+			new Path(x + 30 + ar + m.innerWidth, y - distanceFromY + item.height, opts)
+				.arc('ne')
+				.down(distanceFromY - item.height + m.height - ar - 10)
+				.addTo(el);
+			if(i !== 0) {
+				distanceFromY += Math.max(ar, item.up + vs + m.items[i - 1].down + m.items[i - 1].height);
+			}
+		}
+
+		new Path(x + 30, y, opts).right(ar).addTo(el);
+		layoutNode(normal, x + 30 + ar, y, m.innerWidth, opts).addTo(el);
+		new Path(x + 30 + ar + m.innerWidth, y + m.height, opts).right(ar).addTo(el);
+
+		for(let i = node.normal + 1; i < m.items.length; i++) {
+			const item = m.items[i];
+			if(i == node.normal + 1) {
+				distanceFromY = Math.max(10 + ar, normal.height + normal.down + vs + item.up);
+			}
+			new Path(x + 30, y, opts)
+				.down(distanceFromY - ar)
+				.arc('ws')
+				.addTo(el);
+			layoutNode(item, x + 30 + ar, y + distanceFromY, m.innerWidth, opts).addTo(el);
+			new Path(x + 30 + ar + m.innerWidth, y + distanceFromY + item.height, opts)
+				.arc('se')
+				.up(distanceFromY - ar + item.height - normal.height - 10)
+				.addTo(el);
+			if(i != m.items.length - 1) {
+				distanceFromY += Math.max(ar, item.height + item.down + vs + m.items[i + 1].up);
+			}
+		}
+		const text = new SvgElement('g', {"class": "diagram-text"}).addTo(el);
+		new SvgElement('title', {}, node.type == "any" ? "take one or more branches, once each, in any order" : "take all branches, once each, in any order").addTo(text);
+		new SvgElement('path', {
+			"d": "M " + (x + 30) + " " + (y - 10) + " h -26 a 4 4 0 0 0 -4 4 v 12 a 4 4 0 0 0 4 4 h 26 z",
+			"class": "diagram-text",
+		}).addTo(text);
+		new SvgElement('text', {
+			"x": x + 15,
+			"y": y + 4,
+			"class": "diagram-text",
+		}, node.type == "any" ? "1+" : "all").addTo(text);
+		new SvgElement('path', {
+			"d": "M " + (x + m.width - 20) + " " + (y - 10) + " h 16 a 4 4 0 0 1 4 4 v 12 a 4 4 0 0 1 -4 4 h -16 z",
+			"class": "diagram-text",
+		}).addTo(text);
+		new SvgElement('path', {
+			"d": "M " + (x + m.width - 13) + " " + (y - 2) + " a 4 4 0 1 0 6 -1 m 2.75 -1 h -4 v 4 m 0 -3 h 2",
+			"style": "stroke-width: 1.75",
+		}).addTo(text);
+		return el;
+	}
+	if(node instanceof OneOrMore) {
+		const el = new SvgElement('g', {class: 'one-or-more'});
+		addDebug(el, "oneormore", m, opts);
+		const gaps = determineGaps(width, m.width, opts);
+		new Path(x, y, opts).h(gaps[0]).addTo(el);
+		new Path(x + gaps[0] + m.width, y + m.height, opts).h(gaps[1]).addTo(el);
+		x += gaps[0];
+
+		new Path(x, y, opts).right(ar).addTo(el);
+		layoutNode(m.item, x + ar, y, m.width - ar * 2, opts).addTo(el);
+		new Path(x + m.width - ar, y + m.height, opts).right(ar).addTo(el);
+
+		const distanceFromY = Math.max(ar * 2, m.item.height + m.item.down + vs + m.rep.up);
+		new Path(x + ar, y, opts).arc('nw').down(distanceFromY - ar * 2).arc('ws').addTo(el);
+		layoutNode(m.rep, x + ar, y + distanceFromY, m.width - ar * 2, opts).addTo(el);
+		new Path(x + m.width - ar, y + distanceFromY + m.rep.height, opts).arc('se').up(distanceFromY - ar * 2 + m.rep.height - m.item.height).arc('en').addTo(el);
+		return el;
+	}
+	if(node instanceof Group) {
+		const el = new SvgElement('g', {class: 'group'});
+		addDebug(el, "group", m, opts);
+		const gaps = determineGaps(width, m.width, opts);
+		new Path(x, y, opts).h(gaps[0]).addTo(el);
+		new Path(x + gaps[0] + m.width, y + m.height, opts).h(gaps[1]).addTo(el);
+		x += gaps[0];
+		new SvgElement('rect', {
+			x,
+			y: y - m.boxUp,
+			width: m.width,
+			height: m.boxUp + m.height + m.down,
+			rx: ar,
+			ry: ar,
+			'class': 'group-box',
+		}).addTo(el);
+		layoutNode(m.item, x, y, m.width, opts).addTo(el);
+		if(m.label) {
+			layoutNode(m.label, x, y - (m.boxUp + m.label.down + m.label.height), m.label.width, opts).addTo(el);
+		}
+		return el;
+	}
+	if(node instanceof Start) {
+		const el = new SvgElement('g', {class: 'start'});
+		addDebug(el, "start", m, opts);
+		const path = new Path(x, y - 10, opts);
+		if(node.type === "complex") {
+			path.down(20).m(0, -10).right(m.width).addTo(el);
+		} else {
+			path.down(20).m(10, -20).down(20).m(-10, -10).right(m.width).addTo(el);
+		}
+		if(node.label) {
+			new SvgElement('text', {x, y: y - 15, style: "text-anchor:start"}, node.label).addTo(el);
+		}
+		return el;
+	}
+	if(node instanceof End) {
+		const d = node.type === "complex"
+			? 'M ' + x + ' ' + y + ' h 20 m 0 -10 v 20'
+			: 'M ' + x + ' ' + y + ' h 20 m -10 -10 v 20 m 10 -20 v 20';
+		const el = new SvgElement('path', {class: 'end', d});
+		addDebug(el, "end", m, opts);
+		return el;
+	}
+	if(node instanceof Terminal) {
+		const el = new SvgElement('g', {'class': node.cls ? `terminal ${node.cls}` : 'terminal'});
+		addDebug(el, "terminal", m, opts);
+		const gaps = determineGaps(width, m.width, opts);
+		new Path(x, y, opts).h(gaps[0]).addTo(el);
+		new Path(x + gaps[0] + m.width, y, opts).h(gaps[1]).addTo(el);
+		x += gaps[0];
+		new SvgElement('rect', {x, y: y - 11, width: m.width, height: m.up + m.down, rx: 10, ry: 10}).addTo(el);
+		const text = new SvgElement('text', {x: x + m.width / 2, y: y + 4}, node.text);
+		if(node.href) new SvgElement('a', {'xlink:href': node.href}, [text]).addTo(el);
+		else text.addTo(el);
+		if(node.title) new SvgElement('title', {}, node.title).addTo(el);
+		return el;
+	}
+	if(node instanceof NonTerminal) {
+		const el = new SvgElement('g', {'class': node.cls ? `non-terminal ${node.cls}` : 'non-terminal'});
+		addDebug(el, "nonterminal", m, opts);
+		const gaps = determineGaps(width, m.width, opts);
+		new Path(x, y, opts).h(gaps[0]).addTo(el);
+		new Path(x + gaps[0] + m.width, y, opts).h(gaps[1]).addTo(el);
+		x += gaps[0];
+		new SvgElement('rect', {x, y: y - 11, width: m.width, height: m.up + m.down}).addTo(el);
+		const text = new SvgElement('text', {x: x + m.width / 2, y: y + 4}, node.text);
+		if(node.href) new SvgElement('a', {'xlink:href': node.href}, [text]).addTo(el);
+		else text.addTo(el);
+		if(node.title) new SvgElement('title', {}, node.title).addTo(el);
+		return el;
+	}
+	if(node instanceof Comment) {
+		const el = new SvgElement('g', {'class': node.cls ? `comment ${node.cls}` : 'comment'});
+		addDebug(el, "comment", m, opts);
+		const gaps = determineGaps(width, m.width, opts);
+		new Path(x, y, opts).h(gaps[0]).addTo(el);
+		new Path(x + gaps[0] + m.width, y + m.height, opts).h(gaps[1]).addTo(el);
+		x += gaps[0];
+		const text = new SvgElement('text', {x: x + m.width / 2, y: y + 5, class: 'comment'}, node.text);
+		if(node.href) new SvgElement('a', {'xlink:href': node.href}, [text]).addTo(el);
+		else text.addTo(el);
+		if(node.title) new SvgElement('title', {}, node.title).addTo(el);
+		return el;
+	}
+	if(node instanceof Skip) {
+		const el = new SvgElement('g', {class: 'skip'});
+		addDebug(el, "skip", m, opts);
+		new Path(x, y, opts).right(width).addTo(el);
+		return el;
+	}
+	if(node instanceof Block) {
+		const el = new SvgElement('g', {class: 'block'});
+		addDebug(el, "block", m, opts);
+		const gaps = determineGaps(width, m.width, opts);
+		new Path(x, y, opts).h(gaps[0]).addTo(el);
+		new Path(x + gaps[0] + m.width, y, opts).h(gaps[1]).addTo(el);
+		x += gaps[0];
+		new SvgElement('rect', {x, y: y - m.up, width: m.width, height: m.up + m.height + m.down}).addTo(el);
+		return el;
+	}
+	throw new TypeError(`Unknown diagram item: ${node}`);
+}
+
+function renderSvg(diagram, [paddingt, paddingr, paddingb, paddingl], opts) {
+	const items = diagram.items.map(item => measureNode(item, opts));
+	let up = 0, down = 0, height = 0, width = 0;
+	for(const item of items) {
+		if(item.node instanceof Style) {
+			continue;
+		}
+		width += item.width + (item.needsSpace ? 20 : 0);
+		up = Math.max(up, item.up - height);
+		height += item.height;
+		down = Math.max(down - item.height, item.down);
+	}
+	paddingt = unnull(paddingt, 20);
+	paddingr = unnull(paddingr, paddingt, 20);
+	paddingb = unnull(paddingb, paddingt, 20);
+	paddingl = unnull(paddingl, paddingr, 20);
+	let x = paddingl;
+	let y = paddingt + up;
+	const g = new SvgElement('g', opts.STROKE_ODD_PIXEL_LENGTH ? {transform: 'translate(.5 .5)'} : {});
+	for(const item of items) {
+		if(item.needsSpace) {
+			new Path(x, y, opts).h(10).addTo(g);
+			x += 10;
+		}
+		layoutNode(item, x, y, item.width, opts).addTo(g);
+		x += item.width;
+		y += item.height;
+		if(item.needsSpace) {
+			new Path(x, y, opts).h(10).addTo(g);
+			x += 10;
+		}
+	}
+	const totalWidth = width + paddingl + paddingr;
+	const totalHeight = up + height + down + paddingt + paddingb;
+	const svg = new SvgElement('svg', {
+		class: opts.DIAGRAM_CLASS,
+		width: totalWidth,
+		height: totalHeight,
+		viewBox: "0 0 " + totalWidth + " " + totalHeight,
+	});
+	g.addTo(svg);
+	return svg;
+}
 
 export class TextDiagram {
 	constructor(entry, exit, lines) {
@@ -2056,15 +1964,16 @@ export class TextDiagram {
 		var newLines = lines ?? this.lines;
 		return new TextDiagram(newEntry, newExit, Array.from(newLines));
 	}
-	appendBelow(item, linesBetween, moveEntry=false, moveExit=false) {
+	appendBelow(item, linesBetween, moveEntry=false, moveExit=false, options) {
 		/*
 		Create and return a new TextDiagram by appending the specified lines below this instance's data,
 		and then appending the specified TextDiagram below those lines, possibly setting the resulting
 		TextDiagram's entry and or exit indices to those of the appended item.
 		*/
+		const opts = resolveOptions(options);
 		var newWidth = Math.max(this.width, item.width);
-		var item1 = this.expandWidth(newWidth);
-		var item2 = item.expandWidth(newWidth);
+		var item1 = this.expandWidth(newWidth, opts);
+		var item2 = item.expandWidth(newWidth, opts);
 		var linesBetween = linesBetween.map(x=>TextDiagram._padR(x, newWidth, " "));
 		var newLines = [...item1.lines, ...linesBetween, ...item2.lines];
 
@@ -2095,14 +2004,14 @@ export class TextDiagram {
 		var newExit = item.exit + rightTopAdd;
 		return new TextDiagram(newEntry, newExit, newLines);
 	}
-	expandWidth(newWidth) {
+	expandWidth(newWidth, options) {
 		if(newWidth < this.width) {
 			throw new Error(`Cannot expandWidth() to a smaller width (changing ${this.width} to ${newWidth})`);
 		}
 		if(newWidth == this.width) {
 			return this.copy();
 		}
-		var [leftGap, rightGap] = TextDiagram._gaps(newWidth, this.width);
+		var [leftGap, rightGap] = TextDiagram._gaps(newWidth, this.width, undefined, options);
 		var line = TextDiagram.parts["line"];
 		var lefts = [];
 		var rights = [];
@@ -2259,7 +2168,7 @@ export class TextDiagram {
 		}
 		return newLines;
 	}
-	static _gaps(outerWidth, innerWidth, alignment) {
+	static _gaps(outerWidth, innerWidth, alignment, options) {
 		/*
 		Return the left and right pad spacing based on the alignment configuration setting.
 		*/
@@ -2267,7 +2176,7 @@ export class TextDiagram {
 		if(diff < 0) {
 			throw new RangeError(`Larger innerWidth (${innerWidth}) than outerWidth (${outerWidth})`);
 		}
-		alignment = unnull(alignment, Options.INTERNAL_ALIGNMENT);
+		alignment = unnull(alignment, resolveOptions(options).INTERNAL_ALIGNMENT);
 		if(alignment === "left") {
 			return [0, diff];
 		} else if(alignment === "right") {
@@ -2506,9 +2415,16 @@ function unnull(...args) {
 	return args.reduce(function(sofar, x) { return sofar !== undefined ? sofar : x; });
 }
 
-function determineGaps(outer, inner) {
+function addDebug(el, type, m, opts) {
+	if(opts.DEBUG) {
+		el.attrs['data-updown'] = m.up + " " + m.height + " " + m.down;
+		el.attrs['data-type'] = type;
+	}
+}
+
+function determineGaps(outer, inner, options) {
 	var diff = outer - inner;
-	switch(Options.INTERNAL_ALIGNMENT) {
+	switch(resolveOptions(options).INTERNAL_ALIGNMENT) {
 		case 'left': return [0, diff];
 		case 'right': return [diff, 0];
 		default: return [diff/2, diff/2];
