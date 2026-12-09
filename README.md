@@ -1,7 +1,7 @@
 Railroad-diagram Generator
 ==========================
 
-<a href="https://github.com/tabatkins/railroad-diagrams/blob/gh-pages/docs/images/rr-title.svg"><img src="https://github.com/tabatkins/railroad-diagrams/raw/gh-pages/docs/images/rr-title.svg?sanitize=true" alt="Diagram(Stack('Generate', 'some'), OneOrMore(NonTerminal('railroad diagrams'), Comment('and more')))" title="Diagram(Stack('Generate', 'some'), OneOrMore(NonTerminal('railroad diagrams'), Comment('and more')))" width=10000></a>
+<a href="https://github.com/tabatkins/railroad-diagrams/blob/main/docs/images/rr-title.svg"><img src="https://github.com/tabatkins/railroad-diagrams/raw/main/docs/images/rr-title.svg?sanitize=true" alt="Diagram(Stack('Generate', 'some'), OneOrMore(NonTerminal('railroad diagrams'), Comment('and more')))" title="Diagram(Stack('Generate', 'some'), OneOrMore(NonTerminal('railroad diagrams'), Comment('and more')))" width=10000></a>
 
 ```
         ╭──────────╮
