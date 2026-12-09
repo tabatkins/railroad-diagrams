@@ -76,5 +76,8 @@
   },
   "overrides": {
     "lodash-es": "^4.18.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
   }
 }
