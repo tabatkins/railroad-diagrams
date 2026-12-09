@@ -47,6 +47,16 @@ else
     echo "Skipping JS tests (node not found on PATH)."
 fi
 
+if [ -x js/node_modules/.bin/tsc ]; then
+    echo "==> Running tsc..."
+    js/node_modules/.bin/tsc -p js/tsconfig.json
+elif command -v tsc >/dev/null 2>&1; then
+    echo "==> Running tsc..."
+    tsc -p js/tsconfig.json
+else
+    echo "Skipping tsc (tsc not installed; run 'cd js && npm install')."
+fi
+
 if command -v cargo >/dev/null 2>&1; then
     echo "==> Running Rust checks and tests..."
     cargo fmt --manifest-path rust/Cargo.toml --check

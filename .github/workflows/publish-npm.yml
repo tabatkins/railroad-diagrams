@@ -40,6 +40,9 @@ jobs:
       - name: Run JS tests
         working-directory: js
         run: npm test
+      - name: Type-check JS declarations
+        working-directory: js
+        run: npm run typecheck
       - name: Publish to npm
         working-directory: js
         env:
