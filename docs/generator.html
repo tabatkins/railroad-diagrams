@@ -23,15 +23,19 @@ textarea {
 }
 </style>
 
-<textarea class='input'>Diagram(
-  Optional('+', 'skip'),
-  Choice(0,
-    NonTerminal('name-start char'),
-    NonTerminal('escape')),
-  ZeroOrMore(
-    Choice(0,
-      NonTerminal('name char'),
-      NonTerminal('escape'))))</textarea>
+<textarea class='input'>opt skip {
+  t "+"
+}
+choice 0 {
+  n "name-start char"
+  n escape
+}
+zero-or-more {
+  choice 0 {
+    n "name char"
+    n escape
+  }
+}</textarea>
 <div class='output-image'></div>
 <textarea class='output-text' readonly></textarea>
 <ul class=info>
@@ -39,7 +43,7 @@ textarea {
 		<select id=option-input-syntax>
 			<option value=js>JavaScript</option>
 			<option value=dsl>Bikeshed DSL</option>
-			<option value=kdl>KDL</option>
+			<option value=kdl selected>KDL</option>
 			<option value=auto>Auto (DSL / KDL)</option>
 		</select></label>
 	<li><label><input type=number min=1 value=8 width=3 id=option-vs> Minimum vertical separation between lines (in px)?</label>
