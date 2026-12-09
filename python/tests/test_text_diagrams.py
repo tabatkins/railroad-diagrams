@@ -97,9 +97,12 @@ class TestTextDiagramPrimitives(OptionsResetTestCase):
         self.assertEqual(TextDiagram._maxWidth([]), 0)
 
         with self.assertRaises(ValueError):
-            TextDiagram.setFormatting({"line": "--"}, TextDiagram.PARTS_ASCII)
-        TextDiagram.setFormatting(TextDiagram.PARTS_ASCII)
-        self.assertEqual(TextDiagram.parts["line"], "-")
+            RailroadOptions(TEXT_PARTS={**TextDiagram.PARTS_ASCII, "line": "--"})
+        self.assertFalse(hasattr(TextDiagram, "parts"))
+        self.assertFalse(hasattr(TextDiagram, "setFormatting"))
+        ascii_opts = RailroadOptions(TEXT_PARTS=TextDiagram.PARTS_ASCII)
+        self.assertEqual(ascii_opts.TEXT_PARTS["line"], "-")
+        self.assertEqual(TextDiagram(0, 0, ["ab"]).expand(1, 1, 0, 0, options=ascii_opts).lines, ["-ab-"])
 
 
 class TestTextDiagramRendering(OptionsResetTestCase):
@@ -186,7 +189,7 @@ class TestTextDiagramRendering(OptionsResetTestCase):
             Diagram(Group(Stack("a", "bb"), "group")),
         ]
         for charset in (TextDiagram.PARTS_UNICODE, TextDiagram.PARTS_ASCII):
-            TextDiagram.setFormatting(charset)
+            railroad.Options.TEXT_PARTS = dict(charset)
             for align in ("center", "left", "right"):
                 railroad.Options.INTERNAL_ALIGNMENT = align
                 for diagram in diagrams:

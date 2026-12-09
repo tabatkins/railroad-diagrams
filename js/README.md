@@ -67,7 +67,7 @@ The `Diagram` class also has a few methods:
 * `.toString(options?)` outputs the SVG of the diagram as a string, ready to be put into your HTML. This is *not* a standalone SVG file; it's intended to be embedded into HTML.
 * `.toStandalone(style?, options?)` outputs the SVG of the diagram as a standalone SVG document string. If `style` is omitted (`undefined`), `DEFAULT_STYLE` (aliased as `defaultCSS`) is embedded; pass a CSS string to customize it, or `""` to omit `<style>` altogether.
 * `.toSVG(options?)` outputs the diagram as an actual `<svg>` DOM element, ready for appending into a document (browser/DOM environments).
-* `.toText(options?)` outputs a text-mode diagram as a string (available on `Diagram` and any `DiagramItem` sub-component). Use `TextDiagram.setFormatting(TextDiagram.PARTS_ASCII)` to switch to pure ASCII characters.
+* `.toText(options?)` outputs a text-mode diagram as a string (available on `Diagram` and any `DiagramItem` sub-component). Pass `{ TEXT_PARTS: TextDiagram.PARTS_ASCII }` (or assign `Options.TEXT_PARTS = TextDiagram.PARTS_ASCII`) to switch to pure ASCII characters.
 * `.toTextDiagram(options?)` returns the underlying `TextDiagram` object.
 * `.addTo(parent?, options?)` directly appends the diagram, as an `<svg>` element, to the specified parent element. If you omit the parent element, it appends to the parent of the last `<script>` element in the document.
 
@@ -215,3 +215,4 @@ you'll have to go adjust the options specifying the text metrics as well.
 * `Options.COMMENT_CHAR_WIDTH` - the approximate width, in CSS px, of character in `Comment` text, which by default is smaller than the other textual items. Defaults to `7`.  Ignored for text diagrams.
 * `Options.DEBUG` - if `true`, writes some additional "debug information" into the attributes of elements in the output, to help debug sizing issues. Defaults to `false`.  Ignored for text diagrams.
 * `Options.ESCAPE_HTML` - if `true`, causes `.toText()` to replace `"&"`, `"<"`, `">"`, `'"'`, and `"'"` with their HTML-entity equivalents, so text diagram output can be placed in HTML files unchanged.  Defaults to `true`.
+* `Options.TEXT_PARTS` - map of single-character drawing strings used by text diagrams. Defaults to a copy of `TextDiagram.PARTS_UNICODE`; use `TextDiagram.PARTS_ASCII` for pure ASCII output.

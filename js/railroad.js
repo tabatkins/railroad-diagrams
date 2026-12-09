@@ -13,6 +13,109 @@ Licensed under the MIT License; see LICENSE.
 const funcs = {};
 export default funcs;
 
+// Note: All drawing sequences below must be single characters.
+const PARTS_UNICODE = {
+	"cross_diag"				:	"\u2573",
+	"corner_bot_left"			:	"\u2514",
+	"corner_bot_right"			:	"\u2518",
+	"corner_top_left"			:	"\u250c",
+	"corner_top_right"			:	"\u2510",
+	"cross"						:	"\u253c",
+	"left"						:	"\u2502",
+	"line"						:	"\u2500",
+	"line_vertical"				:	"\u2502",
+	"multi_repeat"				:	"\u21ba",
+	"rect_bot"					:	"\u2500",
+	"rect_bot_dashed"			:	"\u2504",
+	"rect_bot_left"				:	"\u2514",
+	"rect_bot_right"			:	"\u2518",
+	"rect_left"					:	"\u2502",
+	"rect_left_dashed"			:	"\u2506",
+	"rect_right"				:	"\u2502",
+	"rect_right_dashed"			:	"\u2506",
+	"rect_top"					:	"\u2500",
+	"rect_top_dashed"			:	"\u2504",
+	"rect_top_left"				:	"\u250c",
+	"rect_top_right"			:	"\u2510",
+	"repeat_bot_left"			:	"\u2570",
+	"repeat_bot_right"			:	"\u256f",
+	"repeat_left"				:	"\u2502",
+	"repeat_right"				:	"\u2502",
+	"repeat_top_left"			:	"\u256d",
+	"repeat_top_right"			:	"\u256e",
+	"right"						:	"\u2502",
+	"roundcorner_bot_left"		:	"\u2570",
+	"roundcorner_bot_right"		:	"\u256f",
+	"roundcorner_top_left"		:	"\u256d",
+	"roundcorner_top_right"		:	"\u256e",
+	"roundrect_bot"				:	"\u2500",
+	"roundrect_bot_dashed"		:	"\u2504",
+	"roundrect_bot_left"		:	"\u2570",
+	"roundrect_bot_right"		:	"\u256f",
+	"roundrect_left"			:	"\u2502",
+	"roundrect_left_dashed"		:	"\u2506",
+	"roundrect_right"			:	"\u2502",
+	"roundrect_right_dashed"	:	"\u2506",
+	"roundrect_top"				:	"\u2500",
+	"roundrect_top_dashed"		:	"\u2504",
+	"roundrect_top_left"		:	"\u256d",
+	"roundrect_top_right"		:	"\u256e",
+	"separator"					:	"\u2500",
+	"tee_left"					:	"\u2524",
+	"tee_right"					:	"\u251c",
+};
+
+const PARTS_ASCII = {
+	"cross_diag"				:	"X",
+	"corner_bot_left"			:	"\\",
+	"corner_bot_right"			:	"/",
+	"corner_top_left"			:	"/",
+	"corner_top_right"			:	"\\",
+	"cross"						:	"+",
+	"left"						:	"|",
+	"line"						:	"-",
+	"line_vertical"				:	"|",
+	"multi_repeat"				:	"&",
+	"rect_bot"					:	"-",
+	"rect_bot_dashed"			:	"-",
+	"rect_bot_left"				:	"+",
+	"rect_bot_right"			:	"+",
+	"rect_left"					:	"|",
+	"rect_left_dashed"			:	"|",
+	"rect_right"				:	"|",
+	"rect_right_dashed"			:	"|",
+	"rect_top_dashed"			:	"-",
+	"rect_top"					:	"-",
+	"rect_top_left"				:	"+",
+	"rect_top_right"			:	"+",
+	"repeat_bot_left"			:	"\\",
+	"repeat_bot_right"			:	"/",
+	"repeat_left"				:	"|",
+	"repeat_right"				:	"|",
+	"repeat_top_left"			:	"/",
+	"repeat_top_right"			:	"\\",
+	"right"						:	"|",
+	"roundcorner_bot_left"		:	"\\",
+	"roundcorner_bot_right"		:	"/",
+	"roundcorner_top_left"		:	"/",
+	"roundcorner_top_right"		:	"\\",
+	"roundrect_bot"				:	"-",
+	"roundrect_bot_dashed"		:	"-",
+	"roundrect_bot_left"		:	"\\",
+	"roundrect_bot_right"		:	"/",
+	"roundrect_left"			:	"|",
+	"roundrect_left_dashed"		:	"|",
+	"roundrect_right"			:	"|",
+	"roundrect_right_dashed"	:	"|",
+	"roundrect_top"				:	"-",
+	"roundrect_top_dashed"		:	"-",
+	"roundrect_top_left"		:	"/",
+	"roundrect_top_right"		:	"\\",
+	"separator"					:	"-",
+	"tee_left"					:	"|",
+	"tee_right"					:	"|",
+};
+
 export class RailroadOptions {
 	constructor({
 		DEBUG = false,
@@ -24,6 +127,7 @@ export class RailroadOptions {
 		CHAR_WIDTH = 8.5,
 		COMMENT_CHAR_WIDTH = 7,
 		ESCAPE_HTML = true,
+		TEXT_PARTS = PARTS_UNICODE,
 	} = {}) {
 		this.DEBUG = DEBUG; // if true, writes some debug information into attributes
 		this.VS = VS; // minimum vertical separation between things. For a 3px stroke, must be at least 4
@@ -34,6 +138,12 @@ export class RailroadOptions {
 		this.CHAR_WIDTH = CHAR_WIDTH; // width of each monospace character. play until you find the right value for your font
 		this.COMMENT_CHAR_WIDTH = COMMENT_CHAR_WIDTH; // comments are in smaller text by default
 		this.ESCAPE_HTML = ESCAPE_HTML; // Should Diagram.toText() produce HTML-escaped text, or raw?
+		this.TEXT_PARTS = { ...TEXT_PARTS }; // Box-drawing characters used for text diagrams
+		for(const [name, value] of Object.entries(this.TEXT_PARTS)) {
+			if(value.length != 1) {
+				throw new Error(`Text part ${name} must be 1 character, got '${value}'`);
+			}
+		}
 	}
 }
 
@@ -361,7 +471,7 @@ export class Diagram extends DiagramMultiContainer {
 	}
 	toTextDiagram(options) {
 		const opts = resolveOptions(options);
-		var [separator] = TextDiagram._getParts(["separator"]);
+		var [separator] = TextDiagram._getParts(["separator"], opts);
 		var diagramTD = this.items[0].toTextDiagram(opts);
 		for(const item of this.items.slice(1)) {
 			if(item instanceof Style) {
@@ -369,7 +479,7 @@ export class Diagram extends DiagramMultiContainer {
 			}
 			var itemTD = item.toTextDiagram(opts);
 			if(nodeNeedsSpace(item)) {
-				itemTD = itemTD.expand(1, 1, 0, 0);
+				itemTD = itemTD.expand(1, 1, 0, 0, opts);
 			}
 			diagramTD = diagramTD.appendRight(itemTD, separator);
 		}
@@ -400,12 +510,12 @@ export class Sequence extends DiagramMultiContainer {
 	}
 	toTextDiagram(options) {
 		const opts = resolveOptions(options);
-		var [separator] = TextDiagram._getParts(["separator"]);
+		var [separator] = TextDiagram._getParts(["separator"], opts);
 		var diagramTD = new TextDiagram(0, 0, [""]);
 		for(const item of this.items) {
 			var itemTD = item.toTextDiagram(opts);
 			if(nodeNeedsSpace(item)) {
-				itemTD = itemTD.expand(1, 1, 0, 0);
+				itemTD = itemTD.expand(1, 1, 0, 0, opts);
 			}
 			diagramTD = diagramTD.appendRight(itemTD, separator);
 		}
@@ -424,7 +534,7 @@ export class Stack extends DiagramMultiContainer {
 	}
 	toTextDiagram(options) {
 		const opts = resolveOptions(options);
-		var [corner_bot_left, corner_bot_right, corner_top_left, corner_top_right, line, line_vertical] = TextDiagram._getParts(["corner_bot_left", "corner_bot_right", "corner_top_left", "corner_top_right", "line", "line_vertical"]);
+		var [corner_bot_left, corner_bot_right, corner_top_left, corner_top_right, line, line_vertical] = TextDiagram._getParts(["corner_bot_left", "corner_bot_right", "corner_top_left", "corner_top_right", "line", "line_vertical"], opts);
 
 		// Format all the child items, so we can know the maximum width.
 		var itemTDs = [];
@@ -474,7 +584,7 @@ export class Stack extends DiagramMultiContainer {
 				rightLines.push(line + line);
 			}
 			var [leftPad, rightPad] = TextDiagram._gaps(maxWidth, itemTD.width, undefined, opts);
-			itemTD = itemTD.expand(leftPad, rightPad, 0, 0);
+			itemTD = itemTD.expand(leftPad, rightPad, 0, 0, opts);
 			if(itemNum == 0) {
 				diagramTD = itemTD;
 			} else {
@@ -504,7 +614,7 @@ export class OptionalSequence extends DiagramMultiContainer {
 	}
 	toTextDiagram(options) {
 		const opts = resolveOptions(options);
-		var [line, line_vertical, roundcorner_bot_left, roundcorner_bot_right, roundcorner_top_left, roundcorner_top_right] = TextDiagram._getParts(["line", "line_vertical", "roundcorner_bot_left", "roundcorner_bot_right", "roundcorner_top_left", "roundcorner_top_right"]);
+		var [line, line_vertical, roundcorner_bot_left, roundcorner_bot_right, roundcorner_top_left, roundcorner_top_right] = TextDiagram._getParts(["line", "line_vertical", "roundcorner_bot_left", "roundcorner_bot_right", "roundcorner_top_left", "roundcorner_top_right"], opts);
 
 		// Format all the child items, so we can know the maximum entry.
 		var itemTDs = [];
@@ -626,7 +736,7 @@ export class AlternatingSequence extends DiagramMultiContainer {
 	}
 	toTextDiagram(options) {
 		const opts = resolveOptions(options);
-		var [cross_diag, corner_bot_left, corner_bot_right, corner_top_left, corner_top_right, line, line_vertical, tee_left, tee_right] = TextDiagram._getParts(["cross_diag", "roundcorner_bot_left", "roundcorner_bot_right", "roundcorner_top_left", "roundcorner_top_right", "line", "line_vertical", "tee_left", "tee_right"]);
+		var [cross_diag, corner_bot_left, corner_bot_right, corner_top_left, corner_top_right, line, line_vertical, tee_left, tee_right] = TextDiagram._getParts(["cross_diag", "roundcorner_bot_left", "roundcorner_bot_right", "roundcorner_top_left", "roundcorner_top_right", "line", "line_vertical", "tee_left", "tee_right"], opts);
 
 		var firstTD = this.items[0].toTextDiagram(opts);
 		var secondTD = this.items[1].toTextDiagram(opts);
@@ -635,7 +745,7 @@ export class AlternatingSequence extends DiagramMultiContainer {
 		var rightLines = [];
 		var separator = [];
 		var [leftGap, rightGap] = TextDiagram._gaps(maxWidth, firstTD.width, undefined, opts);
-		var diagramTD = firstTD.expand(leftGap, rightGap, 0, 0);
+		var diagramTD = firstTD.expand(leftGap, rightGap, 0, 0, opts);
 		for(var i = 0; i < diagramTD.entry; i++) {
 			leftLines.push("  ");
 		}
@@ -661,7 +771,7 @@ export class AlternatingSequence extends DiagramMultiContainer {
 		rightLines.push("  ");
 
 		[leftGap, rightGap] = TextDiagram._gaps(maxWidth, secondTD.width, undefined, opts);
-		secondTD = secondTD.expand(leftGap, rightGap, 0, 0);
+		secondTD = secondTD.expand(leftGap, rightGap, 0, 0, opts);
 		diagramTD = diagramTD.appendBelow(secondTD, separator, true, true, opts);
 		leftLines.push(corner_top_left + line);
 		for(i = 0; i < secondTD.entry; i++) {
@@ -697,18 +807,18 @@ export class Choice extends DiagramMultiContainer {
 	}
 	toTextDiagram(options) {
 		const opts = resolveOptions(options);
-		var [cross, line, line_vertical, roundcorner_bot_left, roundcorner_bot_right, roundcorner_top_left, roundcorner_top_right] = TextDiagram._getParts(["cross", "line", "line_vertical", "roundcorner_bot_left", "roundcorner_bot_right", "roundcorner_top_left", "roundcorner_top_right"]);
+		var [cross, line, line_vertical, roundcorner_bot_left, roundcorner_bot_right, roundcorner_top_left, roundcorner_top_right] = TextDiagram._getParts(["cross", "line", "line_vertical", "roundcorner_bot_left", "roundcorner_bot_right", "roundcorner_top_left", "roundcorner_top_right"], opts);
 		// Format all the child items, so we can know the maximum width.
 		var itemTDs = [];
 		for(const item of this.items) {
-			itemTDs.push(item.toTextDiagram(opts).expand(1, 1, 0, 0));
+			itemTDs.push(item.toTextDiagram(opts).expand(1, 1, 0, 0, opts));
 		}
 		var max_item_width = Math.max(...(itemTDs.map(function(itemTD) {return itemTD.width})));
 		var diagramTD = new TextDiagram(0, 0, []);
 		// Format the choice collection.
 		for(var [itemNum, itemTD] of enumerate(itemTDs)) {
 			var [leftPad, rightPad] = TextDiagram._gaps(max_item_width, itemTD.width, undefined, opts);
-			itemTD = itemTD.expand(leftPad, rightPad, 0, 0);
+			itemTD = itemTD.expand(leftPad, rightPad, 0, 0, opts);
 			var hasSeparator = true;
 			var leftLines = [];
 			var rightLines = [];
@@ -801,7 +911,7 @@ export class HorizontalChoice extends DiagramMultiContainer {
 	}
 	toTextDiagram(options) {
 		const opts = resolveOptions(options);
-		var [line, line_vertical, roundcorner_bot_left, roundcorner_bot_right, roundcorner_top_left, roundcorner_top_right] = TextDiagram._getParts(["line", "line_vertical", "roundcorner_bot_left", "roundcorner_bot_right", "roundcorner_top_left", "roundcorner_top_right"]);
+		var [line, line_vertical, roundcorner_bot_left, roundcorner_bot_right, roundcorner_top_left, roundcorner_top_right] = TextDiagram._getParts(["line", "line_vertical", "roundcorner_bot_left", "roundcorner_bot_right", "roundcorner_top_left", "roundcorner_top_right"], opts);
 
 		// Format all the child items, so we can know the maximum entry, exit, and height.
 		var itemTDs = [];
@@ -937,10 +1047,10 @@ export class MultipleChoice extends DiagramMultiContainer {
 	}
 	toTextDiagram(options) {
 		const opts = resolveOptions(options);
-		var [multi_repeat] = TextDiagram._getParts(["multi_repeat"]);
-		var anyAll = TextDiagram.rect(this.type == "any" ? "1+" : "all");
+		var [multi_repeat] = TextDiagram._getParts(["multi_repeat"], opts);
+		var anyAll = TextDiagram.rect(this.type == "any" ? "1+" : "all", false, opts);
 		var diagramTD = Choice.prototype.toTextDiagram.call(this, opts);
-		var repeatTD = TextDiagram.rect(multi_repeat);
+		var repeatTD = TextDiagram.rect(multi_repeat, false, opts);
 		diagramTD = anyAll.appendRight(diagramTD, "");
 		diagramTD = diagramTD.appendRight(repeatTD, "");
 		return diagramTD;
@@ -977,7 +1087,7 @@ export class OneOrMore extends DiagramItem {
 	}
 	toTextDiagram(options) {
 		const opts = resolveOptions(options);
-		var [line, repeat_top_left, repeat_left, repeat_bot_left, repeat_top_right, repeat_right, repeat_bot_right] = TextDiagram._getParts(["line", "repeat_top_left", "repeat_left", "repeat_bot_left", "repeat_top_right", "repeat_right", "repeat_bot_right"]);
+		var [line, repeat_top_left, repeat_left, repeat_bot_left, repeat_top_right, repeat_right, repeat_bot_right] = TextDiagram._getParts(["line", "repeat_top_left", "repeat_left", "repeat_bot_left", "repeat_top_right", "repeat_right", "repeat_bot_right"], opts);
 		// Format the item and then format the repeat and append it to the bottom, after a spacer.
 		var itemTD = this.item.toTextDiagram(opts);
 		var repeatTD = this.rep.toTextDiagram(opts);
@@ -1032,7 +1142,7 @@ export class Group extends DiagramItem {
 	}
 	toTextDiagram(options) {
 		const opts = resolveOptions(options);
-		var diagramTD = TextDiagram.roundrect(this.item.toTextDiagram(opts), true);
+		var diagramTD = TextDiagram.roundrect(this.item.toTextDiagram(opts), true, opts);
 		if(this.label != undefined) {
 			var labelTD = this.label.toTextDiagram(opts);
 			if(labelTD.width < diagramTD.width) {
@@ -1069,7 +1179,7 @@ export class Start extends DiagramItem {
 	}
 	toTextDiagram(options) {
 		const opts = resolveOptions(options);
-		var [cross, line, tee_right] = TextDiagram._getParts(["cross", "line", "tee_right"]);
+		var [cross, line, tee_right] = TextDiagram._getParts(["cross", "line", "tee_right"], opts);
 		var start = this.type === "simple" ? tee_right + cross + line : tee_right + line;
 		var labelTD = new TextDiagram(0, 0, []);
 		if(this.label != undefined) {
@@ -1092,8 +1202,8 @@ export class End extends DiagramItem {
 		super();
 		this.type = type;
 	}
-	toTextDiagram() {
-		var [cross, line, tee_left] = TextDiagram._getParts(["cross", "line", "tee_left"]);
+	toTextDiagram(options) {
+		var [cross, line, tee_left] = TextDiagram._getParts(["cross", "line", "tee_left"], options);
 		var end = this.type === "simple" ? line + cross + tee_left : line + tee_left;
 		return new TextDiagram(0, 0, [end]);
 	}
@@ -1109,9 +1219,9 @@ export class Terminal extends DiagramItem {
 		this.title = title;
 		this.cls = cls;
 	}
-	toTextDiagram() {
+	toTextDiagram(options) {
 		// Note: href, title, and cls are ignored for text diagrams.
-		return TextDiagram.roundrect(this.text);
+		return TextDiagram.roundrect(this.text, false, options);
 	}
 }
 funcs.Terminal = (...args)=>new Terminal(...args);
@@ -1125,9 +1235,9 @@ export class NonTerminal extends DiagramItem {
 		this.title = title;
 		this.cls = cls;
 	}
-	toTextDiagram() {
+	toTextDiagram(options) {
 		// Note: href, title, and cls are ignored for text diagrams.
-		return TextDiagram.rect(this.text);
+		return TextDiagram.rect(this.text, false, options);
 	}
 }
 funcs.NonTerminal = (...args)=>new NonTerminal(...args);
@@ -1150,8 +1260,8 @@ funcs.Comment = (...args)=>new Comment(...args);
 
 
 export class Skip extends DiagramItem {
-	toTextDiagram() {
-		var [line] = TextDiagram._getParts(["line"]);
+	toTextDiagram(options) {
+		var [line] = TextDiagram._getParts(["line"], options);
 		return new TextDiagram(0, 0, [line]);
 	}
 }
@@ -1167,8 +1277,8 @@ export class Block extends DiagramItem {
 		this.down = down;
 		this.needsSpace = needsSpace;
 	}
-	toTextDiagram() {
-		return TextDiagram.rect("");
+	toTextDiagram(options) {
+		return TextDiagram.rect("", false, options);
 	}
 }
 funcs.Block = (...args)=>new Block(...args);
@@ -2012,7 +2122,7 @@ export class TextDiagram {
 			return this.copy();
 		}
 		var [leftGap, rightGap] = TextDiagram._gaps(newWidth, this.width, undefined, options);
-		var line = TextDiagram.parts["line"];
+		var [line] = TextDiagram._getParts(["line"], options);
 		var lefts = [];
 		var rights = [];
 		for(var i = 0; i < this.height; i++) {
@@ -2067,7 +2177,7 @@ export class TextDiagram {
 		*/
 		return new TextDiagram(this.entry, this.exit, Array.from(this.lines));
 	}
-	expand(left, right, top, bottom) {
+	expand(left, right, top, bottom, options) {
 		/*
 		Create and return a new TextDiagram by expanding this instance's data by the specified amount in the specified directions.
 		*/
@@ -2077,7 +2187,7 @@ export class TextDiagram {
 		if(left + right + top + bottom === 0) {
 			return this.copy();
 		}
-		var line = TextDiagram.parts["line"];
+		var [line] = TextDiagram._getParts(["line"], options);
 		var newLines = [];
 		for(var i = 0; i < top; i++) {
 			newLines.push(" ".repeat(this.width + left + right));
@@ -2092,34 +2202,17 @@ export class TextDiagram {
 		}
 		return new TextDiagram(this.entry + top, this.exit + top, newLines);
 	}
-	static rect(item, dashed=false) {
+	static rect(item, dashed=false, options) {
 		/*
 		Create and return a new TextDiagram for a rectangular box.
 		*/
-		return TextDiagram._rectish("rect", item, dashed);
+		return TextDiagram._rectish("rect", item, dashed, options);
 	}
-	static roundrect(item, dashed=false) {
+	static roundrect(item, dashed=false, options) {
 		/*
 		Create and return a new TextDiagram for a rectangular box with rounded corners.
 		*/
-		return TextDiagram._rectish("roundrect", item, dashed);
-	}
-	static setFormatting(characters = null, defaults = null) {
-		/*
-		Set the characters to use for drawing text diagrams.
-		*/
-		if(characters !== null) {
-			TextDiagram.parts = {};
-			if(defaults !== null){
-				TextDiagram.parts = {...TextDiagram.parts, ...defaults};
-			}
-			TextDiagram.parts = {...TextDiagram.parts, ...characters};
-		}
-		for(const [name, value] of Object.entries(TextDiagram.parts)) {
-			if(value.length != 1) {
-				throw new Error(`Text part ${name} must be 1 character, got '${value}'`);
-			}
-		}
+		return TextDiagram._rectish("roundrect", item, dashed, options);
 	}
 	_dump(show=true) {
 		/*
@@ -2187,16 +2280,17 @@ export class TextDiagram {
 			return [left, right];
 		}
 	}
-	static _getParts(partNames) {
+	static _getParts(partNames, options) {
 		/*
 		Return a list of text diagram drawing characters for the specified character names.
 		*/
+		const parts = resolveOptions(options).TEXT_PARTS;
 		var result = [];
 		for(const name of partNames) {
-			if(TextDiagram.parts[name] == undefined) {
+			if(parts[name] == undefined) {
 				throw new Error("Text diagram part " + name + " not found.");
 			}
-			result.push(TextDiagram.parts[name]);
+			result.push(parts[name]);
 		}
 		return result;
 	}
@@ -2239,13 +2333,14 @@ export class TextDiagram {
 		}
 		return string + pad.repeat(Math.trunc(gap / pad.length));
 	}
-	static _rectish(rectType, data, dashed=false) {
+	static _rectish(rectType, data, dashed=false, options) {
 		/*
 		Create and return a new TextDiagram for a rectangular box surrounding the specified TextDiagram, using the
 		specified set of drawing characters (i.e., "rect" or "roundrect"), and possibly using dashed lines.
 		*/
+		const opts = resolveOptions(options);
 		var lineType = dashed ? "_dashed" : "";
-		var [topLeft, ctrLeft, botLeft, topRight, ctrRight, botRight, topHoriz, botHoriz, line, cross] = TextDiagram._getParts([rectType + "_top_left", rectType + "_left" + lineType, rectType + "_bot_left", rectType + "_top_right", rectType + "_right" + lineType, rectType + "_bot_right", rectType + "_top" + lineType, rectType + "_bot" + lineType, "line", "cross"]);
+		var [topLeft, ctrLeft, botLeft, topRight, ctrRight, botRight, topHoriz, botHoriz, line, cross] = TextDiagram._getParts([rectType + "_top_left", rectType + "_left" + lineType, rectType + "_bot_left", rectType + "_top_right", rectType + "_right" + lineType, rectType + "_bot_right", rectType + "_top" + lineType, rectType + "_bot" + lineType, "line", "cross"], opts);
 		var itemWasFormatted = data instanceof TextDiagram;
 		if(itemWasFormatted) {
 			var itemTD = data;
@@ -2256,7 +2351,7 @@ export class TextDiagram {
 		var lines = [];
 		lines.push(topHoriz.repeat(itemTD.width + 2));
 		if(itemWasFormatted) {
-			lines.push(...itemTD.expand(1, 1, 0, 0).lines);
+			lines.push(...itemTD.expand(1, 1, 0, 0, opts).lines);
 		} else {
 			for(var i = 0; i < itemTD.lines.length; i++) {
 				lines.push(" " + itemTD.lines[i] + " ");
@@ -2300,112 +2395,8 @@ export class TextDiagram {
 		lines = TextDiagram._encloseLines(lines, lefts, rights);
 		return new TextDiagram(entry, exit, lines);
 	}
-	// Note:  All the drawing sequences below MUST be single characters.  setFormatting() checks this.
-	// Unicode 25xx box drawing characters, plus a few others.
-	static PARTS_UNICODE = {
-		"cross_diag"				:	"\u2573",
-		"corner_bot_left"			:	"\u2514",
-		"corner_bot_right"			:	"\u2518",
-		"corner_top_left"			:	"\u250c",
-		"corner_top_right"			:	"\u2510",
-		"cross"						:	"\u253c",
-		"left"						:	"\u2502",
-		"line"						:	"\u2500",
-		"line_vertical"				:	"\u2502",
-		"multi_repeat"				:	"\u21ba",
-		"rect_bot"					:	"\u2500",
-		"rect_bot_dashed"			:	"\u2504",
-		"rect_bot_left"				:	"\u2514",
-		"rect_bot_right"			:	"\u2518",
-		"rect_left"					:	"\u2502",
-		"rect_left_dashed"			:	"\u2506",
-		"rect_right"				:	"\u2502",
-		"rect_right_dashed"			:	"\u2506",
-		"rect_top"					:	"\u2500",
-		"rect_top_dashed"			:	"\u2504",
-		"rect_top_left"				:	"\u250c",
-		"rect_top_right"			:	"\u2510",
-		"repeat_bot_left"			:	"\u2570",
-		"repeat_bot_right"			:	"\u256f",
-		"repeat_left"				:	"\u2502",
-		"repeat_right"				:	"\u2502",
-		"repeat_top_left"			:	"\u256d",
-		"repeat_top_right"			:	"\u256e",
-		"right"						:	"\u2502",
-		"roundcorner_bot_left"		:	"\u2570",
-		"roundcorner_bot_right"		:	"\u256f",
-		"roundcorner_top_left"		:	"\u256d",
-		"roundcorner_top_right"		:	"\u256e",
-		"roundrect_bot"				:	"\u2500",
-		"roundrect_bot_dashed"		:	"\u2504",
-		"roundrect_bot_left"		:	"\u2570",
-		"roundrect_bot_right"		:	"\u256f",
-		"roundrect_left"			:	"\u2502",
-		"roundrect_left_dashed"		:	"\u2506",
-		"roundrect_right"			:	"\u2502",
-		"roundrect_right_dashed"	:	"\u2506",
-		"roundrect_top"				:	"\u2500",
-		"roundrect_top_dashed"		:	"\u2504",
-		"roundrect_top_left"		:	"\u256d",
-		"roundrect_top_right"		:	"\u256e",
-		"separator"					:	"\u2500",
-		"tee_left"					:	"\u2524",
-		"tee_right"					:	"\u251c",
-	};
-	//	Plain	old	ASCII	characters.
-	static	PARTS_ASCII	=	{
-		"cross_diag"				:	"X",
-		"corner_bot_left"			:	"\\",
-		"corner_bot_right"			:	"/",
-		"corner_top_left"			:	"/",
-		"corner_top_right"			:	"\\",
-		"cross"						:	"+",
-		"left"						:	"|",
-		"line"						:	"-",
-		"line_vertical"				:	"|",
-		"multi_repeat"				:	"&",
-		"rect_bot"					:	"-",
-		"rect_bot_dashed"			:	"-",
-		"rect_bot_left"				:	"+",
-		"rect_bot_right"			:	"+",
-		"rect_left"					:	"|",
-		"rect_left_dashed"			:	"|",
-		"rect_right"				:	"|",
-		"rect_right_dashed"			:	"|",
-		"rect_top_dashed"			:	"-",
-		"rect_top"					:	"-",
-		"rect_top_left"				:	"+",
-		"rect_top_right"			:	"+",
-		"repeat_bot_left"			:	"\\",
-		"repeat_bot_right"			:	"/",
-		"repeat_left"				:	"|",
-		"repeat_right"				:	"|",
-		"repeat_top_left"			:	"/",
-		"repeat_top_right"			:	"\\",
-		"right"						:	"|",
-		"roundcorner_bot_left"		:	"\\",
-		"roundcorner_bot_right"		:	"/",
-		"roundcorner_top_left"		:	"/",
-		"roundcorner_top_right"		:	"\\",
-		"roundrect_bot"				:	"-",
-		"roundrect_bot_dashed"		:	"-",
-		"roundrect_bot_left"		:	"\\",
-		"roundrect_bot_right"		:	"/",
-		"roundrect_left"			:	"|",
-		"roundrect_left_dashed"		:	"|",
-		"roundrect_right"			:	"|",
-		"roundrect_right_dashed"	:	"|",
-		"roundrect_top"				:	"-",
-		"roundrect_top_dashed"		:	"-",
-		"roundrect_top_left"		:	"/",
-		"roundrect_top_right"		:	"\\",
-		"separator"					:	"-",
-		"tee_left"					:	"|",
-		"tee_right"					:	"|",
-	};
-
-	// Characters to use in drawing diagrams.  See setFormatting(), PARTS_ASCII, and PARTS_UNICODE.
-	static parts = TextDiagram.PARTS_UNICODE;
+	static PARTS_UNICODE = PARTS_UNICODE;
+	static PARTS_ASCII = PARTS_ASCII;
 
 }
 

@@ -145,14 +145,14 @@ class Diagram(DiagramMultiContainer):
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         opts = Options if options is None else options
-        (separator,) = TextDiagram._getParts(["separator"])
+        (separator,) = TextDiagram._getParts(["separator"], options=opts)
         diagramTD = self.items[0].toTextDiagram(opts)
         for item in self.items[1:]:
             if isinstance(item, Style):
                 continue
             itemTD = item.toTextDiagram(opts)
             if _needsSpace(item):
-                itemTD = itemTD.expand(1, 1, 0, 0)
+                itemTD = itemTD.expand(1, 1, 0, 0, options=opts)
             diagramTD = diagramTD.appendRight(itemTD, separator)
         return diagramTD
 
@@ -176,12 +176,12 @@ class Sequence(DiagramMultiContainer):
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         opts = Options if options is None else options
-        (separator,) = TextDiagram._getParts(["separator"])
+        (separator,) = TextDiagram._getParts(["separator"], options=opts)
         diagramTD = TextDiagram(0, 0, [""])
         for item in self.items:
             itemTD = item.toTextDiagram(opts)
             if _needsSpace(item):
-                itemTD = itemTD.expand(1, 1, 0, 0)
+                itemTD = itemTD.expand(1, 1, 0, 0, options=opts)
             diagramTD = diagramTD.appendRight(itemTD, separator)
         return diagramTD
 
@@ -198,7 +198,7 @@ class Stack(DiagramMultiContainer):
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         opts = Options if options is None else options
-        corner_bot_left, corner_bot_right, corner_top_left, corner_top_right, line, line_vertical = TextDiagram._getParts(["corner_bot_left", "corner_bot_right", "corner_top_left", "corner_top_right", "line", "line_vertical"])
+        corner_bot_left, corner_bot_right, corner_top_left, corner_top_right, line, line_vertical = TextDiagram._getParts(["corner_bot_left", "corner_bot_right", "corner_top_left", "corner_top_right", "line", "line_vertical"], options=opts)
 
         # Format all the child items, so we can know the maximum width.
         itemTDs = []
@@ -236,7 +236,7 @@ class Stack(DiagramMultiContainer):
                 # The bottom item exits directly to its right.
                 rightLines += [line * 2]
             leftPad, rightPad = TextDiagram._gaps(maxWidth, itemTD.width, options=opts)
-            itemTD = itemTD.expand(leftPad, rightPad, 0, 0)
+            itemTD = itemTD.expand(leftPad, rightPad, 0, 0, options=opts)
             if itemNum == 0:
                 diagramTD = itemTD
             else:
@@ -268,7 +268,7 @@ class OptionalSequence(DiagramMultiContainer):
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         opts = Options if options is None else options
-        line, line_vertical, roundcorner_bot_left, roundcorner_bot_right, roundcorner_top_left, roundcorner_top_right = TextDiagram._getParts(["line", "line_vertical", "roundcorner_bot_left", "roundcorner_bot_right", "roundcorner_top_left", "roundcorner_top_right"])
+        line, line_vertical, roundcorner_bot_left, roundcorner_bot_right, roundcorner_top_left, roundcorner_top_right = TextDiagram._getParts(["line", "line_vertical", "roundcorner_bot_left", "roundcorner_bot_right", "roundcorner_top_left", "roundcorner_top_right"], options=opts)
 
         # Format all the child items, so we can know the maximum entry.
         itemTDs = []
@@ -363,7 +363,7 @@ class AlternatingSequence(DiagramMultiContainer):
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         opts = Options if options is None else options
-        cross_diag, corner_bot_left, corner_bot_right, corner_top_left, corner_top_right, line, line_vertical, tee_left, tee_right = TextDiagram._getParts(["cross_diag", "roundcorner_bot_left", "roundcorner_bot_right", "roundcorner_top_left", "roundcorner_top_right", "line", "line_vertical", "tee_left", "tee_right"])
+        cross_diag, corner_bot_left, corner_bot_right, corner_top_left, corner_top_right, line, line_vertical, tee_left, tee_right = TextDiagram._getParts(["cross_diag", "roundcorner_bot_left", "roundcorner_bot_right", "roundcorner_top_left", "roundcorner_top_right", "line", "line_vertical", "tee_left", "tee_right"], options=opts)
 
         firstTD = self.items[0].toTextDiagram(opts)
         secondTD = self.items[1].toTextDiagram(opts)
@@ -372,7 +372,7 @@ class AlternatingSequence(DiagramMultiContainer):
         rightLines: list[str] = []
         separator: list[str] = []
         leftGap, rightGap = TextDiagram._gaps(maxWidth, firstTD.width, options=opts)
-        diagramTD = firstTD.expand(leftGap, rightGap, 0, 0)
+        diagramTD = firstTD.expand(leftGap, rightGap, 0, 0, options=opts)
         leftLines += [" " * 2] * (diagramTD.entry)
         leftLines += [corner_top_left + line]
         leftLines += [line_vertical + " "] * (diagramTD.height - diagramTD.entry - 1)
@@ -390,7 +390,7 @@ class AlternatingSequence(DiagramMultiContainer):
         rightLines += [" " * 2]
 
         leftGap, rightGap = TextDiagram._gaps(maxWidth, secondTD.width, options=opts)
-        secondTD = secondTD.expand(leftGap, rightGap, 0, 0)
+        secondTD = secondTD.expand(leftGap, rightGap, 0, 0, options=opts)
         diagramTD = diagramTD.appendBelow(secondTD, separator, moveEntry=True, moveExit=True, options=opts)
         leftLines += [corner_top_left + line]
         leftLines += [line_vertical + " "] * secondTD.entry
@@ -430,17 +430,17 @@ class Choice(DiagramMultiContainer):
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         opts = Options if options is None else options
-        cross, line, line_vertical, roundcorner_bot_left, roundcorner_bot_right, roundcorner_top_left, roundcorner_top_right = TextDiagram._getParts(["cross", "line", "line_vertical", "roundcorner_bot_left", "roundcorner_bot_right", "roundcorner_top_left", "roundcorner_top_right"])
+        cross, line, line_vertical, roundcorner_bot_left, roundcorner_bot_right, roundcorner_top_left, roundcorner_top_right = TextDiagram._getParts(["cross", "line", "line_vertical", "roundcorner_bot_left", "roundcorner_bot_right", "roundcorner_top_left", "roundcorner_top_right"], options=opts)
         # Format all the child items, so we can know the maximum width.
         itemTDs = []
         for item in self.items:
-            itemTDs.append(item.toTextDiagram(opts).expand(1, 1, 0, 0))
+            itemTDs.append(item.toTextDiagram(opts).expand(1, 1, 0, 0, options=opts))
         max_item_width = max([i.width for i in itemTDs])
         diagramTD = TextDiagram(0, 0, [])
         # Format the choice collection.
         for itemNum, itemTD in enumerate(itemTDs):
             leftPad, rightPad = TextDiagram._gaps(max_item_width, itemTD.width, options=opts)
-            itemTD = itemTD.expand(leftPad, rightPad, 0, 0)
+            itemTD = itemTD.expand(leftPad, rightPad, 0, 0, options=opts)
             hasSeparator = True
             leftLines = [line_vertical] * itemTD.height
             rightLines = [line_vertical] * itemTD.height
@@ -521,10 +521,10 @@ class MultipleChoice(DiagramMultiContainer):
         return f"MultipleChoice({repr(self.default)}, {repr(self.type)}, {items})"
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
-        (multi_repeat,) = TextDiagram._getParts(["multi_repeat"])
-        anyAll = TextDiagram.rect("1+" if self.type == "any" else "all")
+        (multi_repeat,) = TextDiagram._getParts(["multi_repeat"], options=options)
+        anyAll = TextDiagram.rect("1+" if self.type == "any" else "all", options=options)
         diagramTD = Choice.toTextDiagram(self, options)  # type: ignore[arg-type]
-        repeatTD = TextDiagram.rect(multi_repeat)
+        repeatTD = TextDiagram.rect(multi_repeat, options=options)
         diagramTD = anyAll.appendRight(diagramTD, "")
         diagramTD = diagramTD.appendRight(repeatTD, "")
         return diagramTD
@@ -547,7 +547,7 @@ class HorizontalChoice(DiagramMultiContainer):
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         opts = Options if options is None else options
-        line, line_vertical, roundcorner_bot_left, roundcorner_bot_right, roundcorner_top_left, roundcorner_top_right = TextDiagram._getParts(["line", "line_vertical", "roundcorner_bot_left", "roundcorner_bot_right", "roundcorner_top_left", "roundcorner_top_right"])
+        line, line_vertical, roundcorner_bot_left, roundcorner_bot_right, roundcorner_top_left, roundcorner_top_right = TextDiagram._getParts(["line", "line_vertical", "roundcorner_bot_left", "roundcorner_bot_right", "roundcorner_top_left", "roundcorner_top_right"], options=opts)
 
         # Format all the child items, so we can know the maximum entry, exit, and height.
         itemTDs = []
@@ -655,7 +655,7 @@ class OneOrMore(DiagramItem):
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         opts = Options if options is None else options
-        line, repeat_top_left, repeat_left, repeat_bot_left, repeat_top_right, repeat_right, repeat_bot_right = TextDiagram._getParts(["line", "repeat_top_left", "repeat_left", "repeat_bot_left", "repeat_top_right", "repeat_right", "repeat_bot_right"])
+        line, repeat_top_left, repeat_left, repeat_bot_left, repeat_top_right, repeat_right, repeat_bot_right = TextDiagram._getParts(["line", "repeat_top_left", "repeat_left", "repeat_bot_left", "repeat_top_right", "repeat_right", "repeat_bot_right"], options=opts)
         # Format the item and then format the repeat and append it to the bottom.
         itemTD = self.item.toTextDiagram(opts)
         repeatTD = self.rep.toTextDiagram(opts)
@@ -703,7 +703,7 @@ class Group(DiagramItem):
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         opts = Options if options is None else options
-        diagramTD = TextDiagram.roundrect(self.item.toTextDiagram(opts), dashed=True)
+        diagramTD = TextDiagram.roundrect(self.item.toTextDiagram(opts), dashed=True, options=opts)
         if self.label:
             labelTD = self.label.toTextDiagram(opts)
             if labelTD.width < diagramTD.width:
@@ -732,7 +732,7 @@ class Start(DiagramItem):
         return f"Start(type={repr(self.type)}, label={repr(self.label)})"
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
-        cross, line, tee_right = TextDiagram._getParts(["cross", "line", "tee_right"])
+        cross, line, tee_right = TextDiagram._getParts(["cross", "line", "tee_right"], options=options)
         start = tee_right + cross + line if self.type == "simple" else tee_right + line
         labelTD = TextDiagram(0, 0, [])
         if self.label:
@@ -753,7 +753,7 @@ class End(DiagramItem):
         return f"End(type={repr(self.type)})"
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
-        cross, line, tee_left = TextDiagram._getParts(["cross", "line", "tee_left"])
+        cross, line, tee_left = TextDiagram._getParts(["cross", "line", "tee_left"], options=options)
         end = line + cross + tee_left if self.type == "simple" else line + tee_left
         return TextDiagram(0, 0, [end])
 
@@ -772,7 +772,7 @@ class Terminal(DiagramItem):
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         # Note: href, title, and cls are ignored for text diagrams.
-        return TextDiagram.roundrect(self.text)
+        return TextDiagram.roundrect(self.text, options=options)
 
 
 class NonTerminal(DiagramItem):
@@ -789,7 +789,7 @@ class NonTerminal(DiagramItem):
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         # Note: href, title, and cls are ignored for text diagrams.
-        return TextDiagram.rect(self.text)
+        return TextDiagram.rect(self.text, options=options)
 
 
 class Comment(DiagramItem):
@@ -814,7 +814,7 @@ class Skip(DiagramItem):
         return "Skip()"
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
-        (line,) = TextDiagram._getParts(["line"])
+        (line,) = TextDiagram._getParts(["line"], options=options)
         return TextDiagram(0, 0, [line])
 
 
@@ -840,4 +840,4 @@ class Block(DiagramItem):
         )
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
-        return TextDiagram.rect("")
+        return TextDiagram.rect("", options=options)

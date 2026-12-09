@@ -38,8 +38,7 @@ import { parseDsl as parseDslStandalone } from "../dsl.js";
 const DEFAULT_OPTIONS = { ...Options };
 
 function resetOptions() {
-	Object.assign(Options, DEFAULT_OPTIONS);
-	TextDiagram.setFormatting(TextDiagram.PARTS_UNICODE);
+	Object.assign(Options, DEFAULT_OPTIONS, { TEXT_PARTS: { ...DEFAULT_OPTIONS.TEXT_PARTS } });
 }
 
 describe("DSL and KDL 2.0 parsers", () => {

@@ -233,7 +233,7 @@ def collect_python_results() -> dict[str, Any]:
                 ("unicode", railroad.TextDiagram.PARTS_UNICODE),
                 ("ascii", railroad.TextDiagram.PARTS_ASCII),
             ):
-                railroad.TextDiagram.setFormatting(charset)
+                railroad.Options.TEXT_PARTS = dict(charset)
                 for case in PARITY_CASES:
                     diagram = build_python_node(case["spec"])
                     key = f"{case['name']}|debug={debug}|{align}|{charset_name}"
@@ -247,7 +247,7 @@ def collect_python_results() -> dict[str, Any]:
                     results[key] = entry
     railroad.Options.DEBUG = False
     railroad.Options.INTERNAL_ALIGNMENT = "center"
-    railroad.TextDiagram.setFormatting(railroad.TextDiagram.PARTS_UNICODE)
+    railroad.Options.TEXT_PARTS = dict(railroad.TextDiagram.PARTS_UNICODE)
 
     for pcase in PARSER_PARITY_CASES:
         diagram = railroad.parse(pcase["source"], syntax=pcase["syntax"])  # type: ignore[arg-type]
@@ -257,9 +257,9 @@ def collect_python_results() -> dict[str, Any]:
             "standalone": diagram.toStandalone(),
             "unicode": diagram.toText(),
         }
-        railroad.TextDiagram.setFormatting(railroad.TextDiagram.PARTS_ASCII)
+        railroad.Options.TEXT_PARTS = dict(railroad.TextDiagram.PARTS_ASCII)
         entry["ascii"] = diagram.toText()
-        railroad.TextDiagram.setFormatting(railroad.TextDiagram.PARTS_UNICODE)
+        railroad.Options.TEXT_PARTS = dict(railroad.TextDiagram.PARTS_UNICODE)
         results[f"parser:{pcase['name']}"] = entry
 
     return results
@@ -317,7 +317,7 @@ for (const debug of [false, true]) {
   for (const align of ["center", "left", "right"]) {
     Options.INTERNAL_ALIGNMENT = align;
     for (const [charsetName, charset] of [["unicode", TextDiagram.PARTS_UNICODE], ["ascii", TextDiagram.PARTS_ASCII]]) {
-      TextDiagram.setFormatting(charset);
+      Options.TEXT_PARTS = { ...charset };
       for (const c of cases) {
         const diagram = buildNode(c.spec);
         const key = `${c.name}|debug=${debug ? "True" : "False"}|${align}|${charsetName}`;
@@ -336,7 +336,7 @@ for (const debug of [false, true]) {
 }
 Options.DEBUG = false;
 Options.INTERNAL_ALIGNMENT = "center";
-TextDiagram.setFormatting(TextDiagram.PARTS_UNICODE);
+Options.TEXT_PARTS = { ...TextDiagram.PARTS_UNICODE };
 
 for (const pc of parserCases) {
   const diagram = parse(pc.source, pc.syntax);
@@ -346,9 +346,9 @@ for (const pc of parserCases) {
     standalone: diagram.toStandalone(),
     unicode: diagram.toText(),
   };
-  TextDiagram.setFormatting(TextDiagram.PARTS_ASCII);
+  Options.TEXT_PARTS = { ...TextDiagram.PARTS_ASCII };
   entry.ascii = diagram.toText();
-  TextDiagram.setFormatting(TextDiagram.PARTS_UNICODE);
+  Options.TEXT_PARTS = { ...TextDiagram.PARTS_UNICODE };
   results[`parser:${pc.name}`] = entry;
 }
 

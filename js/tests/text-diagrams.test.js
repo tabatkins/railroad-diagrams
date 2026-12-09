@@ -6,8 +6,7 @@ import rr, { Options, RailroadOptions, TextDiagram } from "../railroad.js";
 const DEFAULT_OPTIONS = { ...Options };
 
 function resetOptions() {
-	Object.assign(Options, DEFAULT_OPTIONS);
-	TextDiagram.setFormatting(TextDiagram.PARTS_UNICODE);
+	Object.assign(Options, DEFAULT_OPTIONS, { TEXT_PARTS: { ...DEFAULT_OPTIONS.TEXT_PARTS } });
 }
 
 function assertRectangular(text) {
@@ -81,7 +80,7 @@ describe("TextDiagram primitives", () => {
 		assert.throws(() => td.expand(-1, 0, 0, 0));
 	});
 
-	it("handles _padL, _padR, _maxWidth, and setFormatting", () => {
+	it("handles _padL, _padR, _maxWidth, and TEXT_PARTS validation", () => {
 		assert.equal(TextDiagram._padL("ab", 6, "xy"), "xyxyab");
 		assert.equal(TextDiagram._padR("ab", 6, "xy"), "abxyxy");
 		assert.throws(() => TextDiagram._padL("ab", 5, "xy"));
@@ -93,9 +92,12 @@ describe("TextDiagram primitives", () => {
 		);
 		assert.equal(TextDiagram._maxWidth([]), 0);
 
-		assert.throws(() => TextDiagram.setFormatting({ line: "--" }, TextDiagram.PARTS_ASCII));
-		TextDiagram.setFormatting(TextDiagram.PARTS_ASCII);
-		assert.equal(TextDiagram.parts.line, "-");
+		assert.throws(() => new RailroadOptions({ TEXT_PARTS: { ...TextDiagram.PARTS_ASCII, line: "--" } }));
+		assert.equal("parts" in TextDiagram, false);
+		assert.equal("setFormatting" in TextDiagram, false);
+		const ascii = new RailroadOptions({ TEXT_PARTS: TextDiagram.PARTS_ASCII });
+		assert.equal(ascii.TEXT_PARTS.line, "-");
+		assert.deepEqual(new TextDiagram(0, 0, ["ab"]).expand(1, 1, 0, 0, ascii).lines, ["-ab-"]);
 	});
 });
 
@@ -175,7 +177,7 @@ describe("TextDiagram rendering", () => {
 		];
 
 		for (const charset of [TextDiagram.PARTS_UNICODE, TextDiagram.PARTS_ASCII]) {
-			TextDiagram.setFormatting(charset);
+			Options.TEXT_PARTS = { ...charset };
 			for (const align of ["center", "left", "right"]) {
 				Options.INTERNAL_ALIGNMENT = align;
 				for (const diagram of diagrams) {

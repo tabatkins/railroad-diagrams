@@ -64,7 +64,7 @@ Output methods on `Diagram` (and `.writeText()` / `.toText()` / `.toTextDiagram(
 
 * `.writeSvg(cb, options=None)` / `.toSvg(options=None)` / `str(diagram)`: produces an SVG fragment appropriate to include directly in HTML. For `.writeSvg(cb)`, pass a callback such as `sys.stdout.write` or any file object's `.write`.
 * `.writeStandalone(cb, css=None, options=None)` / `.toStandalone(css=None, options=None)`: formats the SVG as a standalone SVG document (including XML namespaces and an embedded `<style>` element). If `css` is omitted or `None`, `DEFAULT_STYLE` is included; pass your own CSS string to override it, or `""` to omit `<style>` altogether.
-* `.writeText(cb, options=None)` / `.toText(options=None)`: renders the diagram (or any sub-component) as pre-formatted Unicode (or ASCII) text. Use `TextDiagram.setFormatting(TextDiagram.PARTS_ASCII)` to switch to pure ASCII box characters.
+* `.writeText(cb, options=None)` / `.toText(options=None)`: renders the diagram (or any sub-component) as pre-formatted Unicode (or ASCII) text. Pass `options=RailroadOptions(TEXT_PARTS=TextDiagram.PARTS_ASCII)` (or set `Options.TEXT_PARTS = TextDiagram.PARTS_ASCII`) to switch to pure ASCII box characters.
 * `.toTextDiagram(options=None)` (alias `.textDiagram(options=None)`): returns the underlying `TextDiagram` object.
 * `.walk(cb)`: walks the component tree in pre-order depth-first traversal (the node first, then each child).
 
@@ -216,3 +216,4 @@ you'll have to adjust the text metrics here as well.
 * `COMMENT_CHAR_WIDTH` - the approximate width, in CSS px, of character in `Comment` text, which by default is smaller than the other textual items. Defaults to `7`.  Ignored for text diagrams.
 * `DEBUG` - if `True`, writes some additional "debug information" into the attributes of elements in the output, to help debug sizing issues. Defaults to `False`.  Ignored for text diagrams.
 * `ESCAPE_HTML` - if `True`, causes `Diagram.writeText()` and `Diagram.toText()` to replace `"&"`, `"<"`, `">"`, `'"'`, and `"'"` with their HTML-entity equivalents, so text diagram output can be placed in HTML files unchanged.  Defaults to `True`.
+* `TEXT_PARTS` - mapping of single-character drawing strings used for text diagrams. Defaults to a copy of `TextDiagram.PARTS_UNICODE`; use `TextDiagram.PARTS_ASCII` for pure ASCII output.

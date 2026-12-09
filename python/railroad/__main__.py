@@ -48,11 +48,15 @@ def main(argv: list[str] | None = None) -> int:
     elif args.mode == "standalone":
         diagram.writeStandalone(sys.stdout.write)
     elif args.mode == "ascii":
-        railroad.TextDiagram.setFormatting(railroad.TextDiagram.PARTS_ASCII)
-        diagram.writeText(sys.stdout.write)
+        diagram.writeText(
+            sys.stdout.write,
+            options=railroad.RailroadOptions(TEXT_PARTS=railroad.TextDiagram.PARTS_ASCII),
+        )
     elif args.mode == "unicode":
-        railroad.TextDiagram.setFormatting(railroad.TextDiagram.PARTS_UNICODE)
-        diagram.writeText(sys.stdout.write)
+        diagram.writeText(
+            sys.stdout.write,
+            options=railroad.RailroadOptions(TEXT_PARTS=railroad.TextDiagram.PARTS_UNICODE),
+        )
     return 0
 
 

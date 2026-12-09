@@ -66,11 +66,9 @@ export function runCli(argv = process.argv.slice(2), stdin = null) {
 	} else if (mode === "standalone") {
 		process.stdout.write(diagram.toStandalone());
 	} else if (mode === "ascii") {
-		TextDiagram.setFormatting(TextDiagram.PARTS_ASCII);
-		process.stdout.write(diagram.toText());
+		process.stdout.write(diagram.toText({ TEXT_PARTS: TextDiagram.PARTS_ASCII }));
 	} else if (mode === "unicode") {
-		TextDiagram.setFormatting(TextDiagram.PARTS_UNICODE);
-		process.stdout.write(diagram.toText());
+		process.stdout.write(diagram.toText({ TEXT_PARTS: TextDiagram.PARTS_UNICODE }));
 	}
 	return 0;
 }

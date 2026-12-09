@@ -37,8 +37,7 @@ import rr, {
 const DEFAULT_OPTIONS = { ...Options };
 
 function resetOptions() {
-	Object.assign(Options, DEFAULT_OPTIONS);
-	TextDiagram.setFormatting(TextDiagram.PARTS_UNICODE);
+	Object.assign(Options, DEFAULT_OPTIONS, { TEXT_PARTS: { ...DEFAULT_OPTIONS.TEXT_PARTS } });
 }
 
 describe("SVG rendering and components", () => {
@@ -336,6 +335,7 @@ describe("SVG rendering and components", () => {
 			CHAR_WIDTH: 10,
 			COMMENT_CHAR_WIDTH: 8,
 			ESCAPE_HTML: false,
+			TEXT_PARTS: TextDiagram.PARTS_ASCII,
 		});
 
 		const makeDiagram = () =>
@@ -363,6 +363,7 @@ describe("SVG rendering and components", () => {
 		const customStandalone = diagram.toStandalone(undefined, custom);
 		const customText = diagram.toText(custom);
 		assert.ok(customText.includes("<short>"));
+		assert.ok(!customText.includes("─"));
 		assert.equal(diagram.toTextDiagram(custom).toString(), customText);
 
 		// Partial options bags resolve omitted fields against library defaults.

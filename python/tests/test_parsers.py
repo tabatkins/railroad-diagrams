@@ -23,6 +23,7 @@ from railroad import (
     OneOrMore,
     Optional,
     OptionalSequence,
+    Options,
     ParseError,
     Sequence,
     Skip,
@@ -41,7 +42,7 @@ from railroad import (
 
 class ParserTests(unittest.TestCase):
     def setUp(self) -> None:
-        TextDiagram.setFormatting(TextDiagram.PARTS_UNICODE)
+        Options.TEXT_PARTS = dict(TextDiagram.PARTS_UNICODE)
 
     def test_detect_syntax(self) -> None:
         self.assertEqual(detectSyntax(""), "dsl")

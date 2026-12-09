@@ -455,12 +455,12 @@ class TestGallery(OptionsResetTestCase):
                 standalone = factory().toStandalone()
                 self.assertEqual(ET.fromstring(standalone).tag, "{http://www.w3.org/2000/svg}svg")
 
-                TextDiagram.setFormatting(TextDiagram.PARTS_UNICODE)
+                railroad.Options.TEXT_PARTS = dict(TextDiagram.PARTS_UNICODE)
                 unicode_text = factory().toText()
                 unicode_lines = unicode_text.splitlines()
                 self.assertEqual(len({len(line) for line in unicode_lines}), 1)
 
-                TextDiagram.setFormatting(TextDiagram.PARTS_ASCII)
+                railroad.Options.TEXT_PARTS = dict(TextDiagram.PARTS_ASCII)
                 ascii_text = factory().toText()
                 ascii_lines = ascii_text.splitlines()
                 self.assertEqual(len({len(line) for line in ascii_lines}), 1)

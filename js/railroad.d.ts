@@ -16,6 +16,7 @@ export declare class RailroadOptions {
 	CHAR_WIDTH: number;
 	COMMENT_CHAR_WIDTH: number;
 	ESCAPE_HTML: boolean;
+	TEXT_PARTS: Record<string, string>;
 	constructor(options?: Partial<RailroadOptions>);
 }
 
@@ -233,7 +234,6 @@ export declare class TextDiagram {
 	width: number;
 	static PARTS_UNICODE: Record<string, string>;
 	static PARTS_ASCII: Record<string, string>;
-	static parts: Record<string, string>;
 	constructor(entry: number, exit: number, lines: string[]);
 	toString(): string;
 	alter(options?: TextDiagramAlterOptions): TextDiagram;
@@ -249,13 +249,23 @@ export declare class TextDiagram {
 	expandHeight(newHeight: number): TextDiagram;
 	center(width: number, pad: string): TextDiagram;
 	copy(): TextDiagram;
-	expand(left: number, right: number, top: number, bottom: number): TextDiagram;
-	static rect(item: string | TextDiagram, dashed?: boolean): TextDiagram;
-	static roundrect(item: string | TextDiagram, dashed?: boolean): TextDiagram;
-	static setFormatting(
-		characters?: Record<string, string> | null,
-		defaults?: Record<string, string> | null,
-	): void;
+	expand(
+		left: number,
+		right: number,
+		top: number,
+		bottom: number,
+		options?: Partial<RailroadOptions>,
+	): TextDiagram;
+	static rect(
+		item: string | TextDiagram,
+		dashed?: boolean,
+		options?: Partial<RailroadOptions>,
+	): TextDiagram;
+	static roundrect(
+		item: string | TextDiagram,
+		dashed?: boolean,
+		options?: Partial<RailroadOptions>,
+	): TextDiagram;
 }
 
 export interface RailroadFunctions {

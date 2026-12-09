@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from .options import Options, RailroadOptions
+from .options import PARTS_ASCII, PARTS_UNICODE, Options, RailroadOptions
 
 
 class TextDiagram:
-    # Characters to use in drawing diagrams.  See setFormatting(), PARTS_ASCII, and PARTS_UNICODE.
-    parts: dict[str, str]
+    PARTS_UNICODE: dict[str, str] = PARTS_UNICODE
+    PARTS_ASCII: dict[str, str] = PARTS_ASCII
 
     def __init__(self, entry: int, exit: int, lines: list[str]) -> None:
         # entry: The entry line for this diagram-part.
@@ -93,7 +93,7 @@ class TextDiagram:
         if newWidth == self.width:
             return self.copy()
         leftGap, rightGap = TextDiagram._gaps(newWidth, self.width, options=options)
-        line = self.parts["line"]
+        (line,) = TextDiagram._getParts(["line"], options=options)
         lefts = []
         rights = []
         for i in range(self.height):
@@ -134,7 +134,9 @@ class TextDiagram:
         """
         return self.__class__(self.entry, self.exit, self.lines.copy())
 
-    def expand(self, left: int, right: int, top: int, bottom: int) -> TextDiagram:
+    def expand(
+        self, left: int, right: int, top: int, bottom: int, *, options: RailroadOptions | None = None
+    ) -> TextDiagram:
         """
         Create and return a new TextDiagram by expanding this instance's data by the specified amount in the specified directions.
         """
@@ -142,7 +144,7 @@ class TextDiagram:
             raise ValueError("Expansion values cannot be negative")
         if left + right + top + bottom == 0:
             return self.copy()
-        line = self.parts["line"]
+        (line,) = TextDiagram._getParts(["line"], options=options)
         newLines = []
         newLines += [(" " * (self.width + left + right))] * top
         for i in range(0, self.height):
@@ -153,36 +155,22 @@ class TextDiagram:
         return self.__class__(self.entry + top, self.exit + top, newLines)
 
     @classmethod
-    def rect(cls, item: str | TextDiagram, dashed: bool = False) -> TextDiagram:
+    def rect(
+        cls, item: str | TextDiagram, dashed: bool = False, *, options: RailroadOptions | None = None
+    ) -> TextDiagram:
         """
         Create and return a new TextDiagram for a rectangular box.
         """
-        return cls._rectish("rect", item, dashed=dashed)
+        return cls._rectish("rect", item, dashed=dashed, options=options)
 
     @classmethod
-    def roundrect(cls, item: str | TextDiagram, dashed: bool = False) -> TextDiagram:
+    def roundrect(
+        cls, item: str | TextDiagram, dashed: bool = False, *, options: RailroadOptions | None = None
+    ) -> TextDiagram:
         """
         Create and return a new TextDiagram for a rectangular box with rounded corners.
         """
-        return cls._rectish("roundrect", item, dashed=dashed)
-
-    @classmethod
-    def setFormatting(
-        cls,
-        characters: dict[str, str] | None = None,
-        defaults: dict[str, str] | None = None,
-    ) -> None:
-        """
-        Set the characters to use for drawing text diagrams.
-        """
-        if characters is not None:
-            cls.parts = {}
-            if defaults is not None:
-                cls.parts.update(defaults)
-            cls.parts.update(characters)
-        for name, value in cls.parts.items():
-            if len(value) != 1:
-                raise ValueError(f"Text part {name} must be 1 character, got {value!r}")
+        return cls._rectish("roundrect", item, dashed=dashed, options=options)
 
     def _dump(self, show: bool = True) -> str:
         """
@@ -242,12 +230,13 @@ class TextDiagram:
             right = diff - left
             return left, right
 
-    @classmethod
-    def _getParts(cls, partNames: list[str]) -> list[str]:
+    @staticmethod
+    def _getParts(partNames: list[str], *, options: RailroadOptions | None = None) -> list[str]:
         """
         Return a list of text diagram drawing characters for the specified character names.
         """
-        return [cls.parts[name] for name in partNames]
+        parts = (Options if options is None else options).TEXT_PARTS
+        return [parts[name] for name in partNames]
 
     @staticmethod
     def _maxWidth(*args: int | str | list[str] | TextDiagram) -> int:
@@ -289,20 +278,27 @@ class TextDiagram:
         return string + (pad * (gap // len(pad)))
 
     @classmethod
-    def _rectish(cls, rect_type: str, data: str | TextDiagram, dashed: bool = False) -> TextDiagram:
+    def _rectish(
+        cls,
+        rect_type: str,
+        data: str | TextDiagram,
+        dashed: bool = False,
+        *,
+        options: RailroadOptions | None = None,
+    ) -> TextDiagram:
         """
         Create and return a new TextDiagram for a rectangular box surrounding the specified TextDiagram, using the
         specified set of drawing characters (i.e., "rect" or "roundrect"), and possibly using dashed lines.
         """
         lineType = "_dashed" if dashed else ""
-        topLeft, ctrLeft, botLeft, topRight, ctrRight, botRight, topHoriz, botHoriz, line, cross = cls._getParts([f"{rect_type}_top_left", f"{rect_type}_left{lineType}", f"{rect_type}_bot_left", f"{rect_type}_top_right", f"{rect_type}_right{lineType}", f"{rect_type}_bot_right", f"{rect_type}_top{lineType}", f"{rect_type}_bot{lineType}", "line", "cross"])
+        topLeft, ctrLeft, botLeft, topRight, ctrRight, botRight, topHoriz, botHoriz, line, cross = cls._getParts([f"{rect_type}_top_left", f"{rect_type}_left{lineType}", f"{rect_type}_bot_left", f"{rect_type}_top_right", f"{rect_type}_right{lineType}", f"{rect_type}_bot_right", f"{rect_type}_top{lineType}", f"{rect_type}_bot{lineType}", "line", "cross"], options=options)
         itemWasFormatted = isinstance(data, TextDiagram)
         itemTD = data if isinstance(data, TextDiagram) else TextDiagram(0, 0, [data])
         # Create the rectangle and enclose the item in it.
         lines: list[str] = []
         lines += [(topHoriz * (itemTD.width + 2))]
         if itemWasFormatted:
-            lines += itemTD.expand(1, 1, 0, 0).lines
+            lines += itemTD.expand(1, 1, 0, 0, options=options).lines
         else:
             for i in range(0, len(itemTD.lines)):
                 lines += [(" " + itemTD.lines[i] + " ")]
@@ -332,113 +328,3 @@ class TextDiagram:
 
     def __repr__(self) -> str:
         return f"TextDiagram({self.entry}, {self.exit}, {self.lines})"
-
-    # Note:  All the drawing sequences below MUST be single characters.  setFormatting() checks this.
-
-    # Unicode 25xx box drawing characters, plus a few others.
-    PARTS_UNICODE = {
-        "cross_diag"             : "\u2573",
-        "corner_bot_left"        : "\u2514",
-        "corner_bot_right"       : "\u2518",
-        "corner_top_left"        : "\u250c",
-        "corner_top_right"       : "\u2510",
-        "cross"                  : "\u253c",
-        "left"                   : "\u2502",
-        "line"                   : "\u2500",
-        "line_vertical"          : "\u2502",
-        "multi_repeat"           : "\u21ba",
-        "rect_bot"               : "\u2500",
-        "rect_bot_dashed"        : "\u2504",
-        "rect_bot_left"          : "\u2514",
-        "rect_bot_right"         : "\u2518",
-        "rect_left"              : "\u2502",
-        "rect_left_dashed"       : "\u2506",
-        "rect_right"             : "\u2502",
-        "rect_right_dashed"      : "\u2506",
-        "rect_top"               : "\u2500",
-        "rect_top_dashed"        : "\u2504",
-        "rect_top_left"          : "\u250c",
-        "rect_top_right"         : "\u2510",
-        "repeat_bot_left"        : "\u2570",
-        "repeat_bot_right"       : "\u256f",
-        "repeat_left"            : "\u2502",
-        "repeat_right"           : "\u2502",
-        "repeat_top_left"        : "\u256d",
-        "repeat_top_right"       : "\u256e",
-        "right"                  : "\u2502",
-        "roundcorner_bot_left"   : "\u2570",
-        "roundcorner_bot_right"  : "\u256f",
-        "roundcorner_top_left"   : "\u256d",
-        "roundcorner_top_right"  : "\u256e",
-        "roundrect_bot"          : "\u2500",
-        "roundrect_bot_dashed"   : "\u2504",
-        "roundrect_bot_left"     : "\u2570",
-        "roundrect_bot_right"    : "\u256f",
-        "roundrect_left"         : "\u2502",
-        "roundrect_left_dashed"  : "\u2506",
-        "roundrect_right"        : "\u2502",
-        "roundrect_right_dashed" : "\u2506",
-        "roundrect_top"          : "\u2500",
-        "roundrect_top_dashed"   : "\u2504",
-        "roundrect_top_left"     : "\u256d",
-        "roundrect_top_right"    : "\u256e",
-        "separator"              : "\u2500",
-        "tee_left"               : "\u2524",
-        "tee_right"              : "\u251c",
-    }
-
-    # Plain old ASCII characters.
-    PARTS_ASCII = {
-        "cross_diag"             : "X",
-        "corner_bot_left"        : "\\",
-        "corner_bot_right"       : "/",
-        "corner_top_left"        : "/",
-        "corner_top_right"       : "\\",
-        "cross"                  : "+",
-        "left"                   : "|",
-        "line"                   : "-",
-        "line_vertical"          : "|",
-        "multi_repeat"           : "&",
-        "rect_bot"               : "-",
-        "rect_bot_dashed"        : "-",
-        "rect_bot_left"          : "+",
-        "rect_bot_right"         : "+",
-        "rect_left"              : "|",
-        "rect_left_dashed"       : "|",
-        "rect_right"             : "|",
-        "rect_right_dashed"      : "|",
-        "rect_top_dashed"        : "-",
-        "rect_top"               : "-",
-        "rect_top_left"          : "+",
-        "rect_top_right"         : "+",
-        "repeat_bot_left"        : "\\",
-        "repeat_bot_right"       : "/",
-        "repeat_left"            : "|",
-        "repeat_right"           : "|",
-        "repeat_top_left"        : "/",
-        "repeat_top_right"       : "\\",
-        "right"                  : "|",
-        "roundcorner_bot_left"   : "\\",
-        "roundcorner_bot_right"  : "/",
-        "roundcorner_top_left"   : "/",
-        "roundcorner_top_right"  : "\\",
-        "roundrect_bot"          : "-",
-        "roundrect_bot_dashed"   : "-",
-        "roundrect_bot_left"     : "\\",
-        "roundrect_bot_right"    : "/",
-        "roundrect_left"         : "|",
-        "roundrect_left_dashed"  : "|",
-        "roundrect_right"        : "|",
-        "roundrect_right_dashed" : "|",
-        "roundrect_top"          : "-",
-        "roundrect_top_dashed"   : "-",
-        "roundrect_top_left"     : "/",
-        "roundrect_top_right"    : "\\",
-        "separator"              : "-",
-        "tee_left"               : "|",
-        "tee_right"              : "|",
-    }
-
-
-# Default to Unicode box characters, they're much prettier than raw ASCII.
-TextDiagram.setFormatting(TextDiagram.PARTS_UNICODE)

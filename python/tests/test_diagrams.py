@@ -46,20 +46,23 @@ OPTION_NAMES = (
     "CHAR_WIDTH",
     "COMMENT_CHAR_WIDTH",
     "ESCAPE_HTML",
+    "TEXT_PARTS",
 )
 
 
 class OptionsResetTestCase(unittest.TestCase):
-    """Base test case that restores railroad.Options and TextDiagram parts."""
+    """Base test case that restores railroad.Options."""
 
     def setUp(self) -> None:
-        self._saved_options = {name: getattr(Options, name) for name in OPTION_NAMES}
-        TextDiagram.setFormatting(TextDiagram.PARTS_UNICODE)
+        self._saved_options = {
+            name: val.copy() if isinstance(val, dict) else val
+            for name in OPTION_NAMES
+            for val in (getattr(Options, name),)
+        }
 
     def tearDown(self) -> None:
         for name, value in self._saved_options.items():
-            setattr(Options, name, value)
-        TextDiagram.setFormatting(TextDiagram.PARTS_UNICODE)
+            setattr(Options, name, value.copy() if isinstance(value, dict) else value)
 
 
 class TestSvgRendering(OptionsResetTestCase):
@@ -333,6 +336,7 @@ class TestSvgRendering(OptionsResetTestCase):
             CHAR_WIDTH=10,
             COMMENT_CHAR_WIDTH=8,
             ESCAPE_HTML=False,
+            TEXT_PARTS=TextDiagram.PARTS_ASCII,
         )
         default_snapshot = {name: getattr(Options, name) for name in OPTION_NAMES}
 
@@ -358,6 +362,7 @@ class TestSvgRendering(OptionsResetTestCase):
         diagram.writeText(buf.write, options=custom)
         self.assertEqual(buf.getvalue(), custom_text)
         self.assertIn("<short>", custom_text)
+        self.assertNotIn("─", custom_text)
         self.assertEqual(
             "\n".join(diagram.toTextDiagram(options=custom).lines) + "\n",
             custom_text,

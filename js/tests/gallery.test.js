@@ -415,14 +415,12 @@ function buildGallery() {
 
 describe("Gallery diagrams", () => {
 	beforeEach(() => {
-		Object.assign(Options, DEFAULT_OPTIONS);
+		Object.assign(Options, DEFAULT_OPTIONS, { TEXT_PARTS: { ...DEFAULT_OPTIONS.TEXT_PARTS } });
 		Options.ESCAPE_HTML = false;
-		TextDiagram.setFormatting(TextDiagram.PARTS_UNICODE);
 	});
 
 	afterEach(() => {
-		Object.assign(Options, DEFAULT_OPTIONS);
-		TextDiagram.setFormatting(TextDiagram.PARTS_UNICODE);
+		Object.assign(Options, DEFAULT_OPTIONS, { TEXT_PARTS: { ...DEFAULT_OPTIONS.TEXT_PARTS } });
 	});
 
 	for (const [name, factory] of buildGallery()) {
@@ -435,12 +433,10 @@ describe("Gallery diagrams", () => {
 			assert.ok(standalone.includes('xmlns="http://www.w3.org/2000/svg"'));
 			assert.ok(standalone.includes("<style>"));
 
-			TextDiagram.setFormatting(TextDiagram.PARTS_UNICODE);
-			const unicodeLines = factory().toText().slice(0, -1).split("\n");
+			const unicodeLines = factory().toText({ ESCAPE_HTML: false, TEXT_PARTS: TextDiagram.PARTS_UNICODE }).slice(0, -1).split("\n");
 			assert.equal(new Set(unicodeLines.map((l) => l.length)).size, 1);
 
-			TextDiagram.setFormatting(TextDiagram.PARTS_ASCII);
-			const asciiLines = factory().toText().slice(0, -1).split("\n");
+			const asciiLines = factory().toText({ ESCAPE_HTML: false, TEXT_PARTS: TextDiagram.PARTS_ASCII }).slice(0, -1).split("\n");
 			assert.equal(new Set(asciiLines.map((l) => l.length)).size, 1);
 		});
 	}
