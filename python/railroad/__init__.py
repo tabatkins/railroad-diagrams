@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from .diagram import (
-    DEFAULT_STYLE,
     AlternatingSequence,
     Block,
     Choice,
@@ -18,7 +17,6 @@ from .diagram import (
     OneOrMore,
     Optional,
     OptionalSequence,
-    Path,
     Sequence,
     Skip,
     Stack,
@@ -26,12 +24,7 @@ from .diagram import (
     Style,
     Terminal,
     ZeroOrMore,
-    addDebug,
-    determineGaps,
     doubleenumerate,
-    escapeAttr,
-    escapeHtml,
-    formatNum,
     wrapString,
 )
 from .options import Options, RailroadOptions
@@ -41,6 +34,15 @@ from .parser import (
     parse,
     parseDsl,
     parseKdl,
+)
+from .svg import (
+    DEFAULT_STYLE,
+    Path,
+    SvgElement,
+    determineGaps,
+    escapeAttr,
+    escapeHtml,
+    formatNum,
 )
 from .text import TextDiagram
 
@@ -71,10 +73,10 @@ __all__ = [
     "Stack",
     "Start",
     "Style",
+    "SvgElement",
     "Terminal",
     "TextDiagram",
     "ZeroOrMore",
-    "addDebug",
     "detectSyntax",
     "determineGaps",
     "doubleenumerate",

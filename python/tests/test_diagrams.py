@@ -29,6 +29,7 @@ from railroad import (
     Stack,
     Start,
     Style,
+    SvgElement,
     Terminal,
     TextDiagram,
     ZeroOrMore,
@@ -89,9 +90,12 @@ class TestSvgRendering(OptionsResetTestCase):
         self.assertIn("svg.railroad-diagram", styles[0].text or "")
         self.assertIn("path.diagram-text", DEFAULT_STYLE)
 
-        # Namespaces and temporary <style> must be cleaned up after rendering.
-        self.assertNotIn("xmlns", d.attrs)
-        self.assertNotIn("xmlns:xlink", d.attrs)
+        # AST nodes hold no SVG attrs, and SvgElement.toStandalone() does not mutate itself.
+        self.assertFalse(hasattr(d, "attrs"))
+        formatted = d.format()
+        formatted.toStandalone()
+        self.assertNotIn("xmlns", formatted.attrs)
+        self.assertNotIn("xmlns:xlink", formatted.attrs)
         inline = d.toSvg()
         self.assertNotIn("<style>", inline)
         self.assertNotIn("xmlns=", inline)
@@ -364,15 +368,20 @@ class TestSvgRendering(OptionsResetTestCase):
         self.assertEqual(diagram.toSvg(), default_svg)
         self.assertEqual(diagram.toText(), default_text)
 
-        # Explicit padding set via .format() is preserved on toSvg(options=...).
-        padded = make_diagram().format(10)
-        padded_custom_svg = padded.toSvg(options=custom)
-        self.assertEqual(padded_custom_svg, make_diagram().format(10, options=custom).toSvg())
-        self.assertNotEqual(padded_custom_svg, custom_svg)
+        # AST nodes stay free of SVG/layout state.
+        self.assertFalse(hasattr(diagram, "attrs"))
+        self.assertFalse(hasattr(diagram, "children"))
+        self.assertFalse(hasattr(diagram, "width"))
 
-        # Matches constructing and rendering with global Options set to the same values.
+        # format() returns a fresh SvgElement with the requested padding and options.
+        padded_custom = make_diagram().format(10, options=custom)
+        self.assertIsInstance(padded_custom, SvgElement)
+        self.assertNotEqual(padded_custom.toSvg(), custom_svg)
+
+        # Layout is measured lazily, so mutating global Options applies to existing diagrams too.
         for name in OPTION_NAMES:
             setattr(Options, name, getattr(custom, name))
+        self.assertEqual(diagram.toSvg(), custom_svg)
         debug_diagram = make_diagram()
         self.assertEqual(custom_svg, debug_diagram.toSvg())
         self.assertEqual(custom_standalone, debug_diagram.toStandalone())

@@ -58,7 +58,7 @@ The `Diagram()` constructor also optionally takes a `type` keyword argument:
 
     Diagrams default to being `"simple"`, but you can choose by passing `type="simple"` or `type="complex"`, or by using `ComplexDiagram(...)` directly.
 
-After constructing a Diagram, you can call `.format(*paddings, options=None)` on it, specifying 0-4 padding values (just like CSS) for some additional "breathing space" around the diagram (the paddings default to 20px).
+Diagram objects are pure AST nodes evaluated lazily at render time. Call `.format(*paddings, options=None)` to lay out a diagram without mutating it and return an `SvgElement` (supporting `.writeSvg(cb)`, `.toSvg()`, `.writeStandalone(cb, css=None)`, and `.toStandalone(css=None)`), specifying 0-4 CSS-style padding values (defaulting to 20px).
 
 Output methods on `Diagram` (and `.writeText()` / `.toText()` / `.toTextDiagram()` on any `DiagramItem`) also accept an optional `options: RailroadOptions | None = None` argument to override the shared `Options` without mutating global state:
 
