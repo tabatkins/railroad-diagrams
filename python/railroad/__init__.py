@@ -642,7 +642,7 @@ class ComplexDiagram(Diagram):
 
 class Sequence(DiagramMultiContainer):
     def __init__(self, *items: Node) -> None:
-        DiagramMultiContainer.__init__(self, "g", items)
+        DiagramMultiContainer.__init__(self, "g", items, {"class": "sequence"})
         self.needsSpace = True
         self.up = 0
         self.down = 0
@@ -696,7 +696,7 @@ class Stack(DiagramMultiContainer):
     def __init__(self, *items: Node) -> None:
         if not items:
             raise ValueError("Stack() must have at least one child.")
-        DiagramMultiContainer.__init__(self, "g", items)
+        DiagramMultiContainer.__init__(self, "g", items, {"class": "stack"})
         self.needsSpace = True
         self.width = max(
             item.width + (20 if item.needsSpace else 0) for item in self.items
@@ -821,7 +821,7 @@ class OptionalSequence(DiagramMultiContainer):
             return super().__new__(cls)
 
     def __init__(self, *items: Node):
-        DiagramMultiContainer.__init__(self, "g", items)
+        DiagramMultiContainer.__init__(self, "g", items, {"class": "optional-sequence"})
         self.needsSpace = False
         self.width = 0
         self.up = 0
@@ -1021,7 +1021,7 @@ class AlternatingSequence(DiagramMultiContainer):
         )
 
     def __init__(self, *items: Node):
-        DiagramMultiContainer.__init__(self, "g", items)
+        DiagramMultiContainer.__init__(self, "g", items, {"class": "alternating-sequence"})
         self.needsSpace = False
 
         arc = AR
@@ -1164,7 +1164,7 @@ class Choice(DiagramMultiContainer):
             raise TypeError("The first argument of Choice() must be an integer.")
         if default < 0 or default >= len(items):
             raise IndexError("The first argument of Choice() must be an index for one of the items.")
-        DiagramMultiContainer.__init__(self, "g", items)
+        DiagramMultiContainer.__init__(self, "g", items, {"class": "choice"})
         self.normal = default
         self.width = AR * 4 + max(item.width for item in self.items)
 
@@ -1346,7 +1346,7 @@ class MultipleChoice(DiagramMultiContainer):
             raise IndexError("The first argument of MultipleChoice() must be an index for one of the items.")
         if type not in ("any", "all"):
             raise ValueError("The second argument of MultipleChoice() must be 'any' or 'all'.")
-        DiagramMultiContainer.__init__(self, "g", items)
+        DiagramMultiContainer.__init__(self, "g", items, {"class": "multiple-choice"})
         self.normal = default
         self.type = type
         self.needsSpace = True
@@ -1495,7 +1495,7 @@ class HorizontalChoice(DiagramMultiContainer):
             return super().__new__(cls)
 
     def __init__(self, *items: Node):
-        DiagramMultiContainer.__init__(self, "g", items)
+        DiagramMultiContainer.__init__(self, "g", items, {"class": "horizontal-choice"})
         allButLast = self.items[:-1]
         middles = self.items[1:-1]
         first = self.items[0]
@@ -1728,7 +1728,7 @@ def Optional(item: Node, skip: SkipArg = False) -> Choice:
 
 class OneOrMore(DiagramItem):
     def __init__(self, item: Node, repeat: Node | None = None) -> None:
-        DiagramItem.__init__(self, "g")
+        DiagramItem.__init__(self, "g", {"class": "one-or-more"})
         self.item = wrapString(item)
         repeat = repeat or Skip()
         self.rep = wrapString(repeat)
@@ -1803,7 +1803,7 @@ def ZeroOrMore(item: Node, repeat: Node | None = None, skip: SkipArg = False) ->
 
 class Group(DiagramItem):
     def __init__(self, item: Node, label: Node | None = None) -> None:
-        DiagramItem.__init__(self, "g")
+        DiagramItem.__init__(self, "g", {"class": "group"})
         self.item = wrapString(item)
         self.label: DiagramItem | None
         if isinstance(label, DiagramItem):
@@ -1888,7 +1888,7 @@ class Start(DiagramItem):
     def __init__(self, type: str = "simple", label: str | None = None) -> None:
         if type not in ("simple", "complex"):
             raise ValueError(f"Start type must be 'simple' or 'complex', got {type!r}.")
-        DiagramItem.__init__(self, "g")
+        DiagramItem.__init__(self, "g", {"class": "start"})
         if label:
             self.width = max(20, len(label) * CHAR_WIDTH + 10)
         else:
@@ -1932,7 +1932,7 @@ class End(DiagramItem):
     def __init__(self, type: str = "simple") -> None:
         if type not in ("simple", "complex"):
             raise ValueError(f"End type must be 'simple' or 'complex', got {type!r}.")
-        DiagramItem.__init__(self, "path")
+        DiagramItem.__init__(self, "path", {"class": "end"})
         self.width = 20
         self.up = 10
         self.down = 10
@@ -2102,7 +2102,7 @@ class Comment(DiagramItem):
 
 class Skip(DiagramItem):
     def __init__(self) -> None:
-        DiagramItem.__init__(self, "g")
+        DiagramItem.__init__(self, "g", {"class": "skip"})
         self.width = 0
         self.up = 0
         self.down = 0
@@ -2129,7 +2129,7 @@ class Block(DiagramItem):
         down: float = 15,
         needsSpace: bool = True,
     ) -> None:
-        DiagramItem.__init__(self, "g")
+        DiagramItem.__init__(self, "g", {"class": "block"})
         self.width = width
         self.height = height
         self.up = up

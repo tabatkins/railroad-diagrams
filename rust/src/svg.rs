@@ -979,6 +979,7 @@ impl<'a> LayoutNode<'a> {
 
             (Node::Skip, _) => {
                 let mut g = SvgElement::new("g");
+                g.attr("class", "skip");
                 self.add_debug(&mut g, opts);
                 g.push(PathBuilder::new(x, y).right(width).into_element());
                 SvgNode::Element(g)
@@ -986,6 +987,7 @@ impl<'a> LayoutNode<'a> {
 
             (Node::Block(_), _) => {
                 let mut g = SvgElement::new("g");
+                g.attr("class", "block");
                 self.add_debug(&mut g, opts);
                 let (left_gap, right_gap) = determine_gaps(width, self.width, align);
                 g.push(PathBuilder::new(x, y).h(left_gap).into_element());
@@ -1007,6 +1009,7 @@ impl<'a> LayoutNode<'a> {
 
             (Node::Start(s), _) => {
                 let mut g = SvgElement::new("g");
+                g.attr("class", "start");
                 self.add_debug(&mut g, opts);
                 let path = PathBuilder::new(x, y - 10.0);
                 let path = match s.diagram_type {
@@ -1034,6 +1037,7 @@ impl<'a> LayoutNode<'a> {
 
             (Node::End(e), _) => {
                 let mut path = SvgElement::new("path");
+                path.attr("class", "end");
                 self.add_debug(&mut path, opts);
                 let d = match e.diagram_type {
                     DiagramType::Simple => format!(
@@ -1051,6 +1055,7 @@ impl<'a> LayoutNode<'a> {
 
             (Node::Sequence(_), LayoutDetail::Sequence { items }) => {
                 let mut g = SvgElement::new("g");
+                g.attr("class", "sequence");
                 self.add_debug(&mut g, opts);
                 let (left_gap, right_gap) = determine_gaps(width, self.width, align);
                 g.push(PathBuilder::new(x, y).h(left_gap).into_element());
@@ -1079,6 +1084,7 @@ impl<'a> LayoutNode<'a> {
 
             (Node::Stack(_), LayoutDetail::Stack { items }) => {
                 let mut g = SvgElement::new("g");
+                g.attr("class", "stack");
                 self.add_debug(&mut g, opts);
                 let (left_gap, right_gap) = determine_gaps(width, self.width, align);
                 g.push(PathBuilder::new(x, y).h(left_gap).into_element());
@@ -1121,6 +1127,7 @@ impl<'a> LayoutNode<'a> {
 
             (Node::OptionalSequence(_), LayoutDetail::OptionalSequence { items }) => {
                 let mut g = SvgElement::new("g");
+                g.attr("class", "optional-sequence");
                 self.add_debug(&mut g, opts);
                 let (left_gap, right_gap) = determine_gaps(width, self.width, align);
                 g.push(PathBuilder::new(x, y).right(left_gap).into_element());
@@ -1213,6 +1220,7 @@ impl<'a> LayoutNode<'a> {
 
             (Node::AlternatingSequence(_), LayoutDetail::AlternatingSequence { first, second }) => {
                 let mut g = SvgElement::new("g");
+                g.attr("class", "alternating-sequence");
                 self.add_debug(&mut g, opts);
                 let (left_gap, right_gap) = determine_gaps(width, self.width, align);
                 g.push(PathBuilder::new(x, y).right(left_gap).into_element());
@@ -1302,6 +1310,7 @@ impl<'a> LayoutNode<'a> {
                 },
             ) => {
                 let mut g = SvgElement::new("g");
+                g.attr("class", "choice");
                 self.add_debug(&mut g, opts);
                 let (left_gap, right_gap) = determine_gaps(width, self.width, align);
                 g.push(PathBuilder::new(x, y).h(left_gap).into_element());
@@ -1390,6 +1399,7 @@ impl<'a> LayoutNode<'a> {
                 },
             ) => {
                 let mut g = SvgElement::new("g");
+                g.attr("class", "multiple-choice");
                 self.add_debug(&mut g, opts);
                 let (left_gap, right_gap) = determine_gaps(width, self.width, align);
                 g.push(PathBuilder::new(x, y).h(left_gap).into_element());
@@ -1541,6 +1551,7 @@ impl<'a> LayoutNode<'a> {
                 },
             ) => {
                 let mut g = SvgElement::new("g");
+                g.attr("class", "horizontal-choice");
                 self.add_debug(&mut g, opts);
                 let (left_gap, right_gap) = determine_gaps(width, self.width, align);
                 g.push(PathBuilder::new(x, y).h(left_gap).into_element());
@@ -1651,6 +1662,7 @@ impl<'a> LayoutNode<'a> {
 
             (Node::OneOrMore(_), LayoutDetail::OneOrMore { item, repeat }) => {
                 let mut g = SvgElement::new("g");
+                g.attr("class", "one-or-more");
                 self.add_debug(&mut g, opts);
                 let (left_gap, right_gap) = determine_gaps(width, self.width, align);
                 g.push(PathBuilder::new(x, y).h(left_gap).into_element());
@@ -1700,6 +1712,7 @@ impl<'a> LayoutNode<'a> {
                 },
             ) => {
                 let mut g = SvgElement::new("g");
+                g.attr("class", "group");
                 self.add_debug(&mut g, opts);
                 let (left_gap, right_gap) = determine_gaps(width, self.width, align);
                 g.push(PathBuilder::new(x, y).h(left_gap).into_element());

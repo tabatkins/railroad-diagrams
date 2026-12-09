@@ -203,6 +203,43 @@ describe("SVG rendering and components", () => {
 		assert.throws(() => rr.End({ type: "invalid" }), RangeError);
 	});
 
+	it("tags every node wrapper element with its kebab-case class", () => {
+		const svg = rr.Diagram(
+			rr.Sequence("a", rr.NonTerminal("b")),
+			rr.Stack("c", "d"),
+			rr.OptionalSequence("e", "f"),
+			rr.AlternatingSequence("g", "h"),
+			rr.Choice(0, "i", "j"),
+			rr.MultipleChoice(0, "any", "k", "l"),
+			rr.HorizontalChoice("m", "n"),
+			rr.OneOrMore("o", rr.Comment("p")),
+			rr.Group("q", "lbl"),
+			rr.Skip(),
+			rr.Block(),
+		).toString();
+		for (const cls of [
+			"railroad-diagram",
+			"start",
+			"end",
+			"sequence",
+			"stack",
+			"optional-sequence",
+			"alternating-sequence",
+			"choice",
+			"multiple-choice",
+			"horizontal-choice",
+			"one-or-more",
+			"group",
+			"terminal",
+			"non-terminal",
+			"comment",
+			"skip",
+			"block",
+		]) {
+			assert.ok(svg.includes(`class="${cls}"`), `missing class ${cls}`);
+		}
+	});
+
 	it("walks all nodes including unlabeled Group without crashing", () => {
 		const d = rr.Diagram(
 			rr.Sequence("a", rr.Group(rr.OneOrMore("b", "c"), "grp")),

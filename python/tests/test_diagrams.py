@@ -238,6 +238,27 @@ class TestSvgRendering(OptionsResetTestCase):
         )
         root = ET.fromstring(d.toStandalone())
         self.assertEqual(root.tag, "{http://www.w3.org/2000/svg}svg")
+        classes = {el.attrib["class"] for el in root.iter() if "class" in el.attrib}
+        self.assertTrue(
+            {
+                "railroad-diagram",
+                "start",
+                "end",
+                "sequence",
+                "stack",
+                "optional-sequence",
+                "alternating-sequence",
+                "choice",
+                "multiple-choice",
+                "horizontal-choice",
+                "one-or-more",
+                "group",
+                "terminal",
+                "comment",
+                "skip",
+                "block",
+            }.issubset(classes)
+        )
 
     def test_walk_preorder_depth_first(self) -> None:
         d = Diagram(

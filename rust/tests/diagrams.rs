@@ -190,6 +190,29 @@ fn all_containers_and_multiple_choice() {
     assert!(standalone.starts_with("<svg "));
     assert!(standalone.contains("take one or more branches"));
     assert!(standalone.contains("take all branches"));
+    for cls in [
+        "railroad-diagram",
+        "start",
+        "end",
+        "sequence",
+        "stack",
+        "optional-sequence",
+        "alternating-sequence",
+        "choice",
+        "multiple-choice",
+        "horizontal-choice",
+        "one-or-more",
+        "group",
+        "terminal",
+        "comment",
+        "skip",
+        "block",
+    ] {
+        assert!(
+            standalone.contains(&format!("class=\"{cls}\"")),
+            "missing class {cls:?}"
+        );
+    }
 }
 
 #[test]

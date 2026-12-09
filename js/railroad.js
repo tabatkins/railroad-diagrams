@@ -394,7 +394,7 @@ funcs.ComplexDiagram = (...args)=>new ComplexDiagram(...args);
 
 export class Sequence extends DiagramMultiContainer {
 	constructor(...items) {
-		super('g', items);
+		super('g', items, {class: 'sequence'});
 		var numberOfItems = this.items.length;
 		this.needsSpace = true;
 		this.up = this.down = this.height = this.width = 0;
@@ -455,7 +455,7 @@ funcs.Sequence = (...args)=>new Sequence(...args);
 
 export class Stack extends DiagramMultiContainer {
 	constructor(...items) {
-		super('g', items);
+		super('g', items, {class: 'stack'});
 		if( items.length === 0 ) {
 			throw new RangeError("Stack() must have at least one child.");
 		}
@@ -595,7 +595,7 @@ funcs.Stack = (...args)=>new Stack(...args);
 
 export class OptionalSequence extends DiagramMultiContainer {
 	constructor(...items) {
-		super('g', items);
+		super('g', items, {class: 'optional-sequence'});
 		if( items.length === 0 ) {
 			throw new RangeError("OptionalSequence() must have at least one child.");
 		}
@@ -824,7 +824,7 @@ funcs.OptionalSequence = (...args)=>new OptionalSequence(...args);
 
 export class AlternatingSequence extends DiagramMultiContainer {
 	constructor(...items) {
-		super('g', items);
+		super('g', items, {class: 'alternating-sequence'});
 		if( items.length === 1 ) {
 			return new Sequence(...items);
 		}
@@ -963,7 +963,7 @@ funcs.AlternatingSequence = (...args)=>new AlternatingSequence(...args);
 
 export class Choice extends DiagramMultiContainer {
 	constructor(normal, ...items) {
-		super('g', items);
+		super('g', items, {class: 'choice'});
 		if( typeof normal !== "number" || normal !== Math.floor(normal) ) {
 			throw new TypeError("The first argument of Choice() must be an integer.");
 		} else if(normal < 0 || normal >= items.length) {
@@ -1180,7 +1180,7 @@ funcs.Choice = (...args)=>new Choice(...args);
 
 export class HorizontalChoice extends DiagramMultiContainer {
 	constructor(...items) {
-		super('g', items);
+		super('g', items, {class: 'horizontal-choice'});
 		if( items.length === 0 ) {
 			throw new RangeError("HorizontalChoice() must have at least one child.");
 		}
@@ -1448,7 +1448,7 @@ funcs.HorizontalChoice = (...args)=>new HorizontalChoice(...args);
 
 export class MultipleChoice extends DiagramMultiContainer {
 	constructor(normal, type, ...items) {
-		super('g', items);
+		super('g', items, {class: 'multiple-choice'});
 		if( typeof normal !== "number" || normal !== Math.floor(normal) ) {
 			throw new TypeError("The first argument of MultipleChoice() must be an integer.");
 		} else if(normal < 0 || normal >= items.length) {
@@ -1593,7 +1593,7 @@ funcs.Optional = (...args)=>new Optional(...args);
 
 export class OneOrMore extends DiagramItem {
 	constructor(item, rep) {
-		super('g');
+		super('g', {class: 'one-or-more'});
 		rep = rep || (new Skip());
 		this.item = wrapString(item);
 		this.rep = wrapString(rep);
@@ -1672,7 +1672,7 @@ funcs.ZeroOrMore = (...args)=>new ZeroOrMore(...args);
 
 export class Group extends DiagramItem {
 	constructor(item, label) {
-		super('g');
+		super('g', {class: 'group'});
 		this.item = wrapString(item);
 		this.label =
 			label instanceof DiagramItem
@@ -1753,7 +1753,7 @@ export class Start extends DiagramItem {
 		if(type !== "simple" && type !== "complex") {
 			throw new RangeError(`Start type must be 'simple' or 'complex', got '${type}'.`);
 		}
-		super('g');
+		super('g', {class: 'start'});
 		this.width = 20;
 		this.height = 0;
 		this.up = 10;
@@ -1809,7 +1809,7 @@ export class End extends DiagramItem {
 		if(type !== "simple" && type !== "complex") {
 			throw new RangeError(`End type must be 'simple' or 'complex', got '${type}'.`);
 		}
-		super('path');
+		super('path', {class: 'end'});
 		this.width = 20;
 		this.height = 0;
 		this.up = 10;
@@ -1968,7 +1968,7 @@ funcs.Comment = (...args)=>new Comment(...args);
 
 export class Skip extends DiagramItem {
 	constructor() {
-		super('g');
+		super('g', {class: 'skip'});
 		this.width = 0;
 		this.height = 0;
 		this.up = 0;
@@ -1993,7 +1993,7 @@ funcs.Skip = (...args)=>new Skip(...args);
 
 export class Block extends DiagramItem {
 	constructor({width=50, up=15, height=25, down=15, needsSpace=true}={}) {
-		super('g');
+		super('g', {class: 'block'});
 		this.width = width;
 		this.height = height;
 		this.up = up;
