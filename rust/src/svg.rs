@@ -844,7 +844,7 @@ impl<'a> LayoutNode<'a> {
         }
     }
 
-    fn format(&self, mut x: f64, mut y: f64, width: f64, opts: &Options) -> SvgNode {
+    fn layout(&self, mut x: f64, mut y: f64, width: f64, opts: &Options) -> SvgNode {
         let ar = opts.ar;
         let vs = opts.vs;
         let align = opts.internal_alignment;
@@ -1071,7 +1071,7 @@ impl<'a> LayoutNode<'a> {
                         g.push(PathBuilder::new(x, y).h(10.0).into_element());
                         x += 10.0;
                     }
-                    g.push(item.format(x, y, item.width, opts));
+                    g.push(item.layout(x, y, item.width, opts));
                     x += item.width;
                     y += item.height;
                     if item.needs_space && i < last {
@@ -1098,7 +1098,7 @@ impl<'a> LayoutNode<'a> {
                     self.width
                 };
                 for (i, item) in items.iter().enumerate() {
-                    g.push(item.format(x, y, inner_width, opts));
+                    g.push(item.layout(x, y, inner_width, opts));
                     x += inner_width;
                     y += item.height;
                     if i != items.len() - 1 {
@@ -1157,7 +1157,7 @@ impl<'a> LayoutNode<'a> {
                         );
                         // Straight line
                         g.push(PathBuilder::new(x, y).right(item_space + ar).into_element());
-                        g.push(item.format(x + item_space + ar, y, item.width, opts));
+                        g.push(item.layout(x + item_space + ar, y, item.width, opts));
                         x += item_width + ar;
                         y += item.height;
                     } else if i < last {
@@ -1172,7 +1172,7 @@ impl<'a> LayoutNode<'a> {
                         );
                         // Straight line
                         g.push(PathBuilder::new(x, y).right(ar * 2.0).into_element());
-                        g.push(item.format(x + ar * 2.0, y, item.width, opts));
+                        g.push(item.layout(x + ar * 2.0, y, item.width, opts));
                         g.push(
                             PathBuilder::new(x + item.width + ar * 2.0, y + item.height)
                                 .right(item_space + ar)
@@ -1195,7 +1195,7 @@ impl<'a> LayoutNode<'a> {
                     } else {
                         // Straight line
                         g.push(PathBuilder::new(x, y).right(ar * 2.0).into_element());
-                        g.push(item.format(x + ar * 2.0, y, item.width, opts));
+                        g.push(item.layout(x + ar * 2.0, y, item.width, opts));
                         g.push(
                             PathBuilder::new(x + ar * 2.0 + item.width, y + item.height)
                                 .right(item_space + ar)
@@ -1241,7 +1241,7 @@ impl<'a> LayoutNode<'a> {
                         .arc("wn", ar)
                         .into_element(),
                 );
-                g.push(first.format(x + 2.0 * ar, y - first_in, self.width - 4.0 * ar, opts));
+                g.push(first.layout(x + 2.0 * ar, y - first_in, self.width - 4.0 * ar, opts));
                 g.push(
                     PathBuilder::new(x + self.width - 2.0 * ar, y - first_out)
                         .arc("ne", ar)
@@ -1260,7 +1260,7 @@ impl<'a> LayoutNode<'a> {
                         .arc("ws", ar)
                         .into_element(),
                 );
-                g.push(second.format(x + 2.0 * ar, y + second_in, self.width - 4.0 * ar, opts));
+                g.push(second.layout(x + 2.0 * ar, y + second_in, self.width - 4.0 * ar, opts));
                 g.push(
                     PathBuilder::new(x + self.width - 2.0 * ar, y + second_out)
                         .arc("se", ar)
@@ -1337,7 +1337,7 @@ impl<'a> LayoutNode<'a> {
                             .arc("wn", ar)
                             .into_element(),
                     );
-                    g.push(item.format(x + ar * 2.0, y - distance_from_y, inner_width, opts));
+                    g.push(item.layout(x + ar * 2.0, y - distance_from_y, inner_width, opts));
                     g.push(
                         PathBuilder::new(
                             x + ar * 2.0 + inner_width,
@@ -1352,7 +1352,7 @@ impl<'a> LayoutNode<'a> {
 
                 // Straight-line path
                 g.push(PathBuilder::new(x, y).right(ar * 2.0).into_element());
-                g.push(default_item.format(x + ar * 2.0, y, inner_width, opts));
+                g.push(default_item.layout(x + ar * 2.0, y, inner_width, opts));
                 g.push(
                     PathBuilder::new(x + ar * 2.0 + inner_width, y + self.height)
                         .right(ar * 2.0)
@@ -1373,7 +1373,7 @@ impl<'a> LayoutNode<'a> {
                             .arc("ws", ar)
                             .into_element(),
                     );
-                    g.push(item.format(x + ar * 2.0, y + distance_from_y, inner_width, opts));
+                    g.push(item.layout(x + ar * 2.0, y + distance_from_y, inner_width, opts));
                     g.push(
                         PathBuilder::new(
                             x + ar * 2.0 + inner_width,
@@ -1424,7 +1424,7 @@ impl<'a> LayoutNode<'a> {
                                 .arc("wn", ar)
                                 .into_element(),
                         );
-                        g.push(item.format(x + 30.0 + ar, y - distance_from_y, *inner_width, opts));
+                        g.push(item.layout(x + 30.0 + ar, y - distance_from_y, *inner_width, opts));
                         g.push(
                             PathBuilder::new(
                                 x + 30.0 + ar + *inner_width,
@@ -1443,7 +1443,7 @@ impl<'a> LayoutNode<'a> {
 
                 // Straight-line path
                 g.push(PathBuilder::new(x + 30.0, y).right(ar).into_element());
-                g.push(default_item.format(x + 30.0 + ar, y, *inner_width, opts));
+                g.push(default_item.layout(x + 30.0 + ar, y, *inner_width, opts));
                 g.push(
                     PathBuilder::new(x + 30.0 + ar + *inner_width, y + self.height)
                         .right(ar)
@@ -1462,7 +1462,7 @@ impl<'a> LayoutNode<'a> {
                                 .arc("ws", ar)
                                 .into_element(),
                         );
-                        g.push(item.format(x + 30.0 + ar, y + distance_from_y, *inner_width, opts));
+                        g.push(item.layout(x + 30.0 + ar, y + distance_from_y, *inner_width, opts));
                         g.push(
                             PathBuilder::new(
                                 x + 30.0 + ar + *inner_width,
@@ -1617,7 +1617,7 @@ impl<'a> LayoutNode<'a> {
                     }
 
                     let item_width = item.width + if item.needs_space { 20.0 } else { 0.0 };
-                    g.push(item.format(x, y, item_width, opts));
+                    g.push(item.layout(x, y, item_width, opts));
                     x += item_width;
 
                     if i == items.len() - 1 {
@@ -1675,7 +1675,7 @@ impl<'a> LayoutNode<'a> {
 
                 // Draw item
                 g.push(PathBuilder::new(x, y).right(ar).into_element());
-                g.push(item.format(x + ar, y, self.width - ar * 2.0, opts));
+                g.push(item.layout(x + ar, y, self.width - ar * 2.0, opts));
                 g.push(
                     PathBuilder::new(x + self.width - ar, y + self.height)
                         .right(ar)
@@ -1691,7 +1691,7 @@ impl<'a> LayoutNode<'a> {
                         .arc("ws", ar)
                         .into_element(),
                 );
-                g.push(repeat.format(x + ar, y + distance_from_y, self.width - ar * 2.0, opts));
+                g.push(repeat.layout(x + ar, y + distance_from_y, self.width - ar * 2.0, opts));
                 g.push(
                     PathBuilder::new(x + self.width - ar, y + distance_from_y + repeat.height)
                         .arc("se", ar)
@@ -1733,9 +1733,9 @@ impl<'a> LayoutNode<'a> {
                     .attr("class", "group-box");
                 g.push(SvgNode::Element(rect));
 
-                g.push(item.format(x, y, self.width, opts));
+                g.push(item.layout(x, y, self.width, opts));
                 if let Some(lbl) = label {
-                    g.push(lbl.format(x, y - (*box_up + lbl.down + lbl.height), lbl.width, opts));
+                    g.push(lbl.layout(x, y - (*box_up + lbl.down + lbl.height), lbl.width, opts));
                 }
 
                 SvgNode::Element(g)
@@ -1797,7 +1797,7 @@ pub(crate) fn write_diagram_svg(
             g.push(PathBuilder::new(x, y).h(10.0).into_element());
             x += 10.0;
         }
-        g.push(item.format(x, y, item.width, opts));
+        g.push(item.layout(x, y, item.width, opts));
         x += item.width;
         y += item.height;
         if item.needs_space {
