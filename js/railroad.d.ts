@@ -51,7 +51,6 @@ export interface TextDiagramAlterOptions {
 
 export declare const Options: RailroadOptions;
 export declare const DEFAULT_STYLE: string;
-export declare const defaultCSS: string;
 
 export declare class SvgElement {
 	tagName: string;
@@ -93,7 +92,6 @@ export declare class Path {
 	arc(sweep: string): this;
 	arc_8(start: string, dir: "cw" | "ccw"): this;
 	l(x: number, y: number): this;
-	format(): this;
 	addTo(parent: SvgElement): this;
 	addTo(parent: Element): SVGElement;
 	toSVG(): SVGElement;

@@ -24,7 +24,6 @@ from .diagram import (
     Style,
     Terminal,
     ZeroOrMore,
-    doubleenumerate,
     wrapString,
 )
 from .options import Options, RailroadOptions
@@ -79,7 +78,6 @@ __all__ = [
     "ZeroOrMore",
     "detectSyntax",
     "determineGaps",
-    "doubleenumerate",
     "escapeAttr",
     "escapeHtml",
     "formatNum",

@@ -201,7 +201,6 @@ svg.railroad-diagram g.diagram-text:hover path.diagram-text {
 	fill: #eee;
 }
 `;
-export const defaultCSS = DEFAULT_STYLE;
 
 
 // ---------------------------------------------------------------------------
@@ -352,12 +351,6 @@ export class Path {
 	}
 	l(x, y) {
 		this.attrs.d += 'l'+x+' '+y;
-		return this;
-	}
-	format() {
-		// All paths in this library start/end horizontally.
-		// The extra .5 ensures a minor overlap, so there's no seams in bad rasterizers.
-		this.attrs.d += 'h.5';
 		return this;
 	}
 	addTo(parent) {

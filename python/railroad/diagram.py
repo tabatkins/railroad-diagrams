@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Generator
+from collections.abc import Callable
 from collections.abc import Sequence as Seq
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -14,12 +14,6 @@ type Node = str | DiagramItem
 type WriterF = Callable[[str], Any]
 type WalkerF = Callable[[DiagramItem], Any]
 type SkipArg = bool | Literal["skip"]
-
-
-def doubleenumerate[T](seq: Seq[T]) -> Generator[tuple[int, int, T], None, None]:
-    length = len(seq)
-    for i, item in enumerate(seq):
-        yield i, i - length, item
 
 
 def wrapString(value: Node) -> DiagramItem:
@@ -45,9 +39,6 @@ def _needsSpace(node: DiagramItem) -> bool:
 class DiagramItem:
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         raise NotImplementedError("Virtual")
-
-    def textDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
-        return self.toTextDiagram(options)
 
     def writeText(self, write: WriterF, options: RailroadOptions | None = None) -> None:
         write(self.toText(options))

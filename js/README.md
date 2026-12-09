@@ -65,7 +65,7 @@ The `Diagram` class also has a few methods:
 * `.walk(cb)` calls the `cb` function on the diagram, then on its child nodes, recursing down the tree (pre-order depth-first traversal). Use this if you want to inspect or sanitize nodes in the diagram.
 * `.format(paddingTop?, paddingRight?, paddingBottom?, paddingLeft?, options?)` lays out the Diagram without mutating it and returns a fresh `SvgElement` (supporting `.toString()`, `.toStandalone(style?)`, `.toSVG()`, and `.addTo(parent)`). Pass 0-4 paddings, interpreted just like the CSS `padding` property; these default to `20` if not specified.
 * `.toString(options?)` outputs the SVG of the diagram as a string, ready to be put into your HTML. This is *not* a standalone SVG file; it's intended to be embedded into HTML.
-* `.toStandalone(style?, options?)` outputs the SVG of the diagram as a standalone SVG document string. If `style` is omitted (`undefined`), `DEFAULT_STYLE` (aliased as `defaultCSS`) is embedded; pass a CSS string to customize it, or `""` to omit `<style>` altogether.
+* `.toStandalone(style?, options?)` outputs the SVG of the diagram as a standalone SVG document string. If `style` is omitted (`undefined`), `DEFAULT_STYLE` is embedded; pass a CSS string to customize it, or `""` to omit `<style>` altogether.
 * `.toSVG(options?)` outputs the diagram as an actual `<svg>` DOM element, ready for appending into a document (browser/DOM environments).
 * `.toText(options?)` outputs a text-mode diagram as a string (available on `Diagram` and any `DiagramItem` sub-component). Pass `{ TEXT_PARTS: TextDiagram.PARTS_ASCII }` (or assign `Options.TEXT_PARTS = TextDiagram.PARTS_ASCII`) to switch to pure ASCII characters.
 * `.toTextDiagram(options?)` returns the underlying `TextDiagram` object.

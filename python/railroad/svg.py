@@ -288,15 +288,8 @@ class Path:
             write(f' {name}="{escapeAttr(value)}"')
         write(" />\n")
 
-    def format(self) -> Path:
-        self.attrs["d"] += "h.5"
-        return self
-
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         return TextDiagram(0, 0, [])
-
-    def textDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
-        return self.toTextDiagram(options)
 
     def __repr__(self) -> str:
         return f"Path({self.x!r}, {self.y!r})"

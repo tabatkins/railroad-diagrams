@@ -7,7 +7,6 @@ import rr, {
 	Options,
 	RailroadOptions,
 	DEFAULT_STYLE,
-	defaultCSS,
 	DiagramItem,
 	SvgElement,
 	Style,
@@ -71,7 +70,7 @@ describe("SVG rendering and components", () => {
 		assert.ok(standalone.includes("<style>"));
 		assert.ok(standalone.includes("svg.railroad-diagram"));
 		assert.ok(standalone.includes("/*font-style: italic;*/"));
-		assert.ok(defaultCSS.includes("path.diagram-text"));
+		assert.ok(DEFAULT_STYLE.includes("path.diagram-text"));
 
 		// AST nodes hold no SVG attrs, and SvgElement.toStandalone() does not mutate its source element.
 		assert.equal("attrs" in d, false);
@@ -82,7 +81,7 @@ describe("SVG rendering and components", () => {
 		assert.ok(!d.toString().includes("<style>"));
 		assert.ok(!d.toString().includes("xmlns="));
 
-		// Custom CSS overrides defaultCSS.
+		// Custom CSS overrides DEFAULT_STYLE.
 		const custom = d.toStandalone("svg { fill: red; }");
 		assert.ok(custom.includes("svg { fill: red; }"));
 		assert.ok(!custom.includes("hsl(30,20%,95%)"));
@@ -295,7 +294,6 @@ describe("SVG rendering and components", () => {
 		assert.equal("children" in sample, false);
 		assert.equal("width" in sample, false);
 		assert.ok(sample.format() instanceof SvgElement);
-		assert.equal(DEFAULT_STYLE, defaultCSS);
 
 		const c = rr.Choice(1, "a", "b");
 		assert.equal(c.normal, 1);

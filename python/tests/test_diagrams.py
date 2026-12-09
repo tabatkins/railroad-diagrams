@@ -470,8 +470,8 @@ class TestSvgRendering(OptionsResetTestCase):
         self.assertEqual(mc.normal, 0)
         self.assertEqual(mc.default, 0)
 
-        # Sub-components support .toText(), .writeText(), .toTextDiagram(), and legacy .textDiagram().
-        self.assertEqual(c.toTextDiagram().lines, c.textDiagram().lines)
+        # Sub-components support .toText(), .writeText(), and .toTextDiagram().
+        self.assertTrue(c.toTextDiagram().lines)
         self.assertIn("a", c.toText())
         buf = io.StringIO()
         c.writeText(buf.write)

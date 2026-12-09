@@ -159,7 +159,7 @@ class TestTextDiagramRendering(OptionsResetTestCase):
         railroad.Options.ESCAPE_HTML = False
         for label in ("x", "ab", "Labeled Start"):
             for dtype in ("simple", "complex"):
-                start_td = Start(dtype, label=label).textDiagram()
+                start_td = Start(dtype, label=label).toTextDiagram()
                 self.assertIn(label, start_td.lines[0])
                 self.assertNotIn("─", start_td.lines[0])
 
