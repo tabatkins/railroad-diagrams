@@ -23,7 +23,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-          registry-url: "https://registry.npmjs.org"
       - name: Verify tag matches js/package.json and semver.txt
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -45,9 +44,6 @@ jobs:
         run: npm run typecheck
       - name: Publish to npm
         working-directory: js
-        env:
-          # Optional: if not using npm Trusted Publishing (OIDC), configure an NPM_TOKEN secret.
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             npm publish --dry-run --access public

@@ -236,7 +236,7 @@ tablish bugfix             # publish patch release (or `feature` / `break` / exp
 
 ### Publishing to npm
 
-* **Automated (recommended):** Pushing a `vX.Y.Z` tag (which `tablish` does automatically) triggers [.github/workflows/publish-npm.yml](.github/workflows/publish-npm.yml) to verify versions, run the JS test suite, and publish `js/` to npm. Configure [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/) for `railroad-diagrams` pointing at `publish-npm.yml` (or add an `NPM_TOKEN` repository secret).
+* **Automated (recommended):** Pushing a `vX.Y.Z` tag (which `tablish` does automatically) triggers [.github/workflows/publish-npm.yml](.github/workflows/publish-npm.yml) to verify versions, run the JS test suite and type check, and publish `js/` to npm via [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/) (configure `railroad-diagrams` on npmjs.com to point at `publish-npm.yml`).
 * **Manual local publish:** Run from `js/`:
 
 ```sh
