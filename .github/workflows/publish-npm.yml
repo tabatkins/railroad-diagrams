@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Run npm publish --dry-run instead of publishing"
+        description: "Run npm stage publish --dry-run instead of staging"
         type: boolean
         default: true
 
@@ -42,11 +42,11 @@ jobs:
       - name: Type-check JS declarations
         working-directory: js
         run: npm run typecheck
-      - name: Publish to npm
+      - name: Stage release on npm
         working-directory: js
         run: |
           if [ "${{ inputs.dry_run }}" = "true" ]; then
-            npm publish --dry-run --access public
+            npm stage publish --dry-run --access public
           else
-            npm publish --provenance --access public
+            npm stage publish --provenance --access public
           fi
