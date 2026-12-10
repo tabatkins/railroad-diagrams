@@ -1,6 +1,6 @@
 [package]
 name = "railroad-diagrams"
-version = "3.0.1"
+version = "4.0.0"
 edition = "2024"
 rust-version = "1.95"
 description = "Generate SVG and Unicode/ASCII text railroad syntax diagrams, like on JSON.org."

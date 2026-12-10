@@ -1,6 +1,6 @@
 {
   "name": "railroad-diagrams",
-  "version": "3.0.1",
+  "version": "4.0.0",
   "description": "A small JS+SVG library for drawing railroad syntax diagrams.",
   "type": "module",
   "main": "./index.js",
