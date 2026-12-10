@@ -6,7 +6,7 @@
   "main": "./index.js",
   "types": "./railroad.d.ts",
   "bin": {
-    "railroad-diagrams": "./cli.js"
+    "railroad-diagrams": "cli.js"
   },
   "exports": {
     ".": {

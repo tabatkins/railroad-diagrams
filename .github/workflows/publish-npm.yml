@@ -46,7 +46,7 @@ jobs:
         working-directory: js
         run: |
           if [ "${{ inputs.dry_run }}" = "true" ]; then
-            npm stage publish --dry-run --access public
+            npm stage publish --dry-run --access public --ignore-scripts
           else
-            npm stage publish --provenance --access public
+            npm stage publish --provenance --access public --ignore-scripts
           fi
