@@ -16,8 +16,10 @@ Installation
 Requires Python 3.12+.
 
 ```sh
-pip install railroad-diagrams
+uv add railroad-diagrams
 ```
+
+(Or with `pip`: `pip install railroad-diagrams`.)
 
 Diagrams
 --------

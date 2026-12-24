@@ -1,15 +1,15 @@
 [build-system]
-requires = ["setuptools>=77"]
-build-backend = "setuptools.build_meta"
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"
 
 [project]
 name = "railroad-diagrams"
-dynamic = ["version"]
+version = "4.0.0"
 description = "Generate SVG and Unicode/ASCII text railroad syntax diagrams, like on JSON.org."
 readme = "python/README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "kdl-py>=1.3.0",
+    "kdl-py>=1.3.0,<2.0.0",
 ]
 license = "MIT"
 license-files = ["LICENSE"]
@@ -39,54 +39,31 @@ Generator = "https://tabatkins.github.io/railroad-diagrams/generator.html"
 [project.scripts]
 railroad-diagrams = "railroad.__main__:main"
 
-[project.optional-dependencies]
+[dependency-groups]
 dev = [
-    "black",
-    "build",
-    "check-manifest",
-    "mypy",
-    "pylint",
-    "pytest",
-    "ruff>=0.12.0",
-    "twine",
+    "black>=26.12.0,<27.0.0",
+    "build>=1.6.1,<2.0.0",
+    "mypy>=2.5.0,<3.0.0",
+    "pylint>=4.2.1,<5.0.0",
+    "pytest>=9.2.0,<10.0.0",
+    "ruff>=0.17.8,<0.18.0",
+    "twine>=7.0.0,<8.0.0",
 ]
 
-[tool.setuptools.dynamic]
-version = { file = "semver.txt" }
+[tool.uv]
+add-bounds = "major"
 
-[tool.setuptools.packages.find]
-where = ["python"]
-include = ["railroad*"]
-
-[tool.setuptools.package-data]
-railroad = ["py.typed"]
-
-[tool.check-manifest]
-ignore = [
-    ".github",
-    ".github/*",
-    ".github/**/*",
-    ".gitattributes",
-    ".gitignore",
-    "docs",
-    "docs/*",
-    "docs/**/*",
-    "js",
-    "js/*",
-    "js/**/*",
-    "js/node_modules",
-    "js/node_modules/**/*",
-    "js/package-lock.json",
-    "lint",
-    "rust",
-    "rust/*",
-    "rust/**/*",
-    "TODO.md",
+[tool.uv.build-backend]
+module-name = "railroad"
+module-root = "python"
+source-include = [
+    "CHANGELOG.md",
+    "README.md",
+    "python/tests/**/*.py",
 ]
 
 [tool.tablish]
 project-name = "railroad-diagrams"
-semver-file = "semver.txt"
 
 [[tool.tablish.generated-files]]
 path = "js/package.json"

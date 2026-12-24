@@ -13,18 +13,21 @@ jobs:
         python-version: ["3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Set up uv (Python ${{ matrix.python-version }})
+        uses: astral-sh/setup-uv@v10.4.2
         with:
+          enable-cache: true
           python-version: ${{ matrix.python-version }}
       - name: Install package and dev tools
-        run: python -m pip install -e ".[dev]"
+        run: uv sync --locked
       - name: Run Python tests
-        run: pytest
+        run: uv run --no-sync pytest
       - name: Run Python linters
         run: |
-          ruff check python
-          mypy
-          check-manifest --no-build-isolation
+          uv run --no-sync ruff check python
+          uv run --no-sync mypy
+      - name: Build Python package
+        run: uv build
 
   javascript:
     runs-on: ubuntu-latest
@@ -85,8 +88,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
         with:
+          enable-cache: true
           python-version: "3.12"
       - uses: actions/setup-node@v4
         with:
@@ -94,9 +99,9 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
       - name: Install Python package
-        run: python -m pip install -e .
+        run: uv sync --locked --no-dev
       - name: Install JS dependencies
         working-directory: js
         run: npm install --no-package-lock
       - name: Verify Python, JS, and Rust parity
-        run: python python/tests/check_parity.py --require js --require rust
+        run: uv run --no-sync python python/tests/check_parity.py --require js --require rust

@@ -1,44 +1,26 @@
 #!/bin/sh
 set -eu
 
-echo "==> Verifying semver.txt matches js/package.json and rust/Cargo.toml..."
-python3 -c '
+uv sync --frozen --quiet
+
+echo "==> Verifying pyproject.toml version matches js/package.json and rust/Cargo.toml..."
+uv run --no-sync python -c '
 import json, pathlib, sys, tomllib
-semver = pathlib.Path("semver.txt").read_text(encoding="utf-8").strip()
+semver = tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
 pkg = json.loads(pathlib.Path("js/package.json").read_text(encoding="utf-8"))["version"]
 cargo = tomllib.loads(pathlib.Path("rust/Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
 if semver != pkg or semver != cargo:
-    sys.exit(f"Version mismatch: semver.txt={semver!r} vs js/package.json={pkg!r} vs rust/Cargo.toml={cargo!r}")
+    sys.exit(f"Version mismatch: pyproject.toml={semver!r} vs js/package.json={pkg!r} vs rust/Cargo.toml={cargo!r}")
 '
 
 echo "==> Running Python tests..."
-if python3 -m pytest --version >/dev/null 2>&1; then
-    python3 -m pytest
-else
-    echo "pytest not installed; falling back to unittest."
-    PYTHONPATH=python python3 -m unittest discover -s python/tests -v
-fi
+uv run --no-sync pytest
 
-if python3 -m ruff --version >/dev/null 2>&1; then
-    echo "==> Running ruff..."
-    python3 -m ruff check python
-else
-    echo "Skipping ruff (ruff not installed)."
-fi
+echo "==> Running ruff..."
+uv run --no-sync ruff check python
 
-if python3 -m mypy --version >/dev/null 2>&1; then
-    echo "==> Running mypy..."
-    python3 -m mypy
-else
-    echo "Skipping mypy (mypy not installed)."
-fi
-
-if python3 -m check_manifest --version >/dev/null 2>&1; then
-    echo "==> Running check-manifest..."
-    python3 -m check_manifest --no-build-isolation
-else
-    echo "Skipping check-manifest (check-manifest not installed)."
-fi
+echo "==> Running mypy..."
+uv run --no-sync mypy
 
 if command -v node >/dev/null 2>&1; then
     echo "==> Running JS tests..."
@@ -76,7 +58,7 @@ if command -v node >/dev/null 2>&1 || command -v cargo >/dev/null 2>&1; then
         echo "Skipping Rust parity check (cargo not found on PATH)."
     fi
     echo "==> Running cross-language parity check..."
-    PYTHONPATH=python python3 python/tests/check_parity.py
+    uv run --no-sync python python/tests/check_parity.py
 else
     echo "Skipping parity check (neither node nor cargo found on PATH)."
 fi

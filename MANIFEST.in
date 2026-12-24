@@ -1,7 +1,0 @@
-include CHANGELOG.md
-include LICENSE
-include README.md
-include semver.txt
-include python/README.md
-include python/railroad/py.typed
-recursive-include python/tests *.py

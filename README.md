@@ -210,15 +210,15 @@ railroad-diagrams/
 ├── js/              # JavaScript ESM package (`railroad-diagrams`), CSS, TypeScript defs, and node:test suite
 ├── rust/            # Rust crate (`railroad-diagrams`, MSRV 1.95+), CLI, and cargo test suite
 ├── docs/            # Interactive generator, examples, and documentation images
-├── pyproject.toml   # Python packaging, linting, and tablish release configuration
-├── semver.txt       # Shared version source of truth for PyPI, npm, and crates.io
+├── pyproject.toml   # Python packaging, linting, tablish config, and shared version source of truth
+├── uv.lock          # Locked Python dependencies for development and CI
 └── lint             # Local test, lint, and 3-way parity runner
 ```
 
 Development & Releasing
 -----------------------
 
-Run all local checks (Python tests/linters/manifest check, JS tests, Rust fmt/clippy/tests, and 3-way parity check):
+Python development and packaging use [`uv`](https://docs.astral.sh/uv/getting-started/installation/). Run `uv sync` to set up the local `.venv`, and run all local checks (Python tests/linters, JS tests, Rust fmt/clippy/tests, and 3-way parity check):
 
 ```sh
 ./lint
@@ -226,12 +226,12 @@ Run all local checks (Python tests/linters/manifest check, JS tests, Rust fmt/cl
 
 ### Publishing to PyPI (via `tablish`)
 
-Releases are managed with [`tablish`](https://github.com/tabatkins/tablish). Running `tablish` bumps `semver.txt`, automatically syncs `js/package.json` and `rust/Cargo.toml` to the same version, runs `./lint`, builds and uploads the Python package to PyPI, commits the version bump, creates an annotated `vX.Y.Z` git tag, and pushes with `--follow-tags`:
+Releases are managed with [`tablish`](https://github.com/tabatkins/tablish). Running `tablish` bumps `[project].version` in `pyproject.toml` (and keeps `uv.lock` in sync), automatically syncs `js/package.json` and `rust/Cargo.toml` to the same version, runs `./lint`, builds and uploads the Python package to PyPI, commits the version bump, creates an annotated `vX.Y.Z` git tag, and pushes with `--follow-tags`:
 
 ```sh
-tablish info               # inspect resolved publish settings
-tablish bugfix --dry-run   # preview a patch release without uploading or committing
-tablish bugfix             # publish patch release (or `feature` / `break` / explicit `X.Y.Z`)
+tablish info                       # inspect resolved publish settings
+tablish release bugfix --dry-run   # preview a patch release without uploading or committing
+tablish release bugfix             # publish patch release (or `feature` / `break` / explicit `X.Y.Z`)
 ```
 
 ### Publishing to npm

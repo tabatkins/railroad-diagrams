@@ -10,6 +10,7 @@ __pycache__/
 htmlcov/
 .idea
 *.iml
+/.venv
 /dist
 /build
 node_modules/
