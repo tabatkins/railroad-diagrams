@@ -8,6 +8,8 @@ Python, JavaScript, and Rust releases share a single synchronized version via `[
 
 ## [Unreleased]
 
+## [4.0.2] - 2026-12-25
+
 - **JS:** Raised minimum Node version to 22+ (dropping EOL Node 18/20), bumped `kdljs` to `^0.3.1` (including in `docs/generator.html`), and removed the now-unused `lodash-es` override.
 - **CI:** Updated the JS test matrix to Node 22, 24, and 26, and bumped `actions/checkout` and `actions/setup-node` to `v7`.
 
