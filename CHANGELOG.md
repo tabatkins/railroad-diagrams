@@ -8,10 +8,12 @@ Python, JavaScript, and Rust releases share a single synchronized version via `[
 
 ## [Unreleased]
 
-### Changed
+## [4.0.1] - 2026-12-25
 
 - **JS:** Normalized `bin["railroad-diagrams"]` in `js/package.json` from `"./cli.js"` to `"cli.js"` to eliminate npm's publish-time auto-correction warning.
 - **CI:** Switched `.github/workflows/publish-npm.yml` to staged publishing (`npm stage publish`) for 2FA-approved releases and passed `--ignore-scripts` during staging so `npm test` only runs once.
+- **build**: Switched the local project handling to uv and uv-build
+- **all**: Escape the contents of styles, so malicious diagrams can't escape the <style> element.
 
 ## [4.0.0] - 2026-12-10
 
