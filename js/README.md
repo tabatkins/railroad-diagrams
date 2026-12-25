@@ -13,7 +13,7 @@ and for more non-JS-specific information.)
 Installation
 ------------
 
-Install from npm (ES module, Node 18+ or browsers, includes TypeScript declarations):
+Install from npm (ES module, Node 22+ or browsers, includes TypeScript declarations):
 
 ```sh
 npm install railroad-diagrams
