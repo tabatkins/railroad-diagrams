@@ -93,6 +93,12 @@ def escapeHtml(val: str) -> str:
     return val.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+def _escapeStyle(val: str) -> str:
+    # CSS-escape `]]>` and `</` so stylesheet text cannot close the CDATA section
+    # (XML / HTML5 foreign content) or a `<style>` element (HTML raw-text parsers).
+    return val.replace("]]>", r"]]\>").replace("</", r"<\/")
+
+
 def determineGaps(
     outer: float, inner: float, options: RailroadOptions | None = None
 ) -> tuple[float, float]:
@@ -132,7 +138,7 @@ class SvgElement:
 
     def writeSvg(self, write: WriterF) -> None:
         if self._raw:
-            body = "".join(str(child) for child in self.children)
+            body = _escapeStyle("".join(str(child) for child in self.children))
             write(f"<{self.name}>/* <![CDATA[ */\n{body}\n/* ]]> */\n</{self.name}>\n")
             return
         write(f"<{self.name}")

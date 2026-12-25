@@ -338,6 +338,70 @@ fn subcomponent_text_and_inline_style() {
     assert_eq!(d.to_text(), diagram(["foo"]).to_text());
 }
 
+#[test]
+fn style_escaping_prevents_markup_injection() {
+    let cases = [
+        (
+            "]]></style><script>alert(1)</script>",
+            r"]]\><\/style><script>alert(1)<\/script>",
+        ),
+        (
+            "/* ]]> */<script>alert(1)</script><![CDATA[",
+            r"/* ]]\> */<script>alert(1)<\/script><![CDATA[",
+        ),
+        (
+            "]]]]><img src=x onerror=alert(1)>",
+            r"]]]]\><img src=x onerror=alert(1)>",
+        ),
+        (
+            "</style><script>1</script></STYLE ></StYlE/x></style\n></style\t></style\x0c></ style></svg><<//style>",
+            "<\\/style><script>1<\\/script><\\/STYLE ><\\/StYlE/x><\\/style\n><\\/style\t><\\/style\x0c><\\/ style><\\/svg><<\\//style>",
+        ),
+        (
+            r#"text::after { content: "\</style> \\</style> \]]> \\]]>"; }"#,
+            r#"text::after { content: "\<\/style> \\<\/style> \]]\> \\]]\>"; }"#,
+        ),
+        (
+            r#"text::after { content: "<\/style> ]]\>"; }"#,
+            r#"text::after { content: "<\/style> ]]\>"; }"#,
+        ),
+        ("", ""),
+        ("/* unclosed", "/* unclosed"),
+        ("trailing ]]", "trailing ]]"),
+        ("trailing <", "trailing <"),
+        (
+            "svg > g > path { fill: red; } g { & rect { fill: blue; } } @media (width < 600px) and (height <= 800px) { a[x=']'][y='1']>b { opacity: 1; } }",
+            "svg > g > path { fill: red; } g { & rect { fill: blue; } } @media (width < 600px) and (height <= 800px) { a[x=']'][y='1']>b { opacity: 1; } }",
+        ),
+    ];
+
+    for (css, expected_body) in cases {
+        let node = style(css);
+        assert_eq!(node.css, css);
+        assert!(!expected_body.contains("]]>"));
+        assert!(!expected_body.contains("</"));
+        let expected_block =
+            format!("<style>/* <![CDATA[ */\n{expected_body}\n/* ]]> */\n</style>\n");
+
+        let mut outputs = vec![diagram([Node::from("foo"), node.into()]).to_svg()];
+        if !css.is_empty() {
+            outputs.push(diagram(["foo"]).to_standalone_with(
+                Some(css),
+                &Options::default(),
+                Padding::default(),
+            ));
+        }
+        for svg in outputs {
+            assert!(
+                svg.contains(&expected_block),
+                "missing expected block for {css:?}"
+            );
+            assert_eq!(svg.matches("]]>").count(), 1);
+            assert_eq!(svg.to_ascii_lowercase().matches("</style").count(), 1);
+        }
+    }
+}
+
 trait DefaultTextExt {
     fn default_text(&self) -> String;
 }

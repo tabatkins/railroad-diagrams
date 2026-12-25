@@ -125,6 +125,16 @@ PARSER_PARITY_CASES: list[dict[str, str]] = [
         "syntax": "auto",
         "source": "T https://example.com\n",
     },
+    {
+        "name": "dsl-style-escaping",
+        "syntax": "dsl",
+        "source": "T: foo\nStyle: /* ]]> */</style><script>alert(1)</script>\n",
+    },
+    {
+        "name": "kdl-style-escaping",
+        "syntax": "kdl",
+        "source": 't "foo"\nstyle "]]\\u{3e}\\u{3c}/style><script>alert(1)</script>"\n',
+    },
 ]
 
 # Declarative specs executed identically in Python and JavaScript.
@@ -161,6 +171,19 @@ PARITY_CASES: list[dict[str, Any]] = [
     {"name": "labeled-start-short", "spec": ["Diagram", ["Start", "complex", "x"], "foo"]},
     {"name": "block", "spec": ["Diagram", ["Block", 40, 10, 20, 10, True]]},
     {"name": "inline-style", "spec": ["Diagram", "foo", ["Style", "svg { fill: none; }"]]},
+    {"name": "inline-style-empty", "spec": ["Diagram", "foo", ["Style", ""]]},
+    {
+        "name": "inline-style-escaping",
+        "spec": [
+            "Diagram",
+            "foo",
+            [
+                "Style",
+                "svg > path { fill: red; } @media (width < 600px) { g { & rect { fill: blue; } } }\n"
+                r'/* ]]]]> */</style></STYLE ></StYlE/x><script>1</script> "\</style> \]]>"',
+            ],
+        ],
+    },
     {
         "name": "leaf-attrs-and-escaping",
         "spec": [

@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import unittest
 import xml.etree.ElementTree as ET
+from html.parser import HTMLParser
 
 import railroad
 from railroad import (
@@ -411,6 +412,93 @@ class TestSvgRendering(OptionsResetTestCase):
         self.assertIn(" />", svg)
         self.assertNotIn(".0\"", svg)
         self.assertNotIn("h0.0", svg)
+
+    def test_style_escaping_prevents_markup_injection(self) -> None:
+        class TagRecorder(HTMLParser):
+            def __init__(self) -> None:
+                super().__init__()
+                self.tags: list[tuple[str, str]] = []
+
+            def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+                self.tags.append(("start", tag))
+
+            def handle_endtag(self, tag: str) -> None:
+                self.tags.append(("end", tag))
+
+        cases = [
+            (
+                "]]></style><script>alert(1)</script>",
+                r"]]\><\/style><script>alert(1)<\/script>",
+            ),
+            (
+                "/* ]]> */<script>alert(1)</script><![CDATA[",
+                r"/* ]]\> */<script>alert(1)<\/script><![CDATA[",
+            ),
+            (
+                "]]]]><img src=x onerror=alert(1)>",
+                r"]]]]\><img src=x onerror=alert(1)>",
+            ),
+            (
+                "</style><script>1</script></STYLE ></StYlE/x></style\n></style\t></ style></svg><<//style>",
+                "<\\/style><script>1<\\/script><\\/STYLE ><\\/StYlE/x><\\/style\n><\\/style\t><\\/ style><\\/svg><<\\//style>",
+            ),
+            (
+                "</style\f><script>1</script>",
+                "<\\/style\f><script>1<\\/script>",
+            ),
+            (
+                r'text::after { content: "\</style> \\</style> \]]> \\]]>"; }',
+                r'text::after { content: "\<\/style> \\<\/style> \]]\> \\]]\>"; }',
+            ),
+            (
+                r'text::after { content: "<\/style> ]]\>"; }',
+                r'text::after { content: "<\/style> ]]\>"; }',
+            ),
+            ("", ""),
+            ("/* unclosed", "/* unclosed"),
+            ("trailing ]]", "trailing ]]"),
+            ("trailing <", "trailing <"),
+            (
+                "svg > g > path { fill: red; } g { & rect { fill: blue; } } "
+                "@media (width < 600px) and (height <= 800px) { a[x=']'][y='1']>b { opacity: 1; } }",
+                "svg > g > path { fill: red; } g { & rect { fill: blue; } } "
+                "@media (width < 600px) and (height <= 800px) { a[x=']'][y='1']>b { opacity: 1; } }",
+            ),
+        ]
+
+        for css, expected_body in cases:
+            with self.subTest(css=css):
+                node = Style(css)
+                self.assertEqual(node.css, css)
+                expected_block = f"<style>/* <![CDATA[ */\n{expected_body}\n/* ]]> */\n</style>\n"
+                self.assertNotIn("]]>", expected_body)
+                self.assertNotIn("</", expected_body)
+
+                outputs = [Diagram("foo", node).toSvg()]
+                if css:
+                    outputs.append(Diagram("foo").toStandalone(css=css))
+
+                for svg in outputs:
+                    self.assertIn(expected_block, svg)
+                    self.assertEqual(svg.count("]]>"), 1)
+                    # U+000C (form feed) is disallowed in XML 1.0, so only parse it as HTML below.
+                    if "\f" not in css:
+                        root = ET.fromstring(svg)
+                        local_tags = [el.tag.rsplit("}", 1)[-1] for el in root.iter()]
+                        self.assertNotIn("script", local_tags)
+                        self.assertNotIn("img", local_tags)
+                        self.assertEqual(local_tags.count("style"), 1)
+                        style_el = next(el for el in root.iter() if el.tag.rsplit("}", 1)[-1] == "style")
+                        self.assertEqual(len(style_el), 0)
+                        self.assertEqual(style_el.text, f"/*  */\n{expected_body}\n/*  */\n")
+
+                    parser = TagRecorder()
+                    parser.feed(svg)
+                    parser.close()
+                    self.assertEqual(parser.tags.count(("start", "style")), 1)
+                    self.assertEqual(parser.tags.count(("end", "style")), 1)
+                    self.assertNotIn("script", [tag for _, tag in parser.tags])
+                    self.assertNotIn("img", [tag for _, tag in parser.tags])
 
     def test_reprs(self) -> None:
         items: list[DiagramItem] = [

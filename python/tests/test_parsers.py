@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from railroad import (
@@ -289,6 +290,20 @@ class ParserTests(unittest.TestCase):
         d3 = parseKdl('diagram type=complex { t a }')
         self.assertEqual(d1.toSvg(), d2.toSvg())
         self.assertEqual(d2.toSvg(), d3.toSvg())
+
+    def test_style_escaping_in_dsl_and_kdl(self) -> None:
+        expected = "<style>/* <![CDATA[ */\n]]\\><\\/style><script>alert(1)<\\/script>\n/* ]]> */\n</style>\n"
+        diagrams = [
+            parseDsl("Style: ]]></style><script>alert(1)</script>"),
+            parseKdl('style #"]]></style><script>alert(1)</script>"#'),
+            parseKdl(r'style "]]\u{3e}\u{3c}/style><script>alert(1)</script>"'),
+        ]
+        for d in diagrams:
+            svg = d.toSvg()
+            self.assertIn(expected, svg)
+            self.assertEqual(svg.count("]]>"), 1)
+            root = ET.fromstring(svg)
+            self.assertNotIn("script", [el.tag for el in root.iter()])
 
     def test_dsl_errors(self) -> None:
         badCases = [

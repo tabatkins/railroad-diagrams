@@ -414,6 +414,34 @@ fn kdl_without_feature_returns_clear_error() {
 }
 
 #[test]
+fn dsl_style_escaping() {
+    let expected =
+        "<style>/* <![CDATA[ */\n]]\\><\\/style><script>alert(1)<\\/script>\n/* ]]> */\n</style>\n";
+    let svg = parse_dsl("Style: ]]></style><script>alert(1)</script>")
+        .unwrap()
+        .to_svg();
+    assert!(svg.contains(expected));
+    assert_eq!(svg.matches("]]>").count(), 1);
+    assert_eq!(svg.to_ascii_lowercase().matches("</style").count(), 1);
+}
+
+#[cfg(feature = "kdl")]
+#[test]
+fn kdl_style_escaping() {
+    let expected =
+        "<style>/* <![CDATA[ */\n]]\\><\\/style><script>alert(1)<\\/script>\n/* ]]> */\n</style>\n";
+    for src in [
+        r##"style #"]]></style><script>alert(1)</script>"#"##,
+        r#"style "]]\u{3e}\u{3c}/style><script>alert(1)</script>""#,
+    ] {
+        let svg = parse_kdl(src).unwrap().to_svg();
+        assert!(svg.contains(expected), "unexpected SVG for {src:?}");
+        assert_eq!(svg.matches("]]>").count(), 1);
+        assert_eq!(svg.to_ascii_lowercase().matches("</style").count(), 1);
+    }
+}
+
+#[test]
 fn invalid_syntax_string() {
     assert!("unknown".parse::<Syntax>().is_err());
 }

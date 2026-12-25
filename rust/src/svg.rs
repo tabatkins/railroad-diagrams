@@ -107,6 +107,15 @@ fn write_escaped_html(val: &str, out: &mut impl fmt::Write) -> fmt::Result {
     Ok(())
 }
 
+fn write_escaped_style(val: &str, out: &mut impl fmt::Write) -> fmt::Result {
+    // CSS-escape `]]>` and `</` so stylesheet text cannot close the CDATA section
+    // (XML / HTML5 foreign content) or a `<style>` element (HTML raw-text parsers).
+    if !val.contains("]]>") && !val.contains("</") {
+        return out.write_str(val);
+    }
+    out.write_str(&val.replace("]]>", r"]]\>").replace("</", r"<\/"))
+}
+
 fn determine_gaps(outer: f64, inner: f64, align: Alignment) -> (f64, f64) {
     let diff = outer - inner;
     match align {
@@ -300,7 +309,9 @@ impl SvgElement {
                 SvgNode::Element(el) => el.write_svg(out)?,
                 SvgNode::Text(text) => write_escaped_html(text, out)?,
                 SvgNode::Style(css) => {
-                    write!(out, "<style>/* <![CDATA[ */\n{css}\n/* ]]> */\n</style>\n")?;
+                    out.write_str("<style>/* <![CDATA[ */\n")?;
+                    write_escaped_style(css, out)?;
+                    out.write_str("\n/* ]]> */\n</style>\n")?;
                 }
             }
         }

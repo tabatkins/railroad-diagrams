@@ -320,6 +320,87 @@ describe("SVG rendering and components", () => {
 		}
 	});
 
+	it("escapes style contents to prevent CDATA and </style> breakout", () => {
+		const cases = [
+			[
+				"]]></style><script>alert(1)</script>",
+				String.raw`]]\><\/style><script>alert(1)<\/script>`,
+			],
+			[
+				"/* ]]> */<script>alert(1)</script><![CDATA[",
+				String.raw`/* ]]\> */<script>alert(1)<\/script><![CDATA[`,
+			],
+			[
+				"]]]]><img src=x onerror=alert(1)>",
+				String.raw`]]]]\><img src=x onerror=alert(1)>`,
+			],
+			[
+				"</style><script>1</script></STYLE ></StYlE/x></style\n></style\t></style\f></ style></svg><<//style>",
+				"<\\/style><script>1<\\/script><\\/STYLE ><\\/StYlE/x><\\/style\n><\\/style\t><\\/style\f><\\/ style><\\/svg><<\\//style>",
+			],
+			[
+				String.raw`text::after { content: "\</style> \\</style> \]]> \\]]>"; }`,
+				String.raw`text::after { content: "\<\/style> \\<\/style> \]]\> \\]]\>"; }`,
+			],
+			[
+				String.raw`text::after { content: "<\/style> ]]\>"; }`,
+				String.raw`text::after { content: "<\/style> ]]\>"; }`,
+			],
+			["", ""],
+			["/* unclosed", "/* unclosed"],
+			["trailing ]]", "trailing ]]"],
+			["trailing <", "trailing <"],
+			[
+				"svg > g > path { fill: red; } g { & rect { fill: blue; } } @media (width < 600px) and (height <= 800px) { a[x=']'][y='1']>b { opacity: 1; } }",
+				"svg > g > path { fill: red; } g { & rect { fill: blue; } } @media (width < 600px) and (height <= 800px) { a[x=']'][y='1']>b { opacity: 1; } }",
+			],
+		];
+
+		for (const [css, expectedBody] of cases) {
+			const node = new Style(css);
+			assert.equal(node.css, css);
+			assert.ok(!expectedBody.includes("]]>"));
+			assert.ok(!expectedBody.includes("</"));
+			const expectedBlock = `<style>/* <![CDATA[ */\n${expectedBody}\n/* ]]> */\n</style>\n`;
+
+			const outputs = [rr.Diagram("foo", node).toString()];
+			if (css) {
+				outputs.push(rr.Diagram("foo").toStandalone(css));
+			}
+			for (const svg of outputs) {
+				assert.ok(svg.includes(expectedBlock), `missing expected block for ${JSON.stringify(css)}`);
+				assert.equal(svg.split("]]>").length - 1, 1);
+				assert.equal(svg.match(/<\/style/gi)?.length, 1);
+			}
+		}
+
+		// DOM toSVG() assigns raw CSS via textContent without parsing markup or escaping.
+		const hostile = "]]></style><script>alert(1)</script>";
+		const prevDocument = globalThis.document;
+		globalThis.document = {
+			createElementNS(_ns, tag) {
+				return {
+					tagName: tag,
+					attrs: {},
+					children: [],
+					textContent: "",
+					setAttribute(k, v) { this.attrs[k] = v; },
+					setAttributeNS(_ns2, k, v) { this.attrs[k] = v; },
+					appendChild(child) { this.children.push(child); return child; },
+				};
+			},
+		};
+		try {
+			const svgEl = rr.Diagram("foo", new Style(hostile)).toSVG();
+			const styleEl = svgEl.children[0].children.find(el => el.tagName === "style");
+			assert.ok(styleEl);
+			assert.equal(styleEl.textContent, hostile);
+			assert.deepEqual(styleEl.children, []);
+		} finally {
+			globalThis.document = prevDocument;
+		}
+	});
+
 	it("supports constructing and passing RailroadOptions without mutating global state", () => {
 		assert.ok(Options instanceof RailroadOptions);
 

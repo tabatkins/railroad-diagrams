@@ -241,7 +241,8 @@ export class SvgElement {
 	}
 	toString() {
 		if(this._raw) {
-			return `<${this.tagName}>/* <![CDATA[ */\n${this.children}\n/* ]]> */\n</${this.tagName}>\n`;
+			const body = Array.isArray(this.children) ? this.children.join('') : String(this.children);
+			return `<${this.tagName}>/* <![CDATA[ */\n${escapeStyle(body)}\n/* ]]> */\n</${this.tagName}>\n`;
 		}
 		var str = '<' + this.tagName;
 		var group = this.tagName == "g" || this.tagName == "svg";
@@ -2455,6 +2456,14 @@ function escapeHtml(string) {
 		.replaceAll('&', '&amp;')
 		.replaceAll('<', '&lt;')
 		.replaceAll('>', '&gt;');
+}
+
+function escapeStyle(string) {
+	// CSS-escape `]]>` and `</` so stylesheet text cannot close the CDATA section
+	// (XML / HTML5 foreign content) or a `<style>` element (HTML raw-text parsers).
+	return string
+		.replaceAll(']]>', ']]\\>')
+		.replaceAll('</', '<\\/');
 }
 
 function* enumerate(iter) {
