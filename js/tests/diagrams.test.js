@@ -318,7 +318,7 @@ describe("SVG rendering and components", () => {
 
 		const cliPath = fileURLToPath(new URL("../cli.js", import.meta.url));
 		for (const mode of ["svg", "standalone", "unicode", "ascii"]) {
-			const out = execFileSync(process.execPath, [cliPath, mode, "-e", 'Diagram("foo", Choice(0, "bar", "baz"))'], {
+			const out = execFileSync(process.execPath, [cliPath, mode, "-e", "T: foo\nChoice: 0\n\tT: bar\n\tT: baz"], {
 				encoding: "utf8",
 			});
 			assert.ok(out.trim().length > 0);
@@ -326,6 +326,24 @@ describe("SVG rendering and components", () => {
 				assert.match(out, /^<svg /);
 			}
 		}
+		const kdlOut = execFileSync(process.execPath, [cliPath, "svg", "-e", 't "foo"; choice 0 { t bar; t baz }'], {
+			encoding: "utf8",
+		});
+		assert.equal(kdlOut, rr.Diagram("foo", rr.Choice(0, "bar", "baz")).toString());
+		assert.throws(
+			() =>
+				execFileSync(process.execPath, [cliPath, "svg", "-s", "expr", "-e", 'Diagram("foo")'], {
+					encoding: "utf8",
+					stdio: ["ignore", "pipe", "pipe"],
+				}),
+			/Unknown syntax 'expr'/,
+		);
+		assert.throws(() =>
+			execFileSync(process.execPath, [cliPath, "svg", "-e", 'Diagram("foo")'], {
+				encoding: "utf8",
+				stdio: ["ignore", "pipe", "pipe"],
+			}),
+		);
 
 		const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 		for (const flag of ["-V", "--version"]) {

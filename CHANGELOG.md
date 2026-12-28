@@ -10,6 +10,8 @@ Python, JavaScript, and Rust releases share a single synchronized version via `[
 
 - Add a --version/-V flag to the CLI
 - Only allow http/https schemes on links by default (bad links stay as text, putting the disallowed url into a 'data-bad-url' attribute). Added ALLOWED_SCHEMES/allowed_schemes config to allowlist additional schemes. Relative or fragment links always remain valid.
+- The interactive widget no longer accepts *full* arbitrary JS; instead, it manually parses a limited subset of JS (enough to handle every test in the suite and a reasonable amount of further syntax), so no more arbitrary JS execution.
+- JS/Python CLI no longer accepts raw code as an expr syntax, only the Bikeshed and KDL syntaxes. If you want to write raw code on the command line, use the standard tools for that, importing the module instead.
 
 ## [4.0.2] - 2026-12-25
 

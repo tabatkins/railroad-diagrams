@@ -742,7 +742,7 @@ class TestSvgRendering(OptionsResetTestCase):
             orig = sys.stdout
             try:
                 sys.stdout = buf
-                rc = cli_main([mode, "-e", 'Diagram("foo", Choice(0, "bar", "baz"))'])
+                rc = cli_main([mode, "-e", "T: foo\nChoice: 0\n\tT: bar\n\tT: baz"])
             finally:
                 sys.stdout = orig
             self.assertEqual(rc, 0)
@@ -751,6 +751,17 @@ class TestSvgRendering(OptionsResetTestCase):
             if mode in ("svg", "standalone"):
                 ET.fromstring(out)
             del old_stdout
+
+        kdl_buf = io.StringIO()
+        with contextlib.redirect_stdout(kdl_buf):
+            self.assertEqual(cli_main(["svg", "-e", 't "foo"; choice 0 { t bar; t baz }']), 0)
+        self.assertEqual(kdl_buf.getvalue(), Diagram("foo", Choice(0, "bar", "baz")).toSvg())
+
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
+            cli_main(["svg", "-s", "expr", "-e", 'Diagram("foo")'])
+        self.assertEqual(ctx.exception.code, 2)
+        with self.assertRaises(railroad.ParseError):
+            cli_main(["svg", "-e", 'Diagram("foo")'])
 
     def test_cli_version(self) -> None:
         repoRoot = Path(__file__).resolve().parents[2]

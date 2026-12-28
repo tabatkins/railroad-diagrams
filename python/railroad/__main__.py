@@ -1,4 +1,4 @@
-"""Simple CLI for rendering a railroad diagram expression from the command line."""
+"""CLI for rendering railroad diagrams from Bikeshed DSL or KDL 2.0 to SVG or text."""
 
 from __future__ import annotations
 
@@ -72,7 +72,7 @@ def _getVersion() -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m railroad",
-        description="Render a railroad diagram expression to SVG or text.",
+        description="Render a Bikeshed DSL or KDL 2.0 railroad diagram to SVG or text.",
     )
     parser.add_argument(
         "mode",
@@ -84,9 +84,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "-s",
         "--syntax",
-        default="expr",
-        choices=["expr", "auto", "dsl", "kdl"],
-        help="Input syntax (default: expr).",
+        default="auto",
+        choices=["auto", "dsl", "kdl"],
+        help="Input syntax (default: auto).",
     )
     parser.add_argument(
         "-e",
@@ -106,13 +106,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     source = args.expr if args.expr is not None else sys.stdin.read()
-    if args.syntax == "expr":
-        namespace = {name: getattr(railroad, name) for name in railroad.__all__}
-        diagram = eval(source, {"__builtins__": {}}, namespace)  # noqa: S307
-        if not isinstance(diagram, railroad.Diagram):
-            raise TypeError(f"Expression must evaluate to a Diagram, got {type(diagram).__name__}.")
-    else:
-        diagram = railroad.parse(source, syntax=args.syntax)
+    diagram = railroad.parse(source, syntax=args.syntax)
 
     if args.mode == "svg":
         diagram.writeSvg(sys.stdout.write)

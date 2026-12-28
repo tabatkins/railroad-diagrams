@@ -73,14 +73,13 @@ Output methods on `Diagram` (and `.writeText()` / `.toText()` / `.toTextDiagram(
 CLI
 ---
 
-You can also render diagrams from the command line via `railroad-diagrams` (or `python -m railroad`), accepting Python expressions (default), Bikeshed's indentation DSL (`-s dsl`), KDL 2.0 (`-s kdl`), or auto-detected DSL/KDL (`-s auto`):
+You can also render diagrams from the command line via `railroad-diagrams` (or `python -m railroad`), accepting Bikeshed's indentation DSL (`-s dsl`), KDL 2.0 (`-s kdl`), or auto-detected DSL/KDL (`-s auto`, the default):
 
 ```sh
-railroad-diagrams svg -e 'Diagram("foo", Choice(0, "bar", "baz"))'
-railroad-diagrams unicode -s dsl -e 'Choice: 0
+railroad-diagrams svg -e 'Choice: 0
 	T: bar
 	T: baz'
-railroad-diagrams svg -s kdl -e 'choice 0 { t bar; t baz }'
+railroad-diagrams unicode -s kdl -e 'choice 0 { t bar; t baz }'
 ```
 
 Parsing Text Syntaxes (DSL & KDL 2.0)

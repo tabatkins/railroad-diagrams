@@ -1,20 +1,20 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
-import rr, { Diagram, TextDiagram, parse } from "./index.js";
+import { TextDiagram, parse } from "./index.js";
 
 const MODES = new Set(["svg", "standalone", "unicode", "ascii"]);
-const SYNTAXES = new Set(["expr", "auto", "dsl", "kdl"]);
+const SYNTAXES = new Set(["auto", "dsl", "kdl"]);
 
 function printUsage(stream = process.stderr) {
 	stream.write(
-		"Usage: railroad-diagrams [svg|standalone|unicode|ascii] [-s expr|auto|dsl|kdl] [-e SOURCE]\n" +
+		"Usage: railroad-diagrams [svg|standalone|unicode|ascii] [-s auto|dsl|kdl] [-e SOURCE]\n" +
 			"\n" +
-			"Render a railroad diagram expression, Bikeshed DSL, or KDL 2.0 source to SVG or text.\n" +
+			"Render a Bikeshed DSL or KDL 2.0 railroad diagram to SVG or text.\n" +
 			"Reads from stdin if -e/--expr is omitted.\n" +
 			"\n" +
 			"Options:\n" +
-			"  -s, --syntax SYNTAX  Input syntax (default: expr).\n" +
+			"  -s, --syntax SYNTAX  Input syntax (default: auto).\n" +
 			"  -e, --expr SOURCE    Diagram source string (reads from stdin if omitted).\n" +
 			"  -V, --version        Show version and exit.\n" +
 			"  -h, --help           Show this help message and exit.\n",
@@ -23,7 +23,7 @@ function printUsage(stream = process.stderr) {
 
 export function runCli(argv = process.argv.slice(2), stdin = null) {
 	let mode = "svg";
-	let syntax = "expr";
+	let syntax = "auto";
 	let expr = null;
 	let modeSet = false;
 
@@ -42,11 +42,11 @@ export function runCli(argv = process.argv.slice(2), stdin = null) {
 			}
 			syntax = argv[++i];
 			if (!SYNTAXES.has(syntax)) {
-				throw new Error(`Unknown syntax '${syntax}'; expected expr, auto, dsl, or kdl.`);
+				throw new Error(`Unknown syntax '${syntax}'; expected auto, dsl, or kdl.`);
 			}
 		} else if (arg === "-e" || arg === "--expr") {
 			if (i + 1 >= argv.length) {
-				throw new Error(`${arg} requires an expression argument.`);
+				throw new Error(`${arg} requires a source argument.`);
 			}
 			expr = argv[++i];
 		} else if (!modeSet && MODES.has(arg)) {
@@ -58,18 +58,7 @@ export function runCli(argv = process.argv.slice(2), stdin = null) {
 	}
 
 	const source = expr !== null ? expr : (stdin !== null ? stdin : fs.readFileSync(0, "utf8"));
-	let diagram;
-	if (syntax === "expr") {
-		const argNames = Object.keys(rr);
-		const argValues = Object.values(rr);
-		const fn = new Function(...argNames, `"use strict"; return (${source});`);
-		diagram = fn(...argValues);
-		if (!(diagram instanceof Diagram)) {
-			throw new TypeError("Expression must evaluate to a Diagram.");
-		}
-	} else {
-		diagram = parse(source, syntax);
-	}
+	const diagram = parse(source, syntax);
 
 	if (mode === "svg") {
 		process.stdout.write(diagram.toString());

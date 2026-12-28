@@ -74,10 +74,12 @@ The `Diagram` class also has a few methods:
 CLI
 ---
 
-You can also render diagrams from the command line via `npx railroad-diagrams` (or `node cli.js`), accepting JavaScript expressions (default), Bikeshed's indentation DSL (`-s dsl`), KDL 2.0 (`-s kdl`), or auto-detected DSL/KDL (`-s auto`):
+You can also render diagrams from the command line via `npx railroad-diagrams` (or `node cli.js`), accepting Bikeshed's indentation DSL (`-s dsl`), KDL 2.0 (`-s kdl`), or auto-detected DSL/KDL (`-s auto`, the default):
 
 ```sh
-npx railroad-diagrams svg -e 'Diagram("foo", Choice(0, "bar", "baz"))'
+npx railroad-diagrams svg -e 'Choice: 0
+	T: bar
+	T: baz'
 npx railroad-diagrams unicode -s kdl -e 'choice 0 { t bar; t baz }'
 ```
 
