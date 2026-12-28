@@ -165,6 +165,79 @@ describe("SVG rendering and components", () => {
 		}
 	});
 
+	it("coerces leaf titles, escapes non-element SvgElement children, and stringifies href once", () => {
+		for (const make of [rr.Terminal, rr.NonTerminal, rr.Comment]) {
+			const arrNode = make("x", { title: ["<b>hi & bye</b>"] });
+			assert.equal(arrNode.title, "<b>hi & bye</b>");
+			const svg = rr.Diagram(arrNode).toString();
+			assert.ok(svg.includes("<title>&lt;b&gt;hi &amp; bye&lt;/b&gt;</title>"));
+			assert.ok(!svg.includes("<b>"));
+
+			const numNode = make("x", { title: 123 });
+			assert.equal(numNode.title, "123");
+			assert.ok(rr.Diagram(numNode).toString().includes("<title>123</title>"));
+
+			const nullNode = make("x", { title: null });
+			assert.equal(nullNode.title, null);
+			assert.ok(!rr.Diagram(nullNode).toString().includes("<title>"));
+
+			const undefNode = make("x", { title: undefined });
+			assert.equal(undefNode.title, undefined);
+			assert.ok(!rr.Diagram(undefNode).toString().includes("<title>"));
+
+			// Post-construction mutation is still coerced and escaped.
+			const mutated = make("x");
+			mutated.title = [new SvgElement("b", {}, "raw")];
+			const mutatedSvg = rr.Diagram(mutated).toString();
+			assert.ok(!mutatedSvg.includes("<b>"));
+			assert.ok(mutatedSvg.includes("&lt;b&gt;raw&lt;/b&gt;"));
+		}
+
+		const mixed = new SvgElement("title", {}, ["<b>hi</b>", 42, new SvgElement("tspan", {}, "<ok>")]);
+		assert.equal(mixed.toString(), "<title>&lt;b&gt;hi&lt;/b&gt;42<tspan>&lt;ok&gt;</tspan>\n</title>\n");
+
+		const prevDocument = globalThis.document;
+		globalThis.document = {
+			createElementNS(_ns, tag) {
+				return {
+					tagName: tag,
+					children: [],
+					textContent: "",
+					setAttribute() {},
+					setAttributeNS() {},
+					appendChild(child) {
+						this.children.push(child);
+						return child;
+					},
+				};
+			},
+			createTextNode(text) {
+				return { nodeType: 3, text };
+			},
+		};
+		try {
+			const dom = mixed.toSVG();
+			assert.deepEqual(dom.children[0], { nodeType: 3, text: "<b>hi</b>" });
+			assert.deepEqual(dom.children[1], { nodeType: 3, text: "42" });
+			assert.equal(dom.children[2].tagName, "tspan");
+			assert.equal(dom.children[2].textContent, "<ok>");
+		} finally {
+			globalThis.document = prevDocument;
+		}
+
+		let calls = 0;
+		const statefulHref = {
+			toString() {
+				calls++;
+				return calls === 1 ? "https://example.com" : "javascript:alert(1)";
+			},
+		};
+		const hrefSvg = rr.Diagram(rr.Terminal("x", { href: statefulHref })).toString();
+		assert.equal(calls, 1);
+		assert.ok(hrefSvg.includes('xlink:href="https://example.com"'));
+		assert.ok(!hrefSvg.includes("javascript:"));
+	});
+
 	it("respects Block options including needsSpace", () => {
 		const b = new Block({ width: 60, up: 20, height: 10, down: 15, needsSpace: false });
 		assert.equal(b.width, 60);

@@ -239,7 +239,11 @@ export class SvgElement {
 			el.textContent = this.children;
 		} else {
 			for(const child of this.children) {
-				el.appendChild(child.toSVG());
+				if(child instanceof SvgElement || child instanceof Path) {
+					el.appendChild(child.toSVG());
+				} else {
+					el.appendChild(document.createTextNode(String(child)));
+				}
 			}
 		}
 		return el;
@@ -263,7 +267,11 @@ export class SvgElement {
 			str += escapeHtml(this.children);
 		} else {
 			for(const child of this.children) {
-				str += child;
+				if(child instanceof SvgElement || child instanceof Path) {
+					str += child.toString();
+				} else {
+					str += escapeHtml(String(child));
+				}
 			}
 		}
 		str += '</' + this.tagName + '>\n';
@@ -1215,7 +1223,7 @@ export class Terminal extends DiagramItem {
 		super();
 		this.text = ""+text;
 		this.href = href;
-		this.title = title;
+		this.title = title != null ? String(title) : title;
 		this.cls = cls;
 	}
 	toTextDiagram(options) {
@@ -1231,7 +1239,7 @@ export class NonTerminal extends DiagramItem {
 		super();
 		this.text = ""+text;
 		this.href = href;
-		this.title = title;
+		this.title = title != null ? String(title) : title;
 		this.cls = cls;
 	}
 	toTextDiagram(options) {
@@ -1247,7 +1255,7 @@ export class Comment extends DiagramItem {
 		super();
 		this.text = ""+text;
 		this.href = href;
-		this.title = title;
+		this.title = title != null ? String(title) : title;
 		this.cls = cls;
 	}
 	toTextDiagram() {
@@ -1943,7 +1951,7 @@ function layoutNode(m, x, y, width, opts) {
 		new SvgElement('rect', {x, y: y - 11, width: m.width, height: m.up + m.down, rx: 10, ry: 10}).addTo(el);
 		const text = new SvgElement('text', {x: x + m.width / 2, y: y + 4}, node.text);
 		addLeafText(el, text, node.href, opts);
-		if(node.title) new SvgElement('title', {}, node.title).addTo(el);
+		if(node.title) new SvgElement('title', {}, String(node.title)).addTo(el);
 		return el;
 	}
 	if(node instanceof NonTerminal) {
@@ -1956,7 +1964,7 @@ function layoutNode(m, x, y, width, opts) {
 		new SvgElement('rect', {x, y: y - 11, width: m.width, height: m.up + m.down}).addTo(el);
 		const text = new SvgElement('text', {x: x + m.width / 2, y: y + 4}, node.text);
 		addLeafText(el, text, node.href, opts);
-		if(node.title) new SvgElement('title', {}, node.title).addTo(el);
+		if(node.title) new SvgElement('title', {}, String(node.title)).addTo(el);
 		return el;
 	}
 	if(node instanceof Comment) {
@@ -1968,7 +1976,7 @@ function layoutNode(m, x, y, width, opts) {
 		x += gaps[0];
 		const text = new SvgElement('text', {x: x + m.width / 2, y: y + 5, class: 'comment'}, node.text);
 		addLeafText(el, text, node.href, opts);
-		if(node.title) new SvgElement('title', {}, node.title).addTo(el);
+		if(node.title) new SvgElement('title', {}, String(node.title)).addTo(el);
 		return el;
 	}
 	if(node instanceof Skip) {
@@ -2542,11 +2550,12 @@ function escapeUrl(val) {
 
 function addLeafText(el, text, href, opts) {
 	if(href) {
-		if(isAllowedHref(href, opts.ALLOWED_SCHEMES)) {
-			new SvgElement('a', {'xlink:href': escapeUrl(href)}, [text]).addTo(el);
+		const rawHref = String(href);
+		if(isAllowedHref(rawHref, opts.ALLOWED_SCHEMES)) {
+			new SvgElement('a', {'xlink:href': escapeUrl(rawHref)}, [text]).addTo(el);
 			return;
 		}
-		text.attrs['data-bad-url'] = sanitizeXmlText(href);
+		text.attrs['data-bad-url'] = sanitizeXmlText(rawHref);
 	}
 	text.addTo(el);
 }

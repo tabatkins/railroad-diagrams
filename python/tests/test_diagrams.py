@@ -174,6 +174,43 @@ class TestSvgRendering(OptionsResetTestCase):
         titles = [el.text for el in root.findall(".//svg:title", ns)]
         self.assertEqual(titles, ["term tip", "nt tip", "comment tip"])
 
+    def test_leaf_title_and_svg_element_text_coercion(self) -> None:
+        for cls in (Terminal, NonTerminal, Comment):
+            el_node = cls("x", title=SvgElement("b", text="hi"))  # type: ignore[arg-type]
+            self.assertEqual(el_node.title, "<b>hi</b>\n")
+            svg = Diagram(el_node).toSvg()
+            self.assertNotIn("<b>", svg)
+            self.assertIn("<title>&lt;b&gt;hi&lt;/b&gt;\n</title>", svg)
+
+            list_node = cls("x", title=["<b>hi</b>"])  # type: ignore[arg-type]
+            list_svg = Diagram(list_node).toSvg()
+            self.assertNotIn("<b>", list_svg)
+            self.assertIn("&lt;b&gt;hi&lt;/b&gt;", list_svg)
+
+            num_node = cls("x", title=123)  # type: ignore[arg-type]
+            self.assertEqual(num_node.title, "123")
+            self.assertIn("<title>123</title>", Diagram(num_node).toSvg())
+
+            none_node = cls("x", title=None)
+            self.assertIsNone(none_node.title)
+            self.assertNotIn("<title", Diagram(none_node).toSvg())
+
+            mutated = cls("x")
+            mutated.title = SvgElement("b", text="raw")  # type: ignore[assignment]
+            mutated_svg = Diagram(mutated).toSvg()
+            self.assertNotIn("<b>", mutated_svg)
+            self.assertIn("<title>&lt;b&gt;raw&lt;/b&gt;\n</title>", mutated_svg)
+
+        self.assertEqual(SvgElement("title", text=None).toSvg(), "<title />\n")
+        self.assertEqual(SvgElement("title", text="").toSvg(), "<title />\n")
+        self.assertEqual(
+            SvgElement("title", text=SvgElement("b", text="hi")).toSvg(),  # type: ignore[arg-type]
+            "<title>&lt;b&gt;hi&lt;/b&gt;\n</title>\n",
+        )
+        mixed = SvgElement("title")
+        mixed.children = ["<b>hi</b>", 42, SvgElement("tspan", text="<ok>")]  # type: ignore[list-item]
+        self.assertEqual(mixed.toSvg(), "<title>&lt;b&gt;hi&lt;/b&gt;42<tspan>&lt;ok&gt;</tspan>\n</title>\n")
+
     def test_default_leaf_classes_have_no_trailing_space(self) -> None:
         d = Diagram(Terminal("a"), NonTerminal("b"), Comment("c"))
         svg = d.toSvg()

@@ -198,7 +198,7 @@ class SvgElement:
     ) -> None:
         self.name = name
         self.attrs: AttrsT = dict(attrs) if attrs else {}
-        self.children: list[SvgChild] = [text] if text else []
+        self.children: list[SvgChild] = [str(text)] if text is not None and text != "" else []
         self._raw = _raw
 
     @classmethod
@@ -227,7 +227,7 @@ class SvgElement:
             if isinstance(child, SvgElement | Path):
                 child.writeSvg(write)
             else:
-                write(escapeHtml(child))
+                write(escapeHtml(str(child)))
         write(f"</{self.name}>\n")
 
     def toSvg(self) -> str:

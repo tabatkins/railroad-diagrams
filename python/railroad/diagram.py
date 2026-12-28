@@ -755,7 +755,7 @@ class Terminal(DiagramItem):
     ) -> None:
         self.text = text
         self.href = href
-        self.title = title
+        self.title = str(title) if title is not None else None
         self.cls = cls
 
     def __repr__(self) -> str:
@@ -772,7 +772,7 @@ class NonTerminal(DiagramItem):
     ) -> None:
         self.text = text
         self.href = href
-        self.title = title
+        self.title = str(title) if title is not None else None
         self.cls = cls
 
     def __repr__(self) -> str:
@@ -789,7 +789,7 @@ class Comment(DiagramItem):
     ) -> None:
         self.text = text
         self.href = href
-        self.title = title
+        self.title = str(title) if title is not None else None
         self.cls = cls
 
     def __repr__(self) -> str:
