@@ -65,6 +65,10 @@ svg.railroad-diagram g.diagram-text:hover path.diagram-text {
 }
 """
 
+_SCOPED_DEFAULT_STYLE = (
+    DEFAULT_STYLE.replace("svg.railroad-diagram {", ":scope {").replace("svg.railroad-diagram ", "").removesuffix("\n")
+)
+
 _DEBUG_TYPE_NAMES: dict[str, str] = {
     "OptionalSequence": "optseq",
     "AlternatingSequence": "altseq",
@@ -203,7 +207,7 @@ class SvgElement:
 
     @classmethod
     def _rawStyle(cls, css: str) -> SvgElement:
-        return cls("style", text=css, _raw=True)
+        return cls("style", text=f"@scope {{\n{css}\n}}", _raw=True)
 
     def addTo(self, parent: SvgElement) -> SvgElement:
         parent.children.append(self)
@@ -236,16 +240,14 @@ class SvgElement:
         return buf.getvalue()
 
     def writeStandalone(self, write: WriterF, css: str | None = None) -> None:
-        style_css = DEFAULT_STYLE if css is None else css
+        style_css = _SCOPED_DEFAULT_STYLE if css is None else css
         attrs = {
             **self.attrs,
             "xmlns": "http://www.w3.org/2000/svg",
             "xmlns:xlink": "http://www.w3.org/1999/xlink",
         }
         el = SvgElement(self.name, attrs)
-        el.children = list(self.children)
-        if style_css:
-            el.children.append(SvgElement._rawStyle(style_css))
+        el.children = [SvgElement._rawStyle(style_css), *self.children] if style_css else list(self.children)
         el.writeSvg(write)
 
     def toStandalone(self, css: str | None = None) -> str:
@@ -626,12 +628,18 @@ def _measureNode(node: ast.DiagramItem, opts: RailroadOptions) -> _LayoutNode:
     raise TypeError(f"Unknown diagram item: {node!r}")
 
 
-def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: RailroadOptions) -> SvgElement:
+def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: float, opts: RailroadOptions) -> None:
+    child = _layoutNode(m, x, y, width, opts)
+    if child is not None:
+        child.addTo(parent)
+
+
+def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: RailroadOptions) -> SvgElement | None:
     node = m.node
     ar = opts.AR
     vs = opts.VS
     if isinstance(node, ast.Style):
-        return SvgElement._rawStyle(node.css)
+        return SvgElement._rawStyle(node.css) if opts.ALLOW_STYLE else None
     if isinstance(node, ast.Sequence):
         el = SvgElement("g", {"class": "sequence"})
         _addDebug(el, m, opts)
@@ -643,7 +651,7 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
             if item.needsSpace and i > 0:
                 Path(x, y, opts).h(10).addTo(el)
                 x += 10
-            _layoutNode(item, x, y, item.width, opts).addTo(el)
+            _layoutInto(el, item, x, y, item.width, opts)
             x += item.width
             y += item.height
             if item.needsSpace and i < len(m.items) - 1:
@@ -662,7 +670,7 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
             x += ar
         innerWidth = m.width - (ar * 2 if len(m.items) > 1 else 0)
         for i, item in enumerate(m.items):
-            _layoutNode(item, x, y, innerWidth, opts).addTo(el)
+            _layoutInto(el, item, x, y, innerWidth, opts)
             x += innerWidth
             y += item.height
             if i != len(m.items) - 1:
@@ -709,7 +717,7 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
                     .addTo(el)
                 )
                 Path(x, y, opts).right(itemSpace + ar).addTo(el)
-                _layoutNode(item, x + itemSpace + ar, y, item.width, opts).addTo(el)
+                _layoutInto(el, item, x + itemSpace + ar, y, item.width, opts)
                 x += itemWidth + ar
                 y += item.height
             elif i < last:
@@ -722,7 +730,7 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
                     .addTo(el)
                 )
                 Path(x, y, opts).right(ar * 2).addTo(el)
-                _layoutNode(item, x + ar * 2, y, item.width, opts).addTo(el)
+                _layoutInto(el, item, x + ar * 2, y, item.width, opts)
                 Path(x + item.width + ar * 2, y + item.height, opts).right(itemSpace + ar).addTo(el)
                 (
                     Path(x, y, opts)
@@ -739,7 +747,7 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
                 y += item.height
             else:
                 Path(x, y, opts).right(ar * 2).addTo(el)
-                _layoutNode(item, x + ar * 2, y, item.width, opts).addTo(el)
+                _layoutInto(el, item, x + ar * 2, y, item.width, opts)
                 Path(x + ar * 2 + item.width, y + item.height, opts).right(itemSpace + ar).addTo(el)
                 (
                     Path(x, y, opts)
@@ -765,13 +773,13 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
         firstIn = m.up - first.up
         firstOut = m.up - first.up - first.height
         Path(x, y, opts).arc("se").up(firstIn - 2 * ar).arc("wn").addTo(el)
-        _layoutNode(first, x + 2 * ar, y - firstIn, m.width - 4 * ar, opts).addTo(el)
+        _layoutInto(el, first, x + 2 * ar, y - firstIn, m.width - 4 * ar, opts)
         Path(x + m.width - 2 * ar, y - firstOut, opts).arc("ne").down(firstOut - 2 * ar).arc("ws").addTo(el)
 
         secondIn = m.down - second.down - second.height
         secondOut = m.down - second.down
         Path(x, y, opts).arc("ne").down(secondIn - 2 * ar).arc("ws").addTo(el)
-        _layoutNode(second, x + 2 * ar, y + secondIn, m.width - 4 * ar, opts).addTo(el)
+        _layoutInto(el, second, x + 2 * ar, y + secondIn, m.width - 4 * ar, opts)
         Path(x + m.width - 2 * ar, y + secondOut, opts).arc("se").up(secondOut - 2 * ar).arc("wn").addTo(el)
 
         arcX = 1 / Math.sqrt(2) * ar * 2
@@ -818,7 +826,7 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
             lowerItem = m.items[i + 1]
             distanceFromY += lowerItem.up + m.separators[i] + item.down + item.height
             Path(x, y, opts).arc("se").up(distanceFromY - ar * 2).arc("wn").addTo(el)
-            _layoutNode(item, x + ar * 2, y - distanceFromY, innerWidth, opts).addTo(el)
+            _layoutInto(el, item, x + ar * 2, y - distanceFromY, innerWidth, opts)
             (
                 Path(x + ar * 2 + innerWidth, y - distanceFromY + item.height, opts)
                 .arc("ne")
@@ -828,7 +836,7 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
             )
 
         Path(x, y, opts).right(ar * 2).addTo(el)
-        _layoutNode(m.items[default], x + ar * 2, y, innerWidth, opts).addTo(el)
+        _layoutInto(el, m.items[default], x + ar * 2, y, innerWidth, opts)
         Path(x + ar * 2 + innerWidth, y + m.height, opts).right(ar * 2).addTo(el)
 
         distanceFromY = 0
@@ -837,7 +845,7 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
             upperItem = m.items[i - 1]
             distanceFromY += upperItem.height + upperItem.down + m.separators[i - 1] + item.up
             Path(x, y, opts).arc("ne").down(distanceFromY - ar * 2).arc("ws").addTo(el)
-            _layoutNode(item, x + ar * 2, y + distanceFromY, innerWidth, opts).addTo(el)
+            _layoutInto(el, item, x + ar * 2, y + distanceFromY, innerWidth, opts)
             (
                 Path(x + ar * 2 + innerWidth, y + distanceFromY + item.height, opts)
                 .arc("se")
@@ -862,7 +870,7 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
             if i == default - 1:
                 distanceFromY = max(10 + ar, normal.up + vs + item.down + item.height)
             Path(x + 30, y, opts).up(distanceFromY - ar).arc("wn").addTo(el)
-            _layoutNode(item, x + 30 + ar, y - distanceFromY, m.innerWidth, opts).addTo(el)
+            _layoutInto(el, item, x + 30 + ar, y - distanceFromY, m.innerWidth, opts)
             (
                 Path(x + 30 + ar + m.innerWidth, y - distanceFromY + item.height, opts)
                 .arc("ne")
@@ -873,7 +881,7 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
                 distanceFromY += max(ar, item.up + vs + m.items[i - 1].down + m.items[i - 1].height)
 
         Path(x + 30, y, opts).right(ar).addTo(el)
-        _layoutNode(normal, x + 30 + ar, y, m.innerWidth, opts).addTo(el)
+        _layoutInto(el, normal, x + 30 + ar, y, m.innerWidth, opts)
         Path(x + 30 + ar + m.innerWidth, y + m.height, opts).right(ar).addTo(el)
 
         for i in range(default + 1, len(m.items)):
@@ -881,7 +889,7 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
             if i == default + 1:
                 distanceFromY = max(10 + ar, normal.height + normal.down + vs + item.up)
             Path(x + 30, y, opts).down(distanceFromY - ar).arc("ws").addTo(el)
-            _layoutNode(item, x + 30 + ar, y + distanceFromY, m.innerWidth, opts).addTo(el)
+            _layoutInto(el, item, x + 30 + ar, y + distanceFromY, m.innerWidth, opts)
             (
                 Path(x + 30 + ar + m.innerWidth, y + distanceFromY + item.height, opts)
                 .arc("se")
@@ -963,7 +971,7 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
                 Path(x, y - m.upperTrack, opts).arc("ne").v(m.upperTrack - ar * 2).arc("ws").addTo(el)
                 x += ar * 2
             itemWidth = item.width + (20 if item.needsSpace else 0)
-            _layoutNode(item, x, y, itemWidth, opts).addTo(el)
+            _layoutInto(el, item, x, y, itemWidth, opts)
             x += itemWidth
             if i == len(m.items) - 1:
                 if item.height == 0:
@@ -994,12 +1002,12 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
         x += leftGap
 
         Path(x, y, opts).right(ar).addTo(el)
-        _layoutNode(m.item, x + ar, y, m.width - ar * 2, opts).addTo(el)
+        _layoutInto(el, m.item, x + ar, y, m.width - ar * 2, opts)
         Path(x + m.width - ar, y + m.height, opts).right(ar).addTo(el)
 
         distanceFromY = max(ar * 2, m.item.height + m.item.down + vs + m.rep.up)
         Path(x + ar, y, opts).arc("nw").down(distanceFromY - ar * 2).arc("ws").addTo(el)
-        _layoutNode(m.rep, x + ar, y + distanceFromY, m.width - ar * 2, opts).addTo(el)
+        _layoutInto(el, m.rep, x + ar, y + distanceFromY, m.width - ar * 2, opts)
         (
             Path(x + m.width - ar, y + distanceFromY + m.rep.height, opts)
             .arc("se")
@@ -1028,9 +1036,9 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
                 "class": "group-box",
             },
         ).addTo(el)
-        _layoutNode(m.item, x, y, m.width, opts).addTo(el)
+        _layoutInto(el, m.item, x, y, m.width, opts)
         if m.label is not None:
-            _layoutNode(m.label, x, y - (m.boxUp + m.label.down + m.label.height), m.label.width, opts).addTo(el)
+            _layoutInto(el, m.label, x, y - (m.boxUp + m.label.down + m.label.height), m.label.width, opts)
         return el
     if isinstance(node, ast.Start):
         el = SvgElement("g", {"class": "start"})
@@ -1141,11 +1149,16 @@ def renderSvg(
     x = pl
     y = paddingTop + up
     g = SvgElement("g", {"transform": "translate(.5 .5)"} if opts.STROKE_ODD_PIXEL_LENGTH else None)
+    styles: list[SvgElement] = []
     for item in items:
+        if isinstance(item.node, ast.Style):
+            if opts.ALLOW_STYLE:
+                styles.append(SvgElement._rawStyle(item.node.css))
+            continue
         if item.needsSpace:
             Path(x, y, opts).h(10).addTo(g)
             x += 10
-        _layoutNode(item, x, y, item.width, opts).addTo(g)
+        _layoutInto(g, item, x, y, item.width, opts)
         x += item.width
         y += item.height
         if item.needsSpace:
@@ -1164,4 +1177,6 @@ def renderSvg(
         },
     )
     g.addTo(svg)
+    for styleEl in styles:
+        styleEl.addTo(svg)
     return svg

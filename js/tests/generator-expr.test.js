@@ -85,7 +85,9 @@ describe("generator JS expression parser", () => {
 		);
 		const parsedFull = parseJsExpr(fullSrc, rr);
 		assert.ok(parsedFull instanceof ComplexDiagram);
+		assert.ok(!parsedFull.toString().includes("<style"));
 		assert.equal(parsedFull.toString(), fullExpected.toString());
+		assert.equal(parsedFull.toString({ ALLOW_STYLE: true }), fullExpected.toString({ ALLOW_STYLE: true }));
 	});
 
 	it("supports string escapes, plain template literals, and string/number concatenation", () => {

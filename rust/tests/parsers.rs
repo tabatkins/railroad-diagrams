@@ -192,7 +192,14 @@ fn dsl_all_components_and_aliases() {
         style("svg { fill: none; }").into(),
         End::complex().into(),
     ]);
-    assert_eq!(parse_dsl(dsl).unwrap().to_svg(), expected.to_svg());
+    let parsed = parse_dsl(dsl).unwrap();
+    assert!(!parsed.to_svg().contains("<style"));
+    assert_eq!(parsed.to_svg(), expected.to_svg());
+    let allow_style = Options::default().with_allow_style(true);
+    assert_eq!(
+        parsed.to_svg_with(&allow_style, Padding::default()),
+        expected.to_svg_with(&allow_style, Padding::default()),
+    );
 }
 
 #[test]
@@ -294,7 +301,14 @@ fn kdl_all_components_and_props() {
         style("svg { fill: none; }").into(),
         End::complex().into(),
     ]);
-    assert_eq!(parse_kdl(kdl_src).unwrap().to_svg(), expected.to_svg());
+    let parsed = parse_kdl(kdl_src).unwrap();
+    assert!(!parsed.to_svg().contains("<style"));
+    assert_eq!(parsed.to_svg(), expected.to_svg());
+    let allow_style = Options::default().with_allow_style(true);
+    assert_eq!(
+        parsed.to_svg_with(&allow_style, Padding::default()),
+        expected.to_svg_with(&allow_style, Padding::default()),
+    );
 }
 
 #[cfg(feature = "kdl")]
@@ -415,11 +429,13 @@ fn kdl_without_feature_returns_clear_error() {
 
 #[test]
 fn dsl_style_escaping() {
-    let expected =
-        "<style>/* <![CDATA[ */\n]]\\><\\/style><script>alert(1)<\\/script>\n/* ]]> */\n</style>\n";
-    let svg = parse_dsl("Style: ]]></style><script>alert(1)</script>")
-        .unwrap()
-        .to_svg();
+    let expected = "<style>/* <![CDATA[ */\n@scope {\n]]\\><\\/style><script>alert(1)<\\/script>\n}\n/* ]]> */\n</style>\n";
+    let d = parse_dsl("Style: ]]></style><script>alert(1)</script>").unwrap();
+    assert!(!d.to_svg().contains("<style"));
+    let svg = d.to_svg_with(
+        &Options::default().with_allow_style(true),
+        Padding::default(),
+    );
     assert!(svg.contains(expected));
     assert_eq!(svg.matches("]]>").count(), 1);
     assert_eq!(svg.to_ascii_lowercase().matches("</style").count(), 1);
@@ -428,13 +444,18 @@ fn dsl_style_escaping() {
 #[cfg(feature = "kdl")]
 #[test]
 fn kdl_style_escaping() {
-    let expected =
-        "<style>/* <![CDATA[ */\n]]\\><\\/style><script>alert(1)<\\/script>\n/* ]]> */\n</style>\n";
+    let expected = "<style>/* <![CDATA[ */\n@scope {\n]]\\><\\/style><script>alert(1)<\\/script>\n}\n/* ]]> */\n</style>\n";
+    let allow_style = Options::default().with_allow_style(true);
     for src in [
         r##"style #"]]></style><script>alert(1)</script>"#"##,
         r#"style "]]\u{3e}\u{3c}/style><script>alert(1)</script>""#,
     ] {
-        let svg = parse_kdl(src).unwrap().to_svg();
+        let d = parse_kdl(src).unwrap();
+        assert!(
+            !d.to_svg().contains("<style"),
+            "unexpected style for {src:?}"
+        );
+        let svg = d.to_svg_with(&allow_style, Padding::default());
         assert!(svg.contains(expected), "unexpected SVG for {src:?}");
         assert_eq!(svg.matches("]]>").count(), 1);
         assert_eq!(svg.to_ascii_lowercase().matches("</style").count(), 1);

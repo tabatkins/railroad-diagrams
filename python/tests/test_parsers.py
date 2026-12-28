@@ -185,7 +185,11 @@ class ParserTests(unittest.TestCase):
             Style("svg { fill: none; }"),
             End(type="complex"),
         )
-        self.assertEqual(parseDsl(dsl).toSvg(), expected.toSvg())
+        parsed = parseDsl(dsl)
+        self.assertNotIn("<style", parsed.toSvg())
+        self.assertEqual(parsed.toSvg(), expected.toSvg())
+        allow_style = RailroadOptions(ALLOW_STYLE=True)
+        self.assertEqual(parsed.toSvg(options=allow_style), expected.toSvg(options=allow_style))
 
     def test_dsl_whitespace_crlf_and_group_child_label(self) -> None:
         dsl = "\r\n  Diagram: simple\r\n\r\n    Group:\r\n      T: inner\r\n      C: child-label\r\n\r\n    T : spaced-colon\r\n"
@@ -263,7 +267,11 @@ class ParserTests(unittest.TestCase):
             Style("svg { fill: none; }"),
             End(type="complex"),
         )
-        self.assertEqual(parseKdl(kdlSrc).toSvg(), expected.toSvg())
+        parsed = parseKdl(kdlSrc)
+        self.assertNotIn("<style", parsed.toSvg())
+        self.assertEqual(parsed.toSvg(), expected.toSvg())
+        allow_style = RailroadOptions(ALLOW_STYLE=True)
+        self.assertEqual(parsed.toSvg(options=allow_style), expected.toSvg(options=allow_style))
 
     def test_kdl_property_variants(self) -> None:
         a = parseKdl('choice normal=1 { t a; t b }')
@@ -293,14 +301,18 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(d2.toSvg(), d3.toSvg())
 
     def test_style_escaping_in_dsl_and_kdl(self) -> None:
-        expected = "<style>/* <![CDATA[ */\n]]\\><\\/style><script>alert(1)<\\/script>\n/* ]]> */\n</style>\n"
+        expected = (
+            "<style>/* <![CDATA[ */\n@scope {\n]]\\><\\/style><script>alert(1)<\\/script>\n}\n/* ]]> */\n</style>\n"
+        )
+        allow_style = RailroadOptions(ALLOW_STYLE=True)
         diagrams = [
             parseDsl("Style: ]]></style><script>alert(1)</script>"),
             parseKdl('style #"]]></style><script>alert(1)</script>"#'),
             parseKdl(r'style "]]\u{3e}\u{3c}/style><script>alert(1)</script>"'),
         ]
         for d in diagrams:
-            svg = d.toSvg()
+            self.assertNotIn("<style", d.toSvg())
+            svg = d.toSvg(options=allow_style)
             self.assertIn(expected, svg)
             self.assertEqual(svg.count("]]>"), 1)
             root = ET.fromstring(svg)

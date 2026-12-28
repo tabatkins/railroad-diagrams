@@ -420,12 +420,15 @@ fn main() {
                 for case in cases.as_arr() {
                     let obj = case.as_obj();
                     let name = obj["name"].as_str();
-                    let case_opts = if let Some(schemes) = obj.get("allowed_schemes") {
+                    let mut case_opts = if let Some(schemes) = obj.get("allowed_schemes") {
                         opts.clone()
                             .with_allowed_schemes(schemes.as_arr().iter().map(Json::as_str))
                     } else {
                         opts.clone()
                     };
+                    if let Some(allow_style) = obj.get("allow_style") {
+                        case_opts = case_opts.with_allow_style(allow_style.as_bool());
+                    }
                     let d = build_diagram(&obj["spec"]);
                     let key = format!(
                         "{name}|debug={}|{align_name}|{charset_name}",
@@ -440,6 +443,14 @@ fn main() {
                             d.to_standalone_with(None, &case_opts, Padding::default()),
                         );
                         entry.insert(
+                            "standalone_custom",
+                            d.to_standalone_with(
+                                Some(":scope { fill: red; }"),
+                                &case_opts,
+                                Padding::default(),
+                            ),
+                        );
+                        entry.insert(
                             "standalone_nocss",
                             d.to_standalone_with(Some(""), &case_opts, Padding::default()),
                         );
@@ -450,6 +461,7 @@ fn main() {
         }
     }
 
+    let allow_style_opts = Options::default().with_allow_style(true);
     for pcase in parser_cases.as_arr() {
         let obj = pcase.as_obj();
         let name = obj["name"].as_str();
@@ -459,7 +471,15 @@ fn main() {
         let mut entry = BTreeMap::new();
         entry.insert("detected", detect_syntax(source).as_str().to_string());
         entry.insert("svg", d.to_svg());
+        entry.insert(
+            "svg_allow_style",
+            d.to_svg_with(&allow_style_opts, Padding::default()),
+        );
         entry.insert("standalone", d.to_standalone());
+        entry.insert(
+            "standalone_allow_style",
+            d.to_standalone_with(None, &allow_style_opts, Padding::default()),
+        );
         entry.insert("unicode", d.to_text_with(&Options::unicode()));
         entry.insert("ascii", d.to_text_with(&Options::ascii()));
         results.insert(format!("parser:{name}"), entry);

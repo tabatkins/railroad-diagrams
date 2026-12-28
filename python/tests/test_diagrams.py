@@ -57,6 +57,7 @@ OPTION_NAMES = (
     "ESCAPE_HTML",
     "TEXT_PARTS",
     "ALLOWED_SCHEMES",
+    "ALLOW_STYLE",
 )
 
 
@@ -100,7 +101,15 @@ class TestSvgRendering(OptionsResetTestCase):
         self.assertEqual(root.tag, "{http://www.w3.org/2000/svg}svg")
         styles = root.findall("{http://www.w3.org/2000/svg}style")
         self.assertEqual(len(styles), 1)
-        self.assertIn("svg.railroad-diagram", styles[0].text or "")
+        self.assertEqual(root[0].tag, "{http://www.w3.org/2000/svg}style")
+        self.assertEqual(root[1].tag, "{http://www.w3.org/2000/svg}g")
+        style_text = styles[0].text or ""
+        self.assertTrue(style_text.startswith("/*  */\n@scope {\n:scope {\n"))
+        self.assertTrue(style_text.endswith("}\n}\n/*  */\n"))
+        self.assertIn("\npath {\n", style_text)
+        self.assertIn("\ng.diagram-text:hover path.diagram-text {\n", style_text)
+        self.assertNotIn("svg.railroad-diagram", style_text)
+        self.assertIn("svg.railroad-diagram {", DEFAULT_STYLE)
         self.assertIn("path.diagram-text", DEFAULT_STYLE)
 
         # AST nodes hold no SVG attrs, and SvgElement.toStandalone() does not mutate itself.
@@ -113,10 +122,11 @@ class TestSvgRendering(OptionsResetTestCase):
         self.assertNotIn("<style>", inline)
         self.assertNotIn("xmlns=", inline)
 
-        # Custom CSS overrides DEFAULT_STYLE.
-        custom = d.toStandalone(css="svg { fill: red; }")
-        self.assertIn("svg { fill: red; }", custom)
+        # Custom CSS overrides DEFAULT_STYLE and is wrapped in @scope as the first child of <svg>.
+        custom = d.toStandalone(css=":scope { fill: red; }")
+        self.assertIn("<style>/* <![CDATA[ */\n@scope {\n:scope { fill: red; }\n}\n/* ]]> */\n</style>\n", custom)
         self.assertNotIn("hsl(30,20%,95%)", custom)
+        self.assertEqual(ET.fromstring(custom)[0].tag, "{http://www.w3.org/2000/svg}style")
 
         # Empty string omits <style> altogether.
         no_css = d.toStandalone(css="")
@@ -385,6 +395,7 @@ class TestSvgRendering(OptionsResetTestCase):
             ESCAPE_HTML=False,
             TEXT_PARTS=TextDiagram.PARTS_ASCII,
             ALLOWED_SCHEMES={"mailto"},
+            ALLOW_STYLE=True,
         )
         default_snapshot = {
             name: val.copy() if isinstance(val, dict | set | list) else val
@@ -517,15 +528,18 @@ class TestSvgRendering(OptionsResetTestCase):
             ),
         ]
 
+        allow_style = RailroadOptions(ALLOW_STYLE=True)
         for css, expected_body in cases:
             with self.subTest(css=css):
                 node = Style(css)
                 self.assertEqual(node.css, css)
-                expected_block = f"<style>/* <![CDATA[ */\n{expected_body}\n/* ]]> */\n</style>\n"
+                expected_scoped = f"@scope {{\n{expected_body}\n}}"
+                expected_block = f"<style>/* <![CDATA[ */\n{expected_scoped}\n/* ]]> */\n</style>\n"
                 self.assertNotIn("]]>", expected_body)
                 self.assertNotIn("</", expected_body)
+                self.assertNotIn("<style", Diagram("foo", node).toSvg())
 
-                outputs = [Diagram("foo", node).toSvg()]
+                outputs = [Diagram("foo", node).toSvg(options=allow_style)]
                 if css:
                     outputs.append(Diagram("foo").toStandalone(css=css))
 
@@ -541,7 +555,7 @@ class TestSvgRendering(OptionsResetTestCase):
                         self.assertEqual(local_tags.count("style"), 1)
                         style_el = next(el for el in root.iter() if el.tag.rsplit("}", 1)[-1] == "style")
                         self.assertEqual(len(style_el), 0)
-                        self.assertEqual(style_el.text, f"/*  */\n{expected_body}\n/*  */\n")
+                        self.assertEqual(style_el.text, f"/*  */\n{expected_scoped}\n/*  */\n")
 
                     parser = TagRecorder()
                     parser.feed(svg)
@@ -915,12 +929,48 @@ class TestSvgRendering(OptionsResetTestCase):
         c.writeText(buf.write)
         self.assertEqual(buf.getvalue(), c.toText())
 
-        # Style works as a Diagram child without affecting layout or text output.
-        d = Diagram("foo", Style("svg { background: white; }"))
-        svg = d.toSvg()
-        self.assertIn("<style>/* <![CDATA[ */\nsvg { background: white; }\n/* ]]> */\n</style>", svg)
-        ET.fromstring(svg)
+        # Style is omitted by default, and when ALLOW_STYLE=True is wrapped in @scope
+        # without affecting layout or text output.
+        self.assertFalse(Options.ALLOW_STYLE)
+        allow_style = RailroadOptions(ALLOW_STYLE=True)
+        d = Diagram("foo", Style(":scope { background: white; }"))
+        self.assertEqual(d.toSvg(), Diagram("foo").toSvg())
+        self.assertEqual(d.toStandalone(), Diagram("foo").toStandalone())
+        self.assertEqual(
+            d.toStandalone(css="path { stroke: blue; }"),
+            Diagram("foo").toStandalone(css="path { stroke: blue; }"),
+        )
+        svg = d.toSvg(options=allow_style)
+        self.assertIn("<style>/* <![CDATA[ */\n@scope {\n:scope { background: white; }\n}\n/* ]]> */\n</style>", svg)
+        root = ET.fromstring(svg)
+        self.assertEqual([child.tag for child in root], ["g", "style"])
+        self.assertEqual(root[0].findall(".//style"), [])
+        standalone_root = ET.fromstring(d.toStandalone(options=allow_style))
+        ns = "{http://www.w3.org/2000/svg}"
+        self.assertEqual([child.tag for child in standalone_root], [f"{ns}style", f"{ns}g", f"{ns}style"])
+        self.assertIn("hsl(30,20%,95%)", standalone_root[0].text or "")
+        self.assertIn(":scope { background: white; }", standalone_root[2].text or "")
         self.assertEqual(d.toText(), Diagram("foo").toText())
+
+        # Nested Style nodes are omitted by default and stay inside their container <g> when allowed.
+        nested = Diagram(
+            Sequence("a", Style("path { stroke: red; }"), "b"),
+            Choice(0, "c", Style("rect { fill: pink; }")),
+            Group("d", Style("text { fill: green; }")),
+            Style(":scope { background: ivory; }"),
+        )
+        nested_default = nested.toSvg()
+        self.assertNotIn("<style", nested_default)
+        ET.fromstring(nested_default)
+        nested_standalone_default = ET.fromstring(nested.toStandalone())
+        self.assertEqual(len(nested_standalone_default.findall(f".//{ns}style")), 1)
+        self.assertEqual(nested_standalone_default[0].tag, f"{ns}style")
+        nested_root = ET.fromstring(nested.toSvg(options=allow_style))
+        self.assertEqual([child.tag for child in nested_root], ["g", "style"])
+        self.assertIn(":scope { background: ivory; }", nested_root[1].text or "")
+        self.assertEqual(len(nested_root[0].findall(".//g[@class='sequence']/style")), 1)
+        self.assertEqual(len(nested_root[0].findall(".//g[@class='choice']/style")), 1)
+        self.assertEqual(len(nested_root[0].findall(".//g[@class='group']/style")), 1)
 
 
 if __name__ == "__main__":

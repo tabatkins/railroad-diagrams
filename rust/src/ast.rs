@@ -132,9 +132,16 @@ impl Diagram {
 
     /// Renders this diagram as a standalone SVG document.
     ///
-    /// - `css = None` embeds [`DEFAULT_STYLE`](crate::DEFAULT_STYLE).
-    /// - `css = Some("")` omits `<style>` altogether.
-    /// - `css = Some(custom)` embeds `custom` inside `<style>`.
+    /// When emitted, the standalone `<style>` is placed as the first child of
+    /// the root `<svg>` and wrapped in a prelude-less `@scope { ... }` rule,
+    /// regardless of [`Options::allow_style`].
+    ///
+    /// - `css = None` embeds [`DEFAULT_STYLE`](crate::DEFAULT_STYLE) rewritten
+    ///   for `@scope` (`:scope` for the root rule, `svg.railroad-diagram`
+    ///   prefix dropped from descendants).
+    /// - `css = Some("")` omits the standalone `<style>` altogether.
+    /// - `css = Some(custom)` embeds `custom` inside `@scope { ... }` (use
+    ///   `:scope` to match the root `<svg>`).
     pub fn to_standalone_with(
         &self,
         css: Option<&str>,
@@ -620,6 +627,11 @@ impl From<End> for Node {
 }
 
 /// An inline `<style>` element embedded inside an SVG diagram (ignored in text diagrams).
+///
+/// Omitted unless [`Options::allow_style`] is `true`. When emitted, its CSS is
+/// wrapped in a prelude-less `@scope { ... }` rule; top-level `Style` children
+/// of a [`Diagram`] are placed directly under the root `<svg>` (after `<g>`),
+/// while nested `Style` nodes stay inside their container `<g>`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Style {
     pub css: String,

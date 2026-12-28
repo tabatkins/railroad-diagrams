@@ -121,6 +121,7 @@ class RailroadOptions:
     ESCAPE_HTML: bool = True  # Should writeText()/toText() produce HTML-escaped text, or raw?
     TEXT_PARTS: dict[str, str] = field(default_factory=lambda: dict(PARTS_UNICODE))
     ALLOWED_SCHEMES: set[str] = field(default_factory=set)  # Extra allowed href schemes (http/https always allowed)
+    ALLOW_STYLE: bool = False  # if true, emits inline <style> elements for Style nodes (wrapped in @scope)
 
     def __post_init__(self) -> None:
         self.TEXT_PARTS = dict(self.TEXT_PARTS)

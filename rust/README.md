@@ -72,7 +72,7 @@ Output and inspection methods on `Diagram`:
 
 * `.to_svg()` / `.write_svg(&mut w)` / `Display`: produces an SVG fragment suitable for embedding directly in HTML (using default `Options` and `Padding`).
 * `.to_svg_with(&opts, padding)` / `.write_svg_with(&mut w, &opts, padding)`: renders SVG with custom `Options` and `Padding` (accepts `f64`, `(v, h)`, `(t, h, b)`, `(t, r, b, l)`, or `Padding`).
-* `.to_standalone()` / `.to_standalone_with(css, &opts, padding)` / `.write_standalone(&mut w)`: produces a standalone SVG document with XML namespaces and an embedded `<style>` element. Pass `None` for `DEFAULT_STYLE`, `Some(custom_css)` to override it, or `Some("")` to omit `<style>` altogether.
+* `.to_standalone()` / `.to_standalone_with(css, &opts, padding)` / `.write_standalone(&mut w)`: produces a standalone SVG document with XML namespaces and an embedded `<style>` element placed as the first child of the root `<svg>`, wrapped in a prelude-less `@scope { ... }` rule (regardless of `Options::allow_style`). Pass `None` for `DEFAULT_STYLE` rewritten for `@scope` (`:scope` for the root rule, `svg.railroad-diagram` prefix dropped from descendants; exported `DEFAULT_STYLE` is unchanged), `Some(custom_css)` to override it (use `:scope` to match the root `<svg>`), or `Some("")` to omit the standalone `<style>` altogether.
 * `.to_text()` / `.to_text_with(&opts)` / `.write_text(&mut w)`: renders the diagram as pre-formatted Unicode or ASCII text (also available on any `Node` sub-component).
 * `.to_text_diagram()` / `.to_text_diagram_with(&opts)`: returns the underlying `TextDiagram`.
 * `.walk(|node| ...)`: walks all nodes in pre-order depth-first order.
@@ -145,7 +145,7 @@ All component structs implement `Into<Node>`, and `&str` / `String` also impleme
 * `skip()` / `Skip`: an empty track segment.
 * `block()` / `Block::new()`: rectangular placeholder block. Chain `.width(f64)`, `.up(f64)`, `.height(f64)`, `.down(f64)`, `.needs_space(bool)`.
 * `start()` / `Start::new()` and `end()` / `End::new()`: explicit start/end markers (`Start::simple()`, `Start::complex()`, `.label(text)`).
-* `style(css)` / `Style::new(css)`: inline `<style>` element embedded inside SVG output (ignored in text diagrams).
+* `style(css)` / `Style::new(css)`: inline `<style>` element embedded inside SVG output when `Options::allow_style` is `true`, wrapped in `@scope { ... }` (omitted by default; ignored in text diagrams).
 
 ### Containers
 
@@ -179,3 +179,4 @@ Rendering options live on the immutable, thread-safe `Options` struct (passed to
 * `escape_html` (`bool`, default `true`): HTML-escapes `&`, `<`, `>`, `"`, `'` in `to_text()` output.
 * `text_parts` (`TextParts`, default `TextParts::UNICODE`): box-drawing character set (`TextParts::UNICODE`, `TextParts::ASCII`, or custom).
 * `allowed_schemes` (`Vec<String>`, default empty; builder `.with_allowed_schemes(...)`): additional URL schemes allowed in node `href` attributes, matched case-insensitively without a trailing `:` (e.g. `["mailto"]`). `http` and `https` are always allowed, along with relative URLs and fragments (such as `#foo` or `page.html`). Protocol-relative URLs (`//host`), unparseable URLs, and disallowed schemes (such as `javascript:`) omit the `<a>` wrapper and set `data-bad-url` to the rejected URL on the `<text>` element.
+* `allow_style` (`bool`, default `false`; builder `.with_allow_style(bool)`): if `true`, emits inline `<style>` elements for `Style` nodes in SVG output, wrapped in a prelude-less `@scope { ... }` rule. Top-level `Style` children of a `Diagram` are placed directly under the root `<svg>` after `<g>` (so `:scope` matches `<svg>` and they follow any standalone `<style>`); nested `Style` nodes stay inside their container `<g>`. Does not affect the standalone stylesheet emitted by `to_standalone()` / `to_standalone_with()`. Note that `@scope` is not a security boundary: untrusted CSS can escape the rule to style a host document or trigger external `url()` fetches, so only enable this for trusted diagrams.

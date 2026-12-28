@@ -29,7 +29,13 @@ fn standalone_svg_css_and_no_mutation() {
     assert!(standalone.contains("xmlns=\"http://www.w3.org/2000/svg\""));
     assert!(standalone.contains("xmlns:xlink=\"http://www.w3.org/1999/xlink\""));
     assert_eq!(standalone.matches("<style>").count(), 1);
-    assert!(standalone.contains("svg.railroad-diagram"));
+    let after_open = standalone.split_once('\n').unwrap().1;
+    assert!(after_open.starts_with("<style>/* <![CDATA[ */\n@scope {\n:scope {\n"));
+    assert!(standalone.contains("\npath {\n"));
+    assert!(standalone.contains("\ng.diagram-text:hover path.diagram-text {\n"));
+    assert!(standalone.contains("}\n}\n/* ]]> */\n</style>\n<g "));
+    assert!(!standalone.contains("svg.railroad-diagram"));
+    assert!(DEFAULT_STYLE.contains("svg.railroad-diagram {"));
     assert!(DEFAULT_STYLE.contains("path.diagram-text"));
 
     // Subsequent inline rendering must not contain standalone attributes or style.
@@ -37,13 +43,16 @@ fn standalone_svg_css_and_no_mutation() {
     assert!(!inline.contains("<style>"));
     assert!(!inline.contains("xmlns="));
 
-    // Custom CSS overrides DEFAULT_STYLE.
+    // Custom CSS overrides DEFAULT_STYLE and is wrapped in @scope as the first child of <svg>.
     let custom = d.to_standalone_with(
-        Some("svg { fill: red; }"),
+        Some(":scope { fill: red; }"),
         &Options::default(),
         Padding::default(),
     );
-    assert!(custom.contains("svg { fill: red; }"));
+    let custom_after_open = custom.split_once('\n').unwrap().1;
+    assert!(custom_after_open.starts_with(
+        "<style>/* <![CDATA[ */\n@scope {\n:scope { fill: red; }\n}\n/* ]]> */\n</style>\n<g "
+    ));
     assert!(!custom.contains("hsl(30,20%,95%)"));
 
     // Empty string omits <style> altogether.
@@ -327,15 +336,64 @@ fn subcomponent_text_and_inline_style() {
     c.write_text(&mut buf).unwrap();
     assert_eq!(buf, c.to_text());
 
+    assert!(!Options::default().allow_style);
+    let allow_style = Options::default().with_allow_style(true);
     let d = diagram([
         Node::from("foo"),
-        style("svg { background: white; }").into(),
+        style(":scope { background: white; }").into(),
     ]);
-    let svg = d.to_svg();
-    assert!(
-        svg.contains("<style>/* <![CDATA[ */\nsvg { background: white; }\n/* ]]> */\n</style>")
+    assert_eq!(d.to_svg(), diagram(["foo"]).to_svg());
+    assert_eq!(d.to_standalone(), diagram(["foo"]).to_standalone());
+    assert_eq!(
+        d.to_standalone_with(
+            Some("path { stroke: blue; }"),
+            &Options::default(),
+            Padding::default(),
+        ),
+        diagram(["foo"]).to_standalone_with(
+            Some("path { stroke: blue; }"),
+            &Options::default(),
+            Padding::default(),
+        ),
     );
+    let style_block =
+        "<style>/* <![CDATA[ */\n@scope {\n:scope { background: white; }\n}\n/* ]]> */\n</style>\n";
+    let svg = d.to_svg_with(&allow_style, Padding::default());
+    assert!(svg.ends_with(&format!("</g>\n{style_block}</svg>\n")));
+    let standalone = d.to_standalone_with(None, &allow_style, Padding::default());
+    assert!(
+        standalone
+            .split_once('\n')
+            .unwrap()
+            .1
+            .starts_with("<style>/* <![CDATA[ */\n@scope {\n:scope {\n")
+    );
+    assert!(standalone.ends_with(&format!("</g>\n{style_block}</svg>\n")));
     assert_eq!(d.to_text(), diagram(["foo"]).to_text());
+
+    let nested = diagram([
+        sequence([
+            Node::from("a"),
+            style("path { stroke: red; }").into(),
+            Node::from("b"),
+        ])
+        .into(),
+        choice(0, [Node::from("c"), style("rect { fill: pink; }").into()]).into(),
+        group("d")
+            .label(Node::from(style("text { fill: green; }")))
+            .into(),
+        Node::from(style(":scope { background: ivory; }")),
+    ]);
+    assert!(!nested.to_svg().contains("<style"));
+    assert_eq!(nested.to_standalone().matches("<style>").count(), 1);
+    let nested_svg = nested.to_svg_with(&allow_style, Padding::default());
+    assert_eq!(nested_svg.matches("<style>").count(), 4);
+    assert!(nested_svg.contains("@scope {\npath { stroke: red; }\n}"));
+    assert!(nested_svg.contains("@scope {\nrect { fill: pink; }\n}"));
+    assert!(nested_svg.contains("@scope {\ntext { fill: green; }\n}"));
+    assert!(nested_svg.ends_with(
+        "</g>\n<style>/* <![CDATA[ */\n@scope {\n:scope { background: ivory; }\n}\n/* ]]> */\n</style>\n</svg>\n"
+    ));
 }
 
 #[test]
@@ -375,15 +433,19 @@ fn style_escaping_prevents_markup_injection() {
         ),
     ];
 
+    let allow_style = Options::default().with_allow_style(true);
     for (css, expected_body) in cases {
         let node = style(css);
         assert_eq!(node.css, css);
         assert!(!expected_body.contains("]]>"));
         assert!(!expected_body.contains("</"));
-        let expected_block =
-            format!("<style>/* <![CDATA[ */\n{expected_body}\n/* ]]> */\n</style>\n");
+        let expected_block = format!(
+            "<style>/* <![CDATA[ */\n@scope {{\n{expected_body}\n}}\n/* ]]> */\n</style>\n"
+        );
 
-        let mut outputs = vec![diagram([Node::from("foo"), node.into()]).to_svg()];
+        let d = diagram([Node::from("foo"), node.into()]);
+        assert!(!d.to_svg().contains("<style"));
+        let mut outputs = vec![d.to_svg_with(&allow_style, Padding::default())];
         if !css.is_empty() {
             outputs.push(diagram(["foo"]).to_standalone_with(
                 Some(css),

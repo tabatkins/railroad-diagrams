@@ -105,7 +105,7 @@ Stack:
 | `Start` | | `simple` (default) or `complex` | Optional label text |
 | `End` | | `simple` (default) or `complex` | *(none)* |
 | `Block` | | *(none)* | Space-separated `key=value` pairs (`width`, `up`, `height`, `down`, `needs-space`/`needsSpace`) |
-| `Style` | | *(none)* | CSS string |
+| `Style` | | *(none)* | CSS string (omitted unless `ALLOW_STYLE` / `allow_style` is enabled; wrapped in `@scope { ... }`) |
 
 Example using leaf `href` preludes and extended containers:
 
@@ -173,7 +173,7 @@ stack {
 | `start` | | Optional label string | `type="simple"\|"complex"`, `label=<str>` |
 | `end` | | Optional `"simple"` or `"complex"` | `type="simple"\|"complex"` |
 | `block` | | *(none)* | `width`, `up`, `height`, `down` (numbers), `needs-space` or `needsSpace` (bool) |
-| `style` | | Required CSS string | *(none)* |
+| `style` | | Required CSS string (omitted unless `ALLOW_STYLE` / `allow_style` is enabled; wrapped in `@scope { ... }`) | *(none)* |
 
 Unknown properties, conflicting positional + named options (such as `choice 1 default=1`), or specifying both `cls` and `class` raise a `ParseError`.
 

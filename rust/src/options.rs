@@ -311,6 +311,15 @@ pub struct Options {
     /// schemes omit the `<a>` wrapper and set `data-bad-url` on the `<text>`
     /// element (with XML 1.0-illegal characters replaced by `U+FFFD`).
     pub allowed_schemes: Vec<String>,
+    /// If `true`, emits inline `<style>` elements for [`Style`](crate::Style)
+    /// nodes in SVG output, wrapped in a prelude-less `@scope { ... }` rule
+    /// (default `false`). Does not affect the stylesheet embedded by
+    /// [`Diagram::to_standalone`](crate::Diagram::to_standalone) /
+    /// [`Diagram::to_standalone_with`](crate::Diagram::to_standalone_with).
+    /// Note that `@scope` is not a security boundary: untrusted CSS can close
+    /// the rule to style a host document or trigger external `url()` fetches,
+    /// so only enable this for trusted diagrams.
+    pub allow_style: bool,
 }
 
 impl Default for Options {
@@ -327,6 +336,7 @@ impl Default for Options {
             escape_html: true,
             text_parts: TextParts::UNICODE,
             allowed_schemes: Vec::new(),
+            allow_style: false,
         }
     }
 }
@@ -404,6 +414,11 @@ impl Options {
             .into_iter()
             .map(|s| s.into().to_ascii_lowercase())
             .collect();
+        self
+    }
+
+    pub fn with_allow_style(mut self, allow: bool) -> Self {
+        self.allow_style = allow;
         self
     }
 

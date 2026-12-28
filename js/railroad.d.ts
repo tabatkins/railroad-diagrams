@@ -18,6 +18,7 @@ export declare class RailroadOptions {
 	ESCAPE_HTML: boolean;
 	TEXT_PARTS: Record<string, string>;
 	ALLOWED_SCHEMES: string[];
+	ALLOW_STYLE: boolean;
 	constructor(options?: Partial<RailroadOptions>);
 }
 

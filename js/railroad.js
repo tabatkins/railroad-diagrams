@@ -129,6 +129,7 @@ export class RailroadOptions {
 		ESCAPE_HTML = true,
 		TEXT_PARTS = PARTS_UNICODE,
 		ALLOWED_SCHEMES = [],
+		ALLOW_STYLE = false,
 	} = {}) {
 		this.DEBUG = DEBUG; // if true, writes some debug information into attributes
 		this.VS = VS; // minimum vertical separation between things. For a 3px stroke, must be at least 4
@@ -149,6 +150,7 @@ export class RailroadOptions {
 			throw new TypeError("ALLOWED_SCHEMES must be an iterable of scheme strings, not a string.");
 		}
 		this.ALLOWED_SCHEMES = Array.from(ALLOWED_SCHEMES, s => String(s).toLowerCase()); // Extra allowed href schemes (http/https always allowed)
+		this.ALLOW_STYLE = ALLOW_STYLE; // if true, emits inline <style> elements for Style nodes (wrapped in @scope)
 	}
 }
 
@@ -208,6 +210,12 @@ svg.railroad-diagram g.diagram-text:hover path.diagram-text {
 `;
 
 
+const SCOPED_DEFAULT_STYLE = DEFAULT_STYLE
+	.replaceAll("svg.railroad-diagram {", ":scope {")
+	.replaceAll("svg.railroad-diagram ", "")
+	.replace(/\n$/, "");
+
+
 // ---------------------------------------------------------------------------
 // SVG representation
 // ---------------------------------------------------------------------------
@@ -220,7 +228,7 @@ export class SvgElement {
 		this._raw = false;
 	}
 	static _rawStyle(css) {
-		const el = new SvgElement('style', {}, css);
+		const el = new SvgElement('style', {}, `@scope {\n${css}\n}`);
 		el._raw = true;
 		return el;
 	}
@@ -278,7 +286,7 @@ export class SvgElement {
 		return str;
 	}
 	toStandalone(style) {
-		const css = style === undefined ? DEFAULT_STYLE : style;
+		const css = style === undefined ? SCOPED_DEFAULT_STYLE : style;
 		const attrs = {
 			...this.attrs,
 			xmlns: "http://www.w3.org/2000/svg",
@@ -286,7 +294,7 @@ export class SvgElement {
 		};
 		const children = typeof this.children == 'string'
 			? this.children
-			: (css ? [...this.children, SvgElement._rawStyle(css)] : this.children);
+			: (css ? [SvgElement._rawStyle(css), ...this.children] : this.children);
 		const el = new SvgElement(this.tagName, attrs, children);
 		return el.toString();
 	}
@@ -1516,7 +1524,7 @@ function layoutNode(m, x, y, width, opts) {
 	const ar = opts.AR;
 	const vs = opts.VS;
 	if(node instanceof Style) {
-		return SvgElement._rawStyle(node.css);
+		return opts.ALLOW_STYLE ? SvgElement._rawStyle(node.css) : null;
 	}
 	if(node instanceof Sequence) {
 		const el = new SvgElement('g', {class: 'sequence'});
@@ -1531,7 +1539,7 @@ function layoutNode(m, x, y, width, opts) {
 				new Path(x, y, opts).h(10).addTo(el);
 				x += 10;
 			}
-			layoutNode(item, x, y, item.width, opts).addTo(el);
+			layoutNode(item, x, y, item.width, opts)?.addTo(el);
 			x += item.width;
 			y += item.height;
 			if(item.needsSpace && i < m.items.length - 1) {
@@ -1555,7 +1563,7 @@ function layoutNode(m, x, y, width, opts) {
 		for(let i = 0; i < m.items.length; i++) {
 			const item = m.items[i];
 			const innerWidth = m.width - (m.items.length > 1 ? ar * 2 : 0);
-			layoutNode(item, x, y, innerWidth, opts).addTo(el);
+			layoutNode(item, x, y, innerWidth, opts)?.addTo(el);
 			x += innerWidth;
 			y += item.height;
 			if(i !== m.items.length - 1) {
@@ -1601,7 +1609,7 @@ function layoutNode(m, x, y, width, opts) {
 				new Path(x, y, opts)
 					.right(itemSpace + ar)
 					.addTo(el);
-				layoutNode(item, x + itemSpace + ar, y, item.width, opts).addTo(el);
+				layoutNode(item, x + itemSpace + ar, y, item.width, opts)?.addTo(el);
 				x += itemWidth + ar;
 				y += item.height;
 			} else if(i < last) {
@@ -1614,7 +1622,7 @@ function layoutNode(m, x, y, width, opts) {
 				new Path(x, y, opts)
 					.right(ar * 2)
 					.addTo(el);
-				layoutNode(item, x + ar * 2, y, item.width, opts).addTo(el);
+				layoutNode(item, x + ar * 2, y, item.width, opts)?.addTo(el);
 				new Path(x + item.width + ar * 2, y + item.height, opts)
 					.right(itemSpace + ar)
 					.addTo(el);
@@ -1633,7 +1641,7 @@ function layoutNode(m, x, y, width, opts) {
 				new Path(x, y, opts)
 					.right(ar * 2)
 					.addTo(el);
-				layoutNode(item, x + ar * 2, y, item.width, opts).addTo(el);
+				layoutNode(item, x + ar * 2, y, item.width, opts)?.addTo(el);
 				new Path(x + ar * 2 + item.width, y + item.height, opts)
 					.right(itemSpace + ar)
 					.addTo(el);
@@ -1662,13 +1670,13 @@ function layoutNode(m, x, y, width, opts) {
 		const firstIn = m.up - first.up;
 		const firstOut = m.up - first.up - first.height;
 		new Path(x, y, opts).arc('se').up(firstIn - 2 * ar).arc('wn').addTo(el);
-		layoutNode(first, x + 2 * ar, y - firstIn, m.width - 4 * ar, opts).addTo(el);
+		layoutNode(first, x + 2 * ar, y - firstIn, m.width - 4 * ar, opts)?.addTo(el);
 		new Path(x + m.width - 2 * ar, y - firstOut, opts).arc('ne').down(firstOut - 2 * ar).arc('ws').addTo(el);
 
 		const secondIn = m.down - second.down - second.height;
 		const secondOut = m.down - second.down;
 		new Path(x, y, opts).arc('ne').down(secondIn - 2 * ar).arc('ws').addTo(el);
-		layoutNode(second, x + 2 * ar, y + secondIn, m.width - 4 * ar, opts).addTo(el);
+		layoutNode(second, x + 2 * ar, y + secondIn, m.width - 4 * ar, opts)?.addTo(el);
 		new Path(x + m.width - 2 * ar, y + secondOut, opts).arc('se').up(secondOut - 2 * ar).arc('wn').addTo(el);
 
 		const arcX = 1 / Math.sqrt(2) * ar * 2;
@@ -1703,7 +1711,7 @@ function layoutNode(m, x, y, width, opts) {
 				.arc('se')
 				.up(distanceFromY - ar * 2)
 				.arc('wn').addTo(el);
-			layoutNode(item, x + ar * 2, y - distanceFromY, innerWidth, opts).addTo(el);
+			layoutNode(item, x + ar * 2, y - distanceFromY, innerWidth, opts)?.addTo(el);
 			new Path(x + ar * 2 + innerWidth, y - distanceFromY + item.height, opts)
 				.arc('ne')
 				.down(distanceFromY - item.height + m.height - ar * 2)
@@ -1711,7 +1719,7 @@ function layoutNode(m, x, y, width, opts) {
 		}
 
 		new Path(x, y, opts).right(ar * 2).addTo(el);
-		layoutNode(m.items[node.normal], x + ar * 2, y, innerWidth, opts).addTo(el);
+		layoutNode(m.items[node.normal], x + ar * 2, y, innerWidth, opts)?.addTo(el);
 		new Path(x + ar * 2 + innerWidth, y + m.height, opts).right(ar * 2).addTo(el);
 
 		distanceFromY = 0;
@@ -1723,7 +1731,7 @@ function layoutNode(m, x, y, width, opts) {
 				.arc('ne')
 				.down(distanceFromY - ar * 2)
 				.arc('ws').addTo(el);
-			layoutNode(item, x + ar * 2, y + distanceFromY, innerWidth, opts).addTo(el);
+			layoutNode(item, x + ar * 2, y + distanceFromY, innerWidth, opts)?.addTo(el);
 			new Path(x + ar * 2 + innerWidth, y + distanceFromY + item.height, opts)
 				.arc('se')
 				.up(distanceFromY - ar * 2 + item.height - m.height)
@@ -1778,7 +1786,7 @@ function layoutNode(m, x, y, width, opts) {
 				x += ar * 2;
 			}
 			const itemWidth = item.width + (item.needsSpace ? 20 : 0);
-			layoutNode(item, x, y, itemWidth, opts).addTo(el);
+			layoutNode(item, x, y, itemWidth, opts)?.addTo(el);
 			x += itemWidth;
 			if(i === m.items.length - 1) {
 				if(item.height === 0) {
@@ -1826,7 +1834,7 @@ function layoutNode(m, x, y, width, opts) {
 			new Path(x + 30, y, opts)
 				.up(distanceFromY - ar)
 				.arc('wn').addTo(el);
-			layoutNode(item, x + 30 + ar, y - distanceFromY, m.innerWidth, opts).addTo(el);
+			layoutNode(item, x + 30 + ar, y - distanceFromY, m.innerWidth, opts)?.addTo(el);
 			new Path(x + 30 + ar + m.innerWidth, y - distanceFromY + item.height, opts)
 				.arc('ne')
 				.down(distanceFromY - item.height + m.height - ar - 10)
@@ -1837,7 +1845,7 @@ function layoutNode(m, x, y, width, opts) {
 		}
 
 		new Path(x + 30, y, opts).right(ar).addTo(el);
-		layoutNode(normal, x + 30 + ar, y, m.innerWidth, opts).addTo(el);
+		layoutNode(normal, x + 30 + ar, y, m.innerWidth, opts)?.addTo(el);
 		new Path(x + 30 + ar + m.innerWidth, y + m.height, opts).right(ar).addTo(el);
 
 		for(let i = node.normal + 1; i < m.items.length; i++) {
@@ -1849,7 +1857,7 @@ function layoutNode(m, x, y, width, opts) {
 				.down(distanceFromY - ar)
 				.arc('ws')
 				.addTo(el);
-			layoutNode(item, x + 30 + ar, y + distanceFromY, m.innerWidth, opts).addTo(el);
+			layoutNode(item, x + 30 + ar, y + distanceFromY, m.innerWidth, opts)?.addTo(el);
 			new Path(x + 30 + ar + m.innerWidth, y + distanceFromY + item.height, opts)
 				.arc('se')
 				.up(distanceFromY - ar + item.height - normal.height - 10)
@@ -1888,12 +1896,12 @@ function layoutNode(m, x, y, width, opts) {
 		x += gaps[0];
 
 		new Path(x, y, opts).right(ar).addTo(el);
-		layoutNode(m.item, x + ar, y, m.width - ar * 2, opts).addTo(el);
+		layoutNode(m.item, x + ar, y, m.width - ar * 2, opts)?.addTo(el);
 		new Path(x + m.width - ar, y + m.height, opts).right(ar).addTo(el);
 
 		const distanceFromY = Math.max(ar * 2, m.item.height + m.item.down + vs + m.rep.up);
 		new Path(x + ar, y, opts).arc('nw').down(distanceFromY - ar * 2).arc('ws').addTo(el);
-		layoutNode(m.rep, x + ar, y + distanceFromY, m.width - ar * 2, opts).addTo(el);
+		layoutNode(m.rep, x + ar, y + distanceFromY, m.width - ar * 2, opts)?.addTo(el);
 		new Path(x + m.width - ar, y + distanceFromY + m.rep.height, opts).arc('se').up(distanceFromY - ar * 2 + m.rep.height - m.item.height).arc('en').addTo(el);
 		return el;
 	}
@@ -1913,9 +1921,9 @@ function layoutNode(m, x, y, width, opts) {
 			ry: ar,
 			'class': 'group-box',
 		}).addTo(el);
-		layoutNode(m.item, x, y, m.width, opts).addTo(el);
+		layoutNode(m.item, x, y, m.width, opts)?.addTo(el);
 		if(m.label) {
-			layoutNode(m.label, x, y - (m.boxUp + m.label.down + m.label.height), m.label.width, opts).addTo(el);
+			layoutNode(m.label, x, y - (m.boxUp + m.label.down + m.label.height), m.label.width, opts)?.addTo(el);
 		}
 		return el;
 	}
@@ -2017,12 +2025,19 @@ function renderSvg(diagram, [paddingt, paddingr, paddingb, paddingl], opts) {
 	let x = paddingl;
 	let y = paddingt + up;
 	const g = new SvgElement('g', opts.STROKE_ODD_PIXEL_LENGTH ? {transform: 'translate(.5 .5)'} : {});
+	const styles = [];
 	for(const item of items) {
+		if(item.node instanceof Style) {
+			if(opts.ALLOW_STYLE) {
+				styles.push(SvgElement._rawStyle(item.node.css));
+			}
+			continue;
+		}
 		if(item.needsSpace) {
 			new Path(x, y, opts).h(10).addTo(g);
 			x += 10;
 		}
-		layoutNode(item, x, y, item.width, opts).addTo(g);
+		layoutNode(item, x, y, item.width, opts)?.addTo(g);
 		x += item.width;
 		y += item.height;
 		if(item.needsSpace) {
@@ -2039,6 +2054,9 @@ function renderSvg(diagram, [paddingt, paddingr, paddingb, paddingl], opts) {
 		viewBox: "0 0 " + totalWidth + " " + totalHeight,
 	});
 	g.addTo(svg);
+	for(const styleEl of styles) {
+		styleEl.addTo(svg);
+	}
 	return svg;
 }
 

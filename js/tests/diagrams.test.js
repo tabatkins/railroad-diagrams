@@ -75,9 +75,13 @@ describe("SVG rendering and components", () => {
 		const standalone = d.toStandalone();
 		assert.ok(standalone.includes('xmlns="http://www.w3.org/2000/svg"'));
 		assert.ok(standalone.includes('xmlns:xlink="http://www.w3.org/1999/xlink"'));
-		assert.ok(standalone.includes("<style>"));
-		assert.ok(standalone.includes("svg.railroad-diagram"));
+		assert.match(standalone, /^<svg [^>]+>\n<style>\/\* <!\[CDATA\[ \*\/\n@scope \{\n:scope \{\n/);
+		assert.ok(standalone.includes("\npath {\n"));
+		assert.ok(standalone.includes("\ng.diagram-text:hover path.diagram-text {\n"));
+		assert.ok(standalone.includes("}\n}\n/* ]]> */\n</style>\n<g "));
+		assert.ok(!standalone.includes("svg.railroad-diagram"));
 		assert.ok(standalone.includes("/*font-style: italic;*/"));
+		assert.ok(DEFAULT_STYLE.includes("svg.railroad-diagram {"));
 		assert.ok(DEFAULT_STYLE.includes("path.diagram-text"));
 
 		// AST nodes hold no SVG attrs, and SvgElement.toStandalone() does not mutate its source element.
@@ -89,9 +93,12 @@ describe("SVG rendering and components", () => {
 		assert.ok(!d.toString().includes("<style>"));
 		assert.ok(!d.toString().includes("xmlns="));
 
-		// Custom CSS overrides DEFAULT_STYLE.
-		const custom = d.toStandalone("svg { fill: red; }");
-		assert.ok(custom.includes("svg { fill: red; }"));
+		// Custom CSS overrides DEFAULT_STYLE and is wrapped in @scope as the first child of <svg>.
+		const custom = d.toStandalone(":scope { fill: red; }");
+		assert.match(
+			custom,
+			/^<svg [^>]+>\n<style>\/\* <!\[CDATA\[ \*\/\n@scope \{\n:scope \{ fill: red; \}\n\}\n\/\* \]\]> \*\/\n<\/style>\n<g /,
+		);
 		assert.ok(!custom.includes("hsl(30,20%,95%)"));
 
 		// Empty string omits <style>.
@@ -385,9 +392,34 @@ describe("SVG rendering and components", () => {
 		assert.equal(mc.normal, 0);
 		assert.equal(mc.default, 0);
 
-		const d = rr.Diagram("foo", new Style("svg { background: white; }"));
-		assert.ok(d.toString().includes("<style>/* <![CDATA[ */\nsvg { background: white; }\n/* ]]> */\n</style>"));
+		assert.equal(Options.ALLOW_STYLE, false);
+		const d = rr.Diagram("foo", new Style(":scope { background: white; }"));
+		assert.equal(d.toString(), rr.Diagram("foo").toString());
+		assert.equal(d.toStandalone(), rr.Diagram("foo").toStandalone());
+		assert.equal(d.toStandalone("path { stroke: blue; }"), rr.Diagram("foo").toStandalone("path { stroke: blue; }"));
+		const styleBlock = "<style>/* <![CDATA[ */\n@scope {\n:scope { background: white; }\n}\n/* ]]> */\n</style>\n";
+		const styledSvg = d.toString({ ALLOW_STYLE: true });
+		assert.ok(styledSvg.endsWith(`</g>\n${styleBlock}</svg>\n`));
+		const styledStandalone = d.toStandalone(undefined, { ALLOW_STYLE: true });
+		assert.match(styledStandalone, /^<svg [^>]+>\n<style>\/\* <!\[CDATA\[ \*\/\n@scope \{\n:scope \{\n/);
+		assert.ok(styledStandalone.endsWith(`</g>\n${styleBlock}</svg>\n`));
 		assert.equal(d.toText(), rr.Diagram("foo").toText());
+
+		const nested = rr.Diagram(
+			rr.Sequence("a", new Style("path { stroke: red; }"), "b"),
+			rr.Choice(0, "c", new Style("rect { fill: pink; }")),
+			rr.Group("d", new Style("text { fill: green; }")),
+			new Style(":scope { background: ivory; }"),
+		);
+		assert.ok(!nested.toString().includes("<style"));
+		assert.equal(nested.toStandalone().split("<style>").length - 1, 1);
+		const nestedEl = nested.format(undefined, undefined, undefined, undefined, { ALLOW_STYLE: true });
+		assert.deepEqual(nestedEl.children.map(el => el.tagName), ["g", "style"]);
+		assert.equal(nestedEl.children[1].children, "@scope {\n:scope { background: ivory; }\n}");
+		const findChildGroup = cls => nestedEl.children[0].children.find(el => el.tagName === "g" && el.attrs.class === cls);
+		assert.ok(findChildGroup("sequence").children.some(el => el.tagName === "style"));
+		assert.ok(findChildGroup("choice").children.some(el => el.tagName === "style"));
+		assert.ok(findChildGroup("group").children.some(el => el.tagName === "style"));
 
 		const cliPath = fileURLToPath(new URL("../cli.js", import.meta.url));
 		for (const mode of ["svg", "standalone", "unicode", "ascii"]) {
@@ -466,9 +498,10 @@ describe("SVG rendering and components", () => {
 			assert.equal(node.css, css);
 			assert.ok(!expectedBody.includes("]]>"));
 			assert.ok(!expectedBody.includes("</"));
-			const expectedBlock = `<style>/* <![CDATA[ */\n${expectedBody}\n/* ]]> */\n</style>\n`;
+			assert.ok(!rr.Diagram("foo", node).toString().includes("<style"));
+			const expectedBlock = `<style>/* <![CDATA[ */\n@scope {\n${expectedBody}\n}\n/* ]]> */\n</style>\n`;
 
-			const outputs = [rr.Diagram("foo", node).toString()];
+			const outputs = [rr.Diagram("foo", node).toString({ ALLOW_STYLE: true })];
 			if (css) {
 				outputs.push(rr.Diagram("foo").toStandalone(css));
 			}
@@ -496,10 +529,15 @@ describe("SVG rendering and components", () => {
 			},
 		};
 		try {
-			const svgEl = rr.Diagram("foo", new Style(hostile)).toSVG();
-			const styleEl = svgEl.children[0].children.find(el => el.tagName === "style");
-			assert.ok(styleEl);
-			assert.equal(styleEl.textContent, hostile);
+			const defaultSvgEl = rr.Diagram("foo", new Style(hostile)).toSVG();
+			assert.deepEqual(defaultSvgEl.children.map(el => el.tagName), ["g"]);
+			assert.equal(defaultSvgEl.children[0].children.find(el => el.tagName === "style"), undefined);
+
+			const svgEl = rr.Diagram("foo", new Style(hostile)).toSVG({ ALLOW_STYLE: true });
+			assert.deepEqual(svgEl.children.map(el => el.tagName), ["g", "style"]);
+			assert.equal(svgEl.children[0].children.find(el => el.tagName === "style"), undefined);
+			const styleEl = svgEl.children[1];
+			assert.equal(styleEl.textContent, `@scope {\n${hostile}\n}`);
 			assert.deepEqual(styleEl.children, []);
 		} finally {
 			globalThis.document = prevDocument;
@@ -748,6 +786,7 @@ describe("SVG rendering and components", () => {
 			ESCAPE_HTML: false,
 			TEXT_PARTS: TextDiagram.PARTS_ASCII,
 			ALLOWED_SCHEMES: ["mailto"],
+			ALLOW_STYLE: true,
 		});
 
 		const makeDiagram = () =>

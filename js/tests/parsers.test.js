@@ -188,7 +188,10 @@ describe("DSL and KDL 2.0 parsers", () => {
 			new Style("svg { fill: none; }"),
 			new End({ type: "complex" }),
 		);
-		assert.equal(parseDsl(dsl).toString(), expected.toString());
+		const parsed = parseDsl(dsl);
+		assert.ok(!parsed.toString().includes("<style"));
+		assert.equal(parsed.toString(), expected.toString());
+		assert.equal(parsed.toString({ ALLOW_STYLE: true }), expected.toString({ ALLOW_STYLE: true }));
 	});
 
 	it("supports all components and properties in KDL", () => {
@@ -259,7 +262,10 @@ describe("DSL and KDL 2.0 parsers", () => {
 			new Style("svg { fill: none; }"),
 			new End({ type: "complex" }),
 		);
-		assert.equal(parseKdl(kdlSrc).toString(), expected.toString());
+		const parsed = parseKdl(kdlSrc);
+		assert.ok(!parsed.toString().includes("<style"));
+		assert.equal(parsed.toString(), expected.toString());
+		assert.equal(parsed.toString({ ALLOW_STYLE: true }), expected.toString({ ALLOW_STYLE: true }));
 	});
 
 	it("handles KDL property/argument variants equivalently", () => {
@@ -294,14 +300,16 @@ describe("DSL and KDL 2.0 parsers", () => {
 	});
 
 	it("escapes hostile style contents from DSL and KDL", () => {
-		const expected = "<style>/* <![CDATA[ */\n]]\\><\\/style><script>alert(1)<\\/script>\n/* ]]> */\n</style>\n";
+		const expected =
+			"<style>/* <![CDATA[ */\n@scope {\n]]\\><\\/style><script>alert(1)<\\/script>\n}\n/* ]]> */\n</style>\n";
 		const diagrams = [
 			parseDsl("Style: ]]></style><script>alert(1)</script>"),
 			parseKdl('style #"]]></style><script>alert(1)</script>"#'),
 			parseKdl(String.raw`style "]]\u{3e}\u{3c}/style><script>alert(1)</script>"`),
 		];
 		for (const d of diagrams) {
-			const svg = d.toString();
+			assert.ok(!d.toString().includes("<style"));
+			const svg = d.toString({ ALLOW_STYLE: true });
 			assert.ok(svg.includes(expected));
 			assert.equal(svg.split("]]>").length - 1, 1);
 			assert.equal(svg.match(/<\/style/gi)?.length, 1);

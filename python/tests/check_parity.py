@@ -187,10 +187,35 @@ PARITY_CASES: list[dict[str, Any]] = [
     {"name": "labeled-start-long", "spec": ["Diagram", ["Start", "simple", "Labeled Start"], "foo"]},
     {"name": "labeled-start-short", "spec": ["Diagram", ["Start", "complex", "x"], "foo"]},
     {"name": "block", "spec": ["Diagram", ["Block", 40, 10, 20, 10, True]]},
-    {"name": "inline-style", "spec": ["Diagram", "foo", ["Style", "svg { fill: none; }"]]},
-    {"name": "inline-style-empty", "spec": ["Diagram", "foo", ["Style", ""]]},
+    {"name": "inline-style", "spec": ["Diagram", "foo", ["Style", ":scope { fill: none; }"]]},
+    {
+        "name": "inline-style-allowed",
+        "allow_style": True,
+        "spec": ["Diagram", "foo", ["Style", ":scope { fill: none; }"]],
+    },
+    {"name": "inline-style-empty", "allow_style": True, "spec": ["Diagram", "foo", ["Style", ""]]},
+    {
+        "name": "inline-style-nested",
+        "spec": [
+            "Diagram",
+            ["Style", ":scope { background: ivory; }"],
+            ["Sequence", "a", ["Style", "path { stroke: red; }"], "b"],
+            ["Style", "text { fill: navy; }"],
+        ],
+    },
+    {
+        "name": "inline-style-nested-allowed",
+        "allow_style": True,
+        "spec": [
+            "Diagram",
+            ["Style", ":scope { background: ivory; }"],
+            ["Sequence", "a", ["Style", "path { stroke: red; }"], "b"],
+            ["Style", "text { fill: navy; }"],
+        ],
+    },
     {
         "name": "inline-style-escaping",
+        "allow_style": True,
         "spec": [
             "Diagram",
             "foo",
@@ -352,6 +377,7 @@ def collect_python_results() -> dict[str, Any]:
                 railroad.Options.TEXT_PARTS = dict(charset)
                 for case in PARITY_CASES:
                     railroad.Options.ALLOWED_SCHEMES = set(case.get("allowed_schemes", ()))
+                    railroad.Options.ALLOW_STYLE = bool(case.get("allow_style", False))
                     diagram = build_python_node(case["spec"])
                     key = f"{case['name']}|debug={debug}|{align}|{charset_name}"
                     entry: dict[str, str] = {
@@ -360,19 +386,24 @@ def collect_python_results() -> dict[str, Any]:
                     }
                     if not debug and align == "center" and charset_name == "unicode":
                         entry["standalone"] = diagram.toStandalone()
+                        entry["standalone_custom"] = diagram.toStandalone(":scope { fill: red; }")
                         entry["standalone_nocss"] = diagram.toStandalone("")
                     results[key] = entry
     railroad.Options.DEBUG = False
     railroad.Options.INTERNAL_ALIGNMENT = "center"
     railroad.Options.TEXT_PARTS = dict(railroad.TextDiagram.PARTS_UNICODE)
     railroad.Options.ALLOWED_SCHEMES = set()
+    railroad.Options.ALLOW_STYLE = False
 
+    allow_style_opts = railroad.RailroadOptions(ALLOW_STYLE=True)
     for pcase in PARSER_PARITY_CASES:
         diagram = railroad.parse(pcase["source"], syntax=pcase["syntax"])  # type: ignore[arg-type]
         entry = {
             "detected": railroad.detectSyntax(pcase["source"]),
             "svg": diagram.toSvg(),
+            "svg_allow_style": diagram.toSvg(options=allow_style_opts),
             "standalone": diagram.toStandalone(),
+            "standalone_allow_style": diagram.toStandalone(options=allow_style_opts),
             "unicode": diagram.toText(),
         }
         railroad.Options.TEXT_PARTS = dict(railroad.TextDiagram.PARTS_ASCII)
@@ -438,6 +469,7 @@ for (const debug of [false, true]) {
       Options.TEXT_PARTS = { ...charset };
       for (const c of cases) {
         Options.ALLOWED_SCHEMES = c.allowed_schemes ?? [];
+        Options.ALLOW_STYLE = c.allow_style ?? false;
         const diagram = buildNode(c.spec);
         const key = `${c.name}|debug=${debug ? "True" : "False"}|${align}|${charsetName}`;
         const entry = {
@@ -446,6 +478,7 @@ for (const debug of [false, true]) {
         };
         if (!debug && align === "center" && charsetName === "unicode") {
           entry.standalone = diagram.toStandalone();
+          entry.standalone_custom = diagram.toStandalone(":scope { fill: red; }");
           entry.standalone_nocss = diagram.toStandalone("");
         }
         results[key] = entry;
@@ -457,13 +490,16 @@ Options.DEBUG = false;
 Options.INTERNAL_ALIGNMENT = "center";
 Options.TEXT_PARTS = { ...TextDiagram.PARTS_UNICODE };
 Options.ALLOWED_SCHEMES = [];
+Options.ALLOW_STYLE = false;
 
 for (const pc of parserCases) {
   const diagram = parse(pc.source, pc.syntax);
   const entry = {
     detected: detectSyntax(pc.source),
     svg: diagram.toString(),
+    svg_allow_style: diagram.toString({ ALLOW_STYLE: true }),
     standalone: diagram.toStandalone(),
+    standalone_allow_style: diagram.toStandalone(undefined, { ALLOW_STYLE: true }),
     unicode: diagram.toText(),
   };
   Options.TEXT_PARTS = { ...TextDiagram.PARTS_ASCII };

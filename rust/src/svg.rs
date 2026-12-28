@@ -9,7 +9,11 @@ use url::Url;
 use crate::ast::{Diagram, Node};
 use crate::options::{Alignment, DiagramType, MultipleChoiceType, Options, Padding};
 
-/// Default CSS stylesheet embedded by [`Diagram::to_standalone`].
+/// Default CSS stylesheet for `svg.railroad-diagram` elements.
+///
+/// [`Diagram::to_standalone`] embeds a scoped form of this stylesheet inside
+/// `@scope { ... }` (`:scope` for the root rule and the `svg.railroad-diagram`
+/// prefix stripped from descendant rules).
 pub const DEFAULT_STYLE: &str = "\
 svg.railroad-diagram {
 \tbackground-color: hsl(30,20%,95%);
@@ -59,6 +63,13 @@ svg.railroad-diagram g.diagram-text:hover path.diagram-text {
 \tfill: #eee;
 }
 ";
+
+static SCOPED_DEFAULT_STYLE: LazyLock<String> = LazyLock::new(|| {
+    let scoped = DEFAULT_STYLE
+        .replace("svg.railroad-diagram {", ":scope {")
+        .replace("svg.railroad-diagram ", "");
+    scoped.strip_suffix('\n').unwrap_or(&scoped).to_string()
+});
 
 /// Formats a numeric coordinate without trailing `.0` for integers and normalizing `-0.0` to `"0"`.
 pub fn format_num(val: f64) -> String {
@@ -323,6 +334,7 @@ impl PathBuilder {
 // ---------------------------------------------------------------------------
 
 enum SvgNode {
+    Empty,
     Element(SvgElement),
     Text(String),
     Style(String),
@@ -354,7 +366,9 @@ impl SvgElement {
     }
 
     fn push(&mut self, child: SvgNode) -> &mut Self {
-        self.children.push(child);
+        if !matches!(child, SvgNode::Empty) {
+            self.children.push(child);
+        }
         self
     }
 
@@ -384,12 +398,13 @@ impl SvgElement {
         }
         for child in &self.children {
             match child {
+                SvgNode::Empty => {}
                 SvgNode::Element(el) => el.write_svg(out)?,
                 SvgNode::Text(text) => write_escaped_html(text, out)?,
                 SvgNode::Style(css) => {
-                    out.write_str("<style>/* <![CDATA[ */\n")?;
+                    out.write_str("<style>/* <![CDATA[ */\n@scope {\n")?;
                     write_escaped_style(css, out)?;
-                    out.write_str("\n/* ]]> */\n</style>\n")?;
+                    out.write_str("\n}\n/* ]]> */\n</style>\n")?;
                 }
             }
         }
@@ -939,7 +954,13 @@ impl<'a> LayoutNode<'a> {
         let align = opts.internal_alignment;
 
         match (self.node, &self.detail) {
-            (Node::Style(s), _) => SvgNode::Style(s.css.clone()),
+            (Node::Style(s), _) => {
+                if opts.allow_style {
+                    SvgNode::Style(s.css.clone())
+                } else {
+                    SvgNode::Empty
+                }
+            }
 
             (Node::Terminal(t), _) => {
                 let mut g = SvgElement::new("g");
@@ -1860,7 +1881,14 @@ pub(crate) fn write_diagram_svg(
         g.attr("transform", "translate(.5 .5)");
     }
 
+    let mut styles = Vec::new();
     for item in &items {
+        if let Node::Style(s) = item.node {
+            if opts.allow_style {
+                styles.push(SvgNode::Style(s.css.clone()));
+            }
+            continue;
+        }
         if item.needs_space {
             g.push(PathBuilder::new(x, y).h(10.0).into_element());
             x += 10.0;
@@ -1885,13 +1913,14 @@ pub(crate) fn write_diagram_svg(
     if standalone {
         svg.attr("xmlns", "http://www.w3.org/2000/svg")
             .attr("xmlns:xlink", "http://www.w3.org/1999/xlink");
-    }
-    svg.push(SvgNode::Element(g));
-    if standalone {
-        let style_css = css.unwrap_or(DEFAULT_STYLE);
+        let style_css = css.unwrap_or(SCOPED_DEFAULT_STYLE.as_str());
         if !style_css.is_empty() {
             svg.push(SvgNode::Style(style_css.to_string()));
         }
+    }
+    svg.push(SvgNode::Element(g));
+    for style_node in styles {
+        svg.push(style_node);
     }
 
     svg.write_svg(out)
