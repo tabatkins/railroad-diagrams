@@ -3,14 +3,26 @@ set -eu
 
 uv sync --frozen --quiet
 
-echo "==> Verifying pyproject.toml version matches js/package.json and rust/Cargo.toml..."
+echo "==> Verifying pyproject.toml version matches JS and Rust manifests and lockfiles..."
 uv run --no-sync python -c '
 import json, pathlib, sys, tomllib
 semver = tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
 pkg = json.loads(pathlib.Path("js/package.json").read_text(encoding="utf-8"))["version"]
+pkg_lock = json.loads(pathlib.Path("js/package-lock.json").read_text(encoding="utf-8"))
 cargo = tomllib.loads(pathlib.Path("rust/Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
-if semver != pkg or semver != cargo:
-    sys.exit(f"Version mismatch: pyproject.toml={semver!r} vs js/package.json={pkg!r} vs rust/Cargo.toml={cargo!r}")
+cargo_lock_pkgs = tomllib.loads(pathlib.Path("rust/Cargo.lock").read_text(encoding="utf-8"))["package"]
+cargo_lock = next(p["version"] for p in cargo_lock_pkgs if p["name"] == "railroad-diagrams")
+versions = {
+    "pyproject.toml": semver,
+    "js/package.json": pkg,
+    "js/package-lock.json": pkg_lock["version"],
+    "js/package-lock.json (root)": pkg_lock["packages"][""]["version"],
+    "rust/Cargo.toml": cargo,
+    "rust/Cargo.lock": cargo_lock,
+}
+if len(set(versions.values())) != 1:
+    details = ", ".join(f"{k}={v!r}" for k, v in versions.items())
+    sys.exit(f"Version mismatch: {details}")
 '
 
 echo "==> Running Python tests..."
@@ -42,10 +54,10 @@ fi
 if command -v cargo >/dev/null 2>&1; then
     echo "==> Running Rust checks and tests..."
     cargo fmt --manifest-path rust/Cargo.toml --check
-    cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
-    cargo clippy --manifest-path rust/Cargo.toml --no-default-features --all-targets -- -D warnings
-    cargo test --manifest-path rust/Cargo.toml
-    cargo test --manifest-path rust/Cargo.toml --no-default-features
+    cargo clippy --manifest-path rust/Cargo.toml --locked --all-targets -- -D warnings
+    cargo clippy --manifest-path rust/Cargo.toml --locked --no-default-features --all-targets -- -D warnings
+    cargo test --manifest-path rust/Cargo.toml --locked
+    cargo test --manifest-path rust/Cargo.toml --locked --no-default-features
 else
     echo "Skipping Rust checks and tests (cargo not found on PATH)."
 fi

@@ -13,14 +13,17 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
-  publish:
+  verify:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - name: Verify tag matches js/package.json and pyproject.toml
@@ -35,17 +38,38 @@ jobs:
           fi
       - name: Install JS dependencies
         working-directory: js
-        run: npm install --no-package-lock
+        run: npm ci --ignore-scripts
       - name: Run JS tests
         working-directory: js
         run: npm test
       - name: Type-check JS declarations
         working-directory: js
         run: npm run typecheck
+      - name: Verify npm package tarball
+        working-directory: js
+        run: npm pack --dry-run --ignore-scripts
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # Publish directly from a clean checkout without installing dependencies so
+      # no third-party code runs in the job that holds id-token: write.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
       - name: Stage release on npm
         working-directory: js
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
+          if [ "$DRY_RUN" = "true" ]; then
             npm stage publish --dry-run --access public --ignore-scripts
           else
             npm stage publish --provenance --access public --ignore-scripts

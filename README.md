@@ -226,7 +226,7 @@ Python development and packaging use [`uv`](https://docs.astral.sh/uv/getting-st
 
 ### Publishing to PyPI (via `tablish`)
 
-Releases are managed with [`tablish`](https://github.com/tabatkins/tablish). Running `tablish` bumps `[project].version` in `pyproject.toml` (and keeps `uv.lock` in sync), automatically syncs `js/package.json` and `rust/Cargo.toml` to the same version, runs `./lint`, builds and uploads the Python package to PyPI, commits the version bump, creates an annotated `vX.Y.Z` git tag, and pushes with `--follow-tags`:
+Releases are managed with [`tablish`](https://github.com/tabatkins/tablish). Running `tablish` bumps `[project].version` in `pyproject.toml` (and keeps `uv.lock` in sync), automatically syncs `js/package.json`, `js/package-lock.json`, `rust/Cargo.toml`, and `rust/Cargo.lock` to the same version, runs `./lint`, builds and uploads the Python package to PyPI, commits the version bump, creates an annotated `vX.Y.Z` git tag, and pushes with `--follow-tags`:
 
 ```sh
 tablish info                       # inspect resolved publish settings
