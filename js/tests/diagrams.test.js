@@ -1,6 +1,7 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import rr, {
@@ -317,6 +318,12 @@ describe("SVG rendering and components", () => {
 			if (mode === "svg" || mode === "standalone") {
 				assert.match(out, /^<svg /);
 			}
+		}
+
+		const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+		for (const flag of ["-V", "--version"]) {
+			const out = execFileSync(process.execPath, [cliPath, flag], { encoding: "utf8" });
+			assert.equal(out, `railroad-diagrams ${version}\n`);
 		}
 	});
 

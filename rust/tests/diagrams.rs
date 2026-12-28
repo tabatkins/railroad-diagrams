@@ -453,4 +453,11 @@ fn cli_entrypoint_modes() {
         String::from_utf8(out.stdout).unwrap(),
         diagram(["hello"]).to_svg()
     );
+
+    let expected_version = format!("railroad-diagrams {}\n", env!("CARGO_PKG_VERSION"));
+    for flag in ["-V", "--version"] {
+        let output = Command::new(bin).arg(flag).output().expect("run CLI");
+        assert!(output.status.success(), "CLI failed for {flag}");
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), expected_version);
+    }
 }

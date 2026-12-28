@@ -11,7 +11,13 @@ function printUsage(stream = process.stderr) {
 		"Usage: railroad-diagrams [svg|standalone|unicode|ascii] [-s expr|auto|dsl|kdl] [-e SOURCE]\n" +
 			"\n" +
 			"Render a railroad diagram expression, Bikeshed DSL, or KDL 2.0 source to SVG or text.\n" +
-			"Reads from stdin if -e/--expr is omitted.\n",
+			"Reads from stdin if -e/--expr is omitted.\n" +
+			"\n" +
+			"Options:\n" +
+			"  -s, --syntax SYNTAX  Input syntax (default: expr).\n" +
+			"  -e, --expr SOURCE    Diagram source string (reads from stdin if omitted).\n" +
+			"  -V, --version        Show version and exit.\n" +
+			"  -h, --help           Show this help message and exit.\n",
 	);
 }
 
@@ -25,6 +31,10 @@ export function runCli(argv = process.argv.slice(2), stdin = null) {
 		const arg = argv[i];
 		if (arg === "-h" || arg === "--help") {
 			printUsage(process.stdout);
+			return 0;
+		} else if (arg === "-V" || arg === "--version") {
+			const { version } = JSON.parse(fs.readFileSync(new URL("./package.json", import.meta.url), "utf8"));
+			process.stdout.write(`railroad-diagrams ${version}\n`);
 			return 0;
 		} else if (arg === "-s" || arg === "--syntax") {
 			if (i + 1 >= argv.length) {

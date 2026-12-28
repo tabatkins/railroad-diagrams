@@ -16,10 +16,18 @@ enum Mode {
 fn print_usage(mut out: impl Write) {
     let _ = writeln!(
         out,
-        "Usage: railroad-diagrams [svg|standalone|unicode|ascii] [-s auto|dsl|kdl] [-e SOURCE]\n\
-         \n\
-         Render a Bikeshed DSL or KDL 2.0 railroad diagram to SVG or text.\n\
-         Reads from stdin if -e/--expr is omitted."
+        concat!(
+            "Usage: railroad-diagrams [svg|standalone|unicode|ascii] [-s auto|dsl|kdl] [-e SOURCE]\n",
+            "\n",
+            "Render a Bikeshed DSL or KDL 2.0 railroad diagram to SVG or text.\n",
+            "Reads from stdin if -e/--expr is omitted.\n",
+            "\n",
+            "Options:\n",
+            "  -s, --syntax SYNTAX  Input syntax (default: auto).\n",
+            "  -e, --expr SOURCE    Diagram source string (reads from stdin if omitted).\n",
+            "  -V, --version        Show version and exit.\n",
+            "  -h, --help           Show this help message and exit.",
+        )
     );
 }
 

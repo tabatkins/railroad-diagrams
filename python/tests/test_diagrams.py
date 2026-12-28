@@ -1,9 +1,17 @@
 from __future__ import annotations
 
+import contextlib
 import io
+import json
+import os
+import subprocess
+import tempfile
+import tomllib
 import unittest
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
+from pathlib import Path
+from unittest import mock
 
 import railroad
 from railroad import (
@@ -542,6 +550,99 @@ class TestSvgRendering(OptionsResetTestCase):
             if mode in ("svg", "standalone"):
                 ET.fromstring(out)
             del old_stdout
+
+    def test_cli_version(self) -> None:
+        repoRoot = Path(__file__).resolve().parents[2]
+        version = tomllib.loads((repoRoot / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+        expected = version
+        if (repoRoot / ".git").exists():
+            status = subprocess.check_output(
+                ["git", "--no-optional-locks", "status", "--porcelain"],
+                cwd=repoRoot,
+                text=True,
+            ).strip()
+            if status:
+                expected = f"{version}-dirty"
+            else:
+                shortHash = subprocess.check_output(
+                    ["git", "rev-parse", "--short", "HEAD"],
+                    cwd=repoRoot,
+                    text=True,
+                ).strip()
+                expected = f"{version}-{shortHash}"
+        for flag in ("-V", "--version"):
+            with self.subTest(flag=flag):
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    rc = cli_main([flag])
+                self.assertEqual(rc, 0)
+                self.assertEqual(buf.getvalue(), f"railroad-diagrams {expected}\n")
+
+    def test_cli_version_direct_url_cases(self) -> None:
+        def fakeDist(directUrl: str | None) -> mock.Mock:
+            dist = mock.Mock()
+            dist.version = "1.2.3"
+            dist.read_text.return_value = directUrl
+            return dist
+
+        def runVersion(directUrl: str | None) -> str:
+            buf = io.StringIO()
+            with (
+                mock.patch("importlib.metadata.distribution", return_value=fakeDist(directUrl)),
+                contextlib.redirect_stdout(buf),
+            ):
+                self.assertEqual(cli_main(["--version"]), 0)
+            return buf.getvalue()
+
+        repoRoot = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmpPath = Path(tmp) / "repo dir"
+            tmpPath.mkdir()
+            nonHashCases = [
+                None,
+                "not json",
+                json.dumps({"url": repoRoot.as_uri(), "dir_info": {}}),
+                json.dumps({"url": repoRoot.as_uri(), "dir_info": {"editable": False}}),
+                json.dumps({"url": "https://example.com/repo.git", "vcs_info": {"vcs": "git", "commit_id": "abcdef0"}}),
+                json.dumps({"url": tmpPath.as_uri(), "dir_info": {"editable": True}}),
+            ]
+            for directUrl in nonHashCases:
+                with self.subTest(directUrl=directUrl):
+                    self.assertEqual(runVersion(directUrl), "railroad-diagrams 1.2.3\n")
+
+            (tmpPath / ".git").mkdir()
+            editableUrl = json.dumps({"url": tmpPath.as_uri(), "dir_info": {"editable": True}})
+            with mock.patch("subprocess.run", side_effect=FileNotFoundError):
+                self.assertEqual(runVersion(editableUrl), "railroad-diagrams 1.2.3\n")
+            failed = subprocess.CompletedProcess(["git"], returncode=128, stdout="", stderr="fatal")
+            clean = subprocess.CompletedProcess(["git"], returncode=0, stdout="", stderr="")
+            dirty = subprocess.CompletedProcess(
+                ["git"], returncode=0, stdout=" M python/railroad/__main__.py\n", stderr=""
+            )
+            rev = subprocess.CompletedProcess(["git"], returncode=0, stdout="deadbee\n", stderr="")
+            with mock.patch("subprocess.run", return_value=failed):
+                self.assertEqual(runVersion(editableUrl), "railroad-diagrams 1.2.3\n")
+            with mock.patch("subprocess.run", return_value=dirty) as dirtyMock:
+                self.assertEqual(runVersion(editableUrl), "railroad-diagrams 1.2.3-dirty\n")
+            self.assertEqual(dirtyMock.call_count, 1)
+            with mock.patch("subprocess.run", side_effect=[clean, failed]):
+                self.assertEqual(runVersion(editableUrl), "railroad-diagrams 1.2.3\n")
+            gitEnv = {
+                "GIT_DIR": "/other/.git",
+                "GIT_WORK_TREE": "/other",
+                "GIT_COMMON_DIR": "/other/.git",
+                "GIT_INDEX_FILE": "/other/.git/index",
+            }
+            with (
+                mock.patch.dict(os.environ, gitEnv),
+                mock.patch("subprocess.run", side_effect=[clean, rev]) as runMock,
+            ):
+                self.assertEqual(runVersion(editableUrl), "railroad-diagrams 1.2.3-deadbee\n")
+            self.assertEqual(runMock.call_count, 2)
+            for call in runMock.call_args_list:
+                self.assertEqual(call.kwargs["cwd"], tmpPath)
+                for key in gitEnv:
+                    self.assertNotIn(key, call.kwargs["env"])
 
     def test_aligned_apis_options_style_subcomponent_text_and_normal(self) -> None:
         # Options is a plain RailroadOptions dataclass without top-level module mirrors.
