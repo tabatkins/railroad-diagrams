@@ -304,6 +304,13 @@ pub struct Options {
     pub escape_html: bool,
     /// Box-drawing characters used for text diagrams (default [`TextParts::UNICODE`]).
     pub text_parts: TextParts,
+    /// Additional URL schemes allowed in node `href` attributes, matched
+    /// case-insensitively without a trailing `:` (default empty). `http` and
+    /// `https` are always allowed, along with relative URLs and fragments;
+    /// protocol-relative URLs (`//host`), unparseable URLs, and disallowed
+    /// schemes omit the `<a>` wrapper and set `data-bad-url` on the `<text>`
+    /// element (with XML 1.0-illegal characters replaced by `U+FFFD`).
+    pub allowed_schemes: Vec<String>,
 }
 
 impl Default for Options {
@@ -319,6 +326,7 @@ impl Default for Options {
             comment_char_width: 7.0,
             escape_html: true,
             text_parts: TextParts::UNICODE,
+            allowed_schemes: Vec::new(),
         }
     }
 }
@@ -384,6 +392,18 @@ impl Options {
 
     pub fn with_text_parts(mut self, parts: TextParts) -> Self {
         self.text_parts = parts;
+        self
+    }
+
+    pub fn with_allowed_schemes<I, S>(mut self, schemes: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.allowed_schemes = schemes
+            .into_iter()
+            .map(|s| s.into().to_ascii_lowercase())
+            .collect();
         self
     }
 

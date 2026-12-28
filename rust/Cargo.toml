@@ -19,6 +19,7 @@ kdl = ["dep:kdl"]
 
 [dependencies]
 kdl = { version = "6.7", optional = true }
+url = "2.5"
 
 [[bin]]
 name = "railroad-diagrams"

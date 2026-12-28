@@ -17,6 +17,7 @@ export declare class RailroadOptions {
 	COMMENT_CHAR_WIDTH: number;
 	ESCAPE_HTML: boolean;
 	TEXT_PARTS: Record<string, string>;
+	ALLOWED_SCHEMES: string[];
 	constructor(options?: Partial<RailroadOptions>);
 }
 

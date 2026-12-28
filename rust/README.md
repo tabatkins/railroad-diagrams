@@ -29,7 +29,7 @@ railroad-diagrams = "3.0"
 ### Feature Flags
 
 * `kdl` *(enabled by default)*: enables KDL 2.0 parsing (`parse_kdl` and KDL support in `parse`) via [`kdl`](https://crates.io/crates/kdl).
-* For a **zero-dependency** core (programmatic API + Bikeshed indentation DSL), disable default features:
+* To drop the optional `kdl` dependency (programmatic API + Bikeshed indentation DSL; only [`url`](https://crates.io/crates/url) remains required for `href` validation), disable default features:
 
 ```toml
 [dependencies]
@@ -127,7 +127,7 @@ assert_eq!(d1.to_svg(), d2.to_svg());
 Available helpers:
 
 * `parse(source, syntax)`: parses `Syntax::Auto`, `Syntax::Dsl`, or `Syntax::Kdl`, returning `Result<Diagram, ParseError>`.
-* `parse_dsl(source)`: parses Bikeshed's significant-whitespace DSL (zero external dependencies).
+* `parse_dsl(source)`: parses Bikeshed's significant-whitespace DSL (available without the `kdl` feature).
 * `parse_kdl(source)`: parses KDL 2.0 via `kdl` (available when the `kdl` feature is enabled).
 * `detect_syntax(source)`: returns `DetectedSyntax::Dsl` or `DetectedSyntax::Kdl`.
 * `ParseError`: error type with `.message()` and optional 1-based `.line()`.
@@ -178,3 +178,4 @@ Rendering options live on the immutable, thread-safe `Options` struct (passed to
 * `comment_char_width` (`f64`, default `7.0`): monospace character width estimate for `Comment`.
 * `escape_html` (`bool`, default `true`): HTML-escapes `&`, `<`, `>`, `"`, `'` in `to_text()` output.
 * `text_parts` (`TextParts`, default `TextParts::UNICODE`): box-drawing character set (`TextParts::UNICODE`, `TextParts::ASCII`, or custom).
+* `allowed_schemes` (`Vec<String>`, default empty; builder `.with_allowed_schemes(...)`): additional URL schemes allowed in node `href` attributes, matched case-insensitively without a trailing `:` (e.g. `["mailto"]`). `http` and `https` are always allowed, along with relative URLs and fragments (such as `#foo` or `page.html`). Protocol-relative URLs (`//host`), unparseable URLs, and disallowed schemes (such as `javascript:`) omit the `<a>` wrapper and set `data-bad-url` to the rejected URL on the `<text>` element.

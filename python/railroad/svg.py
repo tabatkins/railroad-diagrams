@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import io
 import math as Math
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlsplit
 
 from . import diagram as ast
 from .options import Options, RailroadOptions
@@ -97,6 +98,78 @@ def _escapeStyle(val: str) -> str:
     # CSS-escape `]]>` and `</` so stylesheet text cannot close the CDATA section
     # (XML / HTML5 foreign content) or a `<style>` element (HTML raw-text parsers).
     return val.replace("]]>", r"]]\>").replace("</", r"<\/")
+
+
+_C0_CONTROL_OR_SPACE = "".join(chr(c) for c in range(0x21))
+_ASCII_TAB_OR_NEWLINE = str.maketrans("", "", "\t\r\n")
+
+
+def _isAllowedScheme(scheme: str, allowedSchemes: Iterable[str]) -> bool:
+    if scheme in ("http", "https"):
+        return True
+    if isinstance(allowedSchemes, str):
+        raise TypeError("ALLOWED_SCHEMES must be an iterable of scheme strings, not a str.")
+    return any(s.isascii() and s.lower() == scheme for s in allowedSchemes)
+
+
+def _isAllowedHref(href: str, allowedSchemes: Iterable[str]) -> bool:
+    try:
+        parsed = urlsplit(href)
+        _ = parsed.port
+    except ValueError:
+        return False
+    if parsed.scheme:
+        return _isAllowedScheme(parsed.scheme, allowedSchemes)
+    if parsed.netloc:
+        return False
+    # urllib.parse follows RFC 3986 and leaves netloc empty for `//`, `///host`,
+    # `/\host`, `\/host`, and `\\host`, whereas browsers (WHATWG URL) treat any
+    # leading pair of `/` or `\` (after stripping leading C0 controls/space and
+    # ASCII tab/LF/CR) as a protocol-relative authority on http(s) bases.
+    cleaned = href.lstrip(_C0_CONTROL_OR_SPACE).translate(_ASCII_TAB_OR_NEWLINE)
+    return not (len(cleaned) >= 2 and cleaned[0] in "/\\" and cleaned[1] in "/\\")
+
+
+def _isXmlChar(ch: str) -> bool:
+    cp = ord(ch)
+    return cp in (0x09, 0x0A, 0x0D) or 0x20 <= cp <= 0xD7FF or 0xE000 <= cp <= 0xFFFD or 0x10000 <= cp <= 0x10FFFF
+
+
+def _sanitizeXmlText(val: str) -> str:
+    return "".join(ch if _isXmlChar(ch) else "\ufffd" for ch in val)
+
+
+def _escapeUrl(val: str) -> str:
+    # Strip leading/trailing ASCII whitespace (WHATWG Infra, a subset of what
+    # URL parsers already trim, so non-ASCII whitespace like NBSP cannot be
+    # stripped to expose a scheme), then percent-encode XML 1.0-illegal
+    # characters and remaining XML-normalized whitespace (tab, LF, CR; all of
+    # U+0000..U+001F). ASCII spaces and existing percent-escapes stay intact;
+    # XML attribute escaping (&, <, >, ") stays in escapeAttr().
+    out: list[str] = []
+    for ch in val.strip("\t\n\x0c\r "):
+        cp = ord(ch)
+        if cp < 0x20:
+            out.append(f"%{cp:02X}")
+        elif 0xD800 <= cp <= 0xDFFF:
+            out.append("%EF%BF%BD")
+        elif cp == 0xFFFE:
+            out.append("%EF%BF%BE")
+        elif cp == 0xFFFF:
+            out.append("%EF%BF%BF")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _addLeafText(el: SvgElement, text: SvgElement, href: str | None, opts: RailroadOptions) -> None:
+    if href is not None:
+        if _isAllowedHref(href, opts.ALLOWED_SCHEMES):
+            link = SvgElement("a", {"xlink:href": _escapeUrl(href)}).addTo(el)
+            text.addTo(link)
+            return
+        text.attrs["data-bad-url"] = _sanitizeXmlText(href)
+    text.addTo(el)
 
 
 def determineGaps(
@@ -990,11 +1063,7 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
             el
         )
         text = SvgElement("text", {"x": x + m.width / 2, "y": y + 4}, text=node.text)
-        if node.href is not None:
-            link = SvgElement("a", {"xlink:href": node.href}).addTo(el)
-            text.addTo(link)
-        else:
-            text.addTo(el)
+        _addLeafText(el, text, node.href, opts)
         if node.title is not None:
             SvgElement("title", text=node.title).addTo(el)
         return el
@@ -1007,11 +1076,7 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
         x += leftGap
         SvgElement("rect", {"x": x, "y": y - 11, "width": m.width, "height": m.up + m.down}).addTo(el)
         text = SvgElement("text", {"x": x + m.width / 2, "y": y + 4}, text=node.text)
-        if node.href is not None:
-            link = SvgElement("a", {"xlink:href": node.href}).addTo(el)
-            text.addTo(link)
-        else:
-            text.addTo(el)
+        _addLeafText(el, text, node.href, opts)
         if node.title is not None:
             SvgElement("title", text=node.title).addTo(el)
         return el
@@ -1023,11 +1088,7 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
         Path(x + leftGap + m.width, y + m.height, opts).h(rightGap).addTo(el)
         x += leftGap
         text = SvgElement("text", {"x": x + m.width / 2, "y": y + 5, "class": "comment"}, text=node.text)
-        if node.href is not None:
-            link = SvgElement("a", {"xlink:href": node.href}).addTo(el)
-            text.addTo(link)
-        else:
-            text.addTo(el)
+        _addLeafText(el, text, node.href, opts)
         if node.title is not None:
             SvgElement("title", text=node.title).addTo(el)
         return el

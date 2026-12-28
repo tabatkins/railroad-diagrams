@@ -402,6 +402,207 @@ fn style_escaping_prevents_markup_injection() {
     }
 }
 
+#[test]
+fn href_scheme_filtering_and_allowed_schemes() {
+    let allowed = [
+        "http://example.com",
+        "https://example.com/path?a=1&b=2#frag",
+        "HTTP://example.com",
+        "HTTPS://example.com:8443/x",
+        "http://[::1]:8080/a",
+        "https://a.invalid/ok",
+        "http://b.invalid/ok",
+        "#t",
+        "#javascript:alert(1)",
+        "?javascript:alert(1)",
+        "foo/bar.html",
+        "foo/bar:baz",
+        "./javascript:alert(1)",
+        "../up",
+        "/abs/path",
+        "/a//b",
+        "&#106;avascript:alert(1)",
+    ];
+    for href in allowed {
+        let svg = diagram([terminal("x").href(href)]).to_svg();
+        assert_eq!(
+            svg.matches("<a xlink:href=").count(),
+            1,
+            "expected allowed: {href:?}"
+        );
+        assert!(
+            !svg.contains("data-bad-url"),
+            "unexpected data-bad-url for {href:?}"
+        );
+    }
+    assert!(
+        diagram([terminal("x").href("&#106;avascript:alert(1)")])
+            .to_svg()
+            .contains("xlink:href=\"&amp;#106;avascript:alert(1)\"")
+    );
+
+    let url_escaped = [
+        (
+            "https://example.com/\x00\x01\x08\t\n\x0b\x0c\r\x0e\x1f a%20b\x7f\u{FFFE}\u{FFFF}\u{1F600}?x=1&y=2<3>\"",
+            "https://example.com/%00%01%08%09%0A%0B%0C%0D%0E%1F a%20b\x7f%EF%BF%BE%EF%BF%BF\u{1F600}?x=1&y=2<3>\"",
+        ),
+        ("java\x00script:alert(1)", "java%00script:alert(1)"),
+        ("#sec\t1\n2\r3 4", "#sec%091%0A2%0D3 4"),
+        ("\x01https://example.com", "%01https://example.com"),
+        ("\x0bhttps://example.com", "%0Bhttps://example.com"),
+        ("\nhttps://example.com", "https://example.com"),
+        (
+            " \t\n\x0c\rhttps://example.com/a b\r\n\t\x0c ",
+            "https://example.com/a b",
+        ),
+        (" \x01https://example.com ", "%01https://example.com"),
+        ("  \t\n  ", ""),
+        ("\u{00a0}javascript:alert(1)", "\u{00a0}javascript:alert(1)"),
+    ];
+    for (raw, expected_href) in url_escaped {
+        let node = terminal("x").href(raw);
+        assert_eq!(node.href.as_deref(), Some(raw));
+        let svg = diagram([node]).to_svg();
+        let expected_attr = format!("xlink:href=\"{}\"", escape_attr(expected_href));
+        assert!(
+            svg.contains(&expected_attr),
+            "unexpected escaped href for {raw:?}: {svg}"
+        );
+        assert!(!svg.contains("data-bad-url"));
+    }
+    assert_eq!(escape_attr("a\tb\nc\rd\x01"), "a\tb\nc\rd\x01");
+
+    let disallowed = [
+        "javascript:alert(1)",
+        "javascript:alert(1)\" onload=\"alert(2)&<x>",
+        "javascript:",
+        "JaVaScRiPt:alert(1)",
+        "  javascript:alert(1)",
+        "\x00javascript:alert(1)",
+        "\x01javascript:alert(1)",
+        "\x0b\x0cjavascript:alert(1)",
+        "\x1fjavascript:alert(1)",
+        "javascript:\x08\x0e\u{FFFE}\u{FFFF}\x7f\u{1F600}",
+        "java\tscript:alert(1)",
+        "java\nscript:alert(1)",
+        "java\rscript:alert(1)",
+        "data:text/html,<script>alert(1)</script>",
+        "vbscript:msgbox(1)",
+        "file:///etc/passwd",
+        "blob:https://example.com/123",
+        "mailto:user@example.com",
+        "tel:+15550100",
+        "foo:bar",
+        "//example.com",
+        "//example.com/foo",
+        "///example.com/foo",
+        "//a.invalid",
+        "//b.invalid",
+        "//user@a.invalid",
+        "//",
+        "//?x",
+        "//#x",
+        r"/\example.com",
+        r"\/example.com",
+        r"\\example.com",
+        "  //example.com",
+        "/\t/example.com",
+        "/\t\\example.com",
+        "\x01/\\example.com",
+        "http://",
+        "https:",
+        "http:",
+        "http://[invalid",
+        "//[invalid",
+        "http://example.com:99999",
+        "https://example.com:abc",
+    ];
+    let plain = diagram(nodes![
+        terminal("t"),
+        non_terminal("nt"),
+        comment("c"),
+        group("g").label(comment("lbl")),
+    ])
+    .to_svg();
+    for href in disallowed {
+        let node = terminal("t").href(href);
+        assert_eq!(node.href.as_deref(), Some(href));
+        let d = diagram(nodes![
+            node,
+            non_terminal("nt").href(href),
+            comment("c").href(href),
+            group("g").label(comment("lbl").href(href)),
+        ]);
+        let svg = d.to_svg();
+        let sanitized = match href {
+            "\x00javascript:alert(1)" => "\u{FFFD}javascript:alert(1)",
+            "\x01javascript:alert(1)" => "\u{FFFD}javascript:alert(1)",
+            "\x0b\x0cjavascript:alert(1)" => "\u{FFFD}\u{FFFD}javascript:alert(1)",
+            "\x1fjavascript:alert(1)" => "\u{FFFD}javascript:alert(1)",
+            "javascript:\x08\x0e\u{FFFE}\u{FFFF}\x7f\u{1F600}" => {
+                "javascript:\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}\x7f\u{1F600}"
+            }
+            "\x01/\\example.com" => "\u{FFFD}/\\example.com",
+            other => other,
+        };
+        let attr = format!("data-bad-url=\"{}\"", escape_attr(sanitized));
+        assert!(!svg.contains("<a "), "expected disallowed: {href:?}");
+        assert!(!svg.contains("xlink:href"), "expected no href: {href:?}");
+        assert_eq!(svg.matches(&format!("<text {attr} ")).count(), 2);
+        assert_eq!(
+            svg.matches(&format!("<text class=\"comment\" {attr} "))
+                .count(),
+            2
+        );
+        assert_eq!(svg.matches("data-bad-url=").count(), 4);
+        assert_eq!(svg.replace(&format!(" {attr}"), ""), plain);
+    }
+
+    let d = diagram(nodes![
+        terminal("http").href("http://example.com"),
+        terminal("https").href("https://example.com"),
+        terminal("mail").href("MAILTO:user@example.com"),
+        terminal("tel").href("tel:+15550100"),
+        terminal("js").href("javascript:alert(1)"),
+        terminal("proto").href("//example.com"),
+    ]);
+    let opts = Options::default().with_allowed_schemes(["mailto", "TEL"]);
+    assert_eq!(opts.allowed_schemes, vec!["mailto", "tel"]);
+    let svg = d.to_svg_with(&opts, Padding::default());
+    assert!(svg.contains("xlink:href=\"http://example.com\""));
+    assert!(svg.contains("xlink:href=\"https://example.com\""));
+    assert!(svg.contains("xlink:href=\"MAILTO:user@example.com\""));
+    assert!(svg.contains("xlink:href=\"tel:+15550100\""));
+    assert!(!svg.contains("xlink:href=\"javascript:alert(1)\""));
+    assert!(!svg.contains("xlink:href=\"//example.com\""));
+    assert!(svg.contains("data-bad-url=\"javascript:alert(1)\""));
+    assert!(svg.contains("data-bad-url=\"//example.com\""));
+    assert_eq!(svg.matches("data-bad-url=").count(), 2);
+
+    let empty_svg = d.to_svg_with(
+        &Options::default().with_allowed_schemes(std::iter::empty::<&str>()),
+        Padding::default(),
+    );
+    assert!(empty_svg.contains("xlink:href=\"http://example.com\""));
+    assert!(empty_svg.contains("xlink:href=\"https://example.com\""));
+    assert_eq!(empty_svg.matches("<a xlink:href=").count(), 2);
+    assert_eq!(empty_svg.matches("data-bad-url=").count(), 4);
+
+    let colon_svg = d.to_svg_with(
+        &Options::default().with_allowed_schemes(["mailto:"]),
+        Padding::default(),
+    );
+    assert!(!colon_svg.contains("xlink:href=\"MAILTO:user@example.com\""));
+    assert!(colon_svg.contains("data-bad-url=\"MAILTO:user@example.com\""));
+
+    let mut mutated = Options::default();
+    mutated.allowed_schemes.push("MAILTO".to_string());
+    assert!(
+        d.to_svg_with(&mutated, Padding::default())
+            .contains("xlink:href=\"MAILTO:user@example.com\"")
+    );
+}
+
 trait DefaultTextExt {
     fn default_text(&self) -> String;
 }

@@ -135,6 +135,23 @@ PARSER_PARITY_CASES: list[dict[str, str]] = [
         "syntax": "kdl",
         "source": 't "foo"\nstyle "]]\\u{3e}\\u{3c}/style><script>alert(1)</script>"\n',
     },
+    {
+        "name": "dsl-href-filtering",
+        "syntax": "dsl",
+        "source": "T #ok: a\nT rel/page: b\nT //evil.example/x: c\nN /\\evil.example/y: d\nC //evil.example/z: e\n",
+    },
+    {
+        "name": "kdl-href-filtering",
+        "syntax": "kdl",
+        "source": (
+            't "a" href="https://example.com"\n'
+            't "b" href="#ok"\n'
+            't "c" href="javascript:alert(1)"\n'
+            'n "d" href="java\\u{09}script:alert(1)"\n'
+            'c "e" href="data:text/html,hi"\n'
+            't "f" href="//evil.example/x"\n'
+        ),
+    },
 ]
 
 # Declarative specs executed identically in Python and JavaScript.
@@ -191,6 +208,82 @@ PARITY_CASES: list[dict[str, Any]] = [
             ["Terminal", "<a & \"b\" 'c' [*_]>", "https://example.com?a=1&b=2<3>", 'tip & "q"', "hi"],
             ["NonTerminal", "nt", "#nt", "nt tip", ""],
             ["Comment", "note", "#c", "c tip", "dim"],
+        ],
+    },
+    {
+        "name": "href-scheme-filtering",
+        "spec": [
+            "Diagram",
+            ["Terminal", "http", "http://example.com"],
+            ["Terminal", "https", "https://example.com/path?a=1&b=2#frag"],
+            ["Terminal", "upper", "HTTPS://example.com:8443/x"],
+            ["Terminal", "base-a", "https://a.invalid/ok"],
+            ["Terminal", "base-b", "http://b.invalid/ok"],
+            ["Terminal", "frag", "#javascript:alert(1)"],
+            ["Terminal", "query", "?javascript:alert(1)"],
+            ["Terminal", "rel", "foo/bar.html"],
+            ["Terminal", "dot-rel", "./javascript:alert(1)"],
+            ["Terminal", "up", "../up"],
+            ["Terminal", "abs", "/a//b"],
+            ["Terminal", "entity", "&#106;avascript:alert(1)"],
+            [
+                "Terminal",
+                "url-xml",
+                'https://example.com/\x00\x01\x08\t\n\x0b\x0c\r\x0e\x1f a%20b\x7f\ufffe\uffff\U0001f600?x=1&y=2<3>"',
+            ],
+            ["NonTerminal", "url-nul", "java\x00script:alert(1)"],
+            ["Comment", "url-ws", "#sec\t1\n2\r3 4"],
+            ["Terminal", "url-lead", " \x01https://example.com "],
+            ["Terminal", "url-trim", " \t\n\x0c\rhttps://example.com/a b\r\n\t\x0c "],
+            ["Terminal", "url-vt", "\x0bhttps://example.com"],
+            ["Terminal", "url-blank", "  \t\n  "],
+            ["Terminal", "url-nbsp", "\u00a0javascript:alert(1)"],
+            ["Terminal", "js", "javascript:alert(1)"],
+            ["Terminal", "js-esc", 'javascript:alert(1)" onload="alert(2)&<x>'],
+            ["Terminal", "js-case", "JaVaScRiPt:alert(1)"],
+            ["Terminal", "js-space", "  javascript:alert(1)"],
+            ["Terminal", "js-ctrl", "\x01javascript:alert(1)"],
+            ["Terminal", "js-xml", "\x00\x0b\x0c\x1fjavascript:\x08\x0e\ufffe\uffff\x7f\U0001f600"],
+            ["Terminal", "js-tab", "java\tscript:alert(1)"],
+            ["Terminal", "js-nl", "java\nscript:alert(1)"],
+            ["Terminal", "js-cr", "java\rscript:alert(1)"],
+            ["NonTerminal", "data", "data:text/html,<script>alert(1)</script>"],
+            ["Comment", "vb", "vbscript:msgbox(1)"],
+            ["Group", "g", ["Comment", "lbl", "javascript:alert(1)"]],
+            ["Terminal", "file", "file:///etc/passwd"],
+            ["Terminal", "blob", "blob:https://example.com/123"],
+            ["Terminal", "mailto", "mailto:user@example.com"],
+            ["Terminal", "tel", "tel:+15550100"],
+            ["Terminal", "pr", "//example.com/foo"],
+            ["Terminal", "pr3", "///example.com/foo"],
+            ["Terminal", "pr-a", "//a.invalid"],
+            ["Terminal", "pr-b", "//b.invalid"],
+            ["Terminal", "pr-empty", "//"],
+            ["Terminal", "pr-fb", r"/\example.com"],
+            ["Terminal", "pr-bf", r"\/example.com"],
+            ["Terminal", "pr-bb", r"\\example.com"],
+            ["Terminal", "pr-sp", "  //example.com"],
+            ["Terminal", "pr-tab", "/\t/example.com"],
+            ["Terminal", "pr-tab-b", "/\t\\example.com"],
+            ["Terminal", "bad-ipv6", "http://[invalid"],
+            ["Terminal", "bad-port", "http://example.com:99999"],
+        ],
+    },
+    {
+        "name": "href-allowed-schemes",
+        "allowed_schemes": ["mailto", "TEL"],
+        "spec": [
+            "Diagram",
+            ["Terminal", "http", "http://example.com"],
+            ["Terminal", "https", "https://example.com"],
+            ["Terminal", "mail", "mailto:user@example.com"],
+            ["NonTerminal", "mail-up", "MAILTO:user@example.com"],
+            ["Comment", "tel", "tel:+15550100"],
+            ["Terminal", "js", "javascript:alert(1)"],
+            ["Terminal", "js-esc", 'javascript:alert(1)" onload="alert(2)&<x>'],
+            ["Terminal", "data", "data:text/plain,hi"],
+            ["Terminal", "pr", "//example.com"],
+            ["Terminal", "frag", "#ok"],
         ],
     },
 ]
@@ -258,6 +351,7 @@ def collect_python_results() -> dict[str, Any]:
             ):
                 railroad.Options.TEXT_PARTS = dict(charset)
                 for case in PARITY_CASES:
+                    railroad.Options.ALLOWED_SCHEMES = set(case.get("allowed_schemes", ()))
                     diagram = build_python_node(case["spec"])
                     key = f"{case['name']}|debug={debug}|{align}|{charset_name}"
                     entry: dict[str, str] = {
@@ -271,6 +365,7 @@ def collect_python_results() -> dict[str, Any]:
     railroad.Options.DEBUG = False
     railroad.Options.INTERNAL_ALIGNMENT = "center"
     railroad.Options.TEXT_PARTS = dict(railroad.TextDiagram.PARTS_UNICODE)
+    railroad.Options.ALLOWED_SCHEMES = set()
 
     for pcase in PARSER_PARITY_CASES:
         diagram = railroad.parse(pcase["source"], syntax=pcase["syntax"])  # type: ignore[arg-type]
@@ -342,6 +437,7 @@ for (const debug of [false, true]) {
     for (const [charsetName, charset] of [["unicode", TextDiagram.PARTS_UNICODE], ["ascii", TextDiagram.PARTS_ASCII]]) {
       Options.TEXT_PARTS = { ...charset };
       for (const c of cases) {
+        Options.ALLOWED_SCHEMES = c.allowed_schemes ?? [];
         const diagram = buildNode(c.spec);
         const key = `${c.name}|debug=${debug ? "True" : "False"}|${align}|${charsetName}`;
         const entry = {
@@ -360,6 +456,7 @@ for (const debug of [false, true]) {
 Options.DEBUG = false;
 Options.INTERNAL_ALIGNMENT = "center";
 Options.TEXT_PARTS = { ...TextDiagram.PARTS_UNICODE };
+Options.ALLOWED_SCHEMES = [];
 
 for (const pc of parserCases) {
   const diagram = parse(pc.source, pc.syntax);

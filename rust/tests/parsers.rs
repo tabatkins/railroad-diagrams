@@ -442,6 +442,38 @@ fn kdl_style_escaping() {
 }
 
 #[test]
+fn dsl_href_filtering() {
+    let svg = parse_dsl("T #ok: a\nT rel/page: b\nT //evil.example/x: c\nN /\\evil.example/y: d\n")
+        .unwrap()
+        .to_svg();
+    assert!(svg.contains("xlink:href=\"#ok\""));
+    assert!(svg.contains("xlink:href=\"rel/page\""));
+    assert_eq!(svg.matches("<a xlink:href=").count(), 2);
+    assert!(svg.contains("<text data-bad-url=\"//evil.example/x\" "));
+    assert!(svg.contains("<text data-bad-url=\"/\\evil.example/y\" "));
+}
+
+#[cfg(feature = "kdl")]
+#[test]
+fn kdl_href_filtering() {
+    let d = parse_kdl(
+        "t \"a\" href=\"https://example.com\"\n\
+         t \"b\" href=\"javascript:alert(1)\"\n\
+         n \"c\" href=\"java\\u{09}script:alert(1)\"\n\
+         c \"d\" href=\"mailto:user@example.com\"\n\
+         t \"e\" href=\"//evil.example/x\"\n",
+    )
+    .unwrap();
+    let svg = d.to_svg();
+    assert!(svg.contains("xlink:href=\"https://example.com\""));
+    assert_eq!(svg.matches("<a xlink:href=").count(), 1);
+    let opts = Options::default().with_allowed_schemes(["mailto"]);
+    let allowed_svg = d.to_svg_with(&opts, Padding::default());
+    assert!(allowed_svg.contains("xlink:href=\"mailto:user@example.com\""));
+    assert_eq!(allowed_svg.matches("<a xlink:href=").count(), 2);
+}
+
+#[test]
 fn invalid_syntax_string() {
     assert!("unknown".parse::<Syntax>().is_err());
 }

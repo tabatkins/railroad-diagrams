@@ -26,6 +26,7 @@ from railroad import (
     OptionalSequence,
     Options,
     ParseError,
+    RailroadOptions,
     Sequence,
     Skip,
     Stack,
@@ -304,6 +305,28 @@ class ParserTests(unittest.TestCase):
             self.assertEqual(svg.count("]]>"), 1)
             root = ET.fromstring(svg)
             self.assertNotIn("script", [el.tag for el in root.iter()])
+
+    def test_href_filtering_in_dsl_and_kdl(self) -> None:
+        dsl_svg = parseDsl("T #ok: a\nT rel/page: b\nT //evil.example/x: c\nN /\\evil.example/y: d\n").toSvg()
+        self.assertIn('xlink:href="#ok"', dsl_svg)
+        self.assertIn('xlink:href="rel/page"', dsl_svg)
+        self.assertEqual(dsl_svg.count("<a xlink:href="), 2)
+        self.assertIn('<text data-bad-url="//evil.example/x" ', dsl_svg)
+        self.assertIn('<text data-bad-url="/\\evil.example/y" ', dsl_svg)
+
+        kdl_diagram = parseKdl(
+            't "a" href="https://example.com"\n'
+            't "b" href="javascript:alert(1)"\n'
+            'n "c" href="java\\u{09}script:alert(1)"\n'
+            'c "d" href="mailto:user@example.com"\n'
+            't "e" href="//evil.example/x"\n'
+        )
+        svg = kdl_diagram.toSvg()
+        self.assertIn('xlink:href="https://example.com"', svg)
+        self.assertEqual(svg.count("<a xlink:href="), 1)
+        allowed_svg = kdl_diagram.toSvg(options=RailroadOptions(ALLOWED_SCHEMES={"mailto"}))
+        self.assertIn('xlink:href="mailto:user@example.com"', allowed_svg)
+        self.assertEqual(allowed_svg.count("<a xlink:href="), 2)
 
     def test_dsl_errors(self) -> None:
         badCases = [

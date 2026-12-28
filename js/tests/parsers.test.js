@@ -308,6 +308,29 @@ describe("DSL and KDL 2.0 parsers", () => {
 		}
 	});
 
+	it("filters disallowed hrefs from DSL and KDL", () => {
+		const dslSvg = parseDsl("T #ok: a\nT rel/page: b\nT //evil.example/x: c\nN /\\evil.example/y: d\n").toString();
+		assert.ok(dslSvg.includes('xlink:href="#ok"'));
+		assert.ok(dslSvg.includes('xlink:href="rel/page"'));
+		assert.equal(dslSvg.split("<a xlink:href=").length - 1, 2);
+		assert.ok(dslSvg.includes('<text data-bad-url="//evil.example/x" '));
+		assert.ok(dslSvg.includes('<text data-bad-url="/\\evil.example/y" '));
+
+		const kdlDiagram = parseKdl(
+			't "a" href="https://example.com"\n' +
+				't "b" href="javascript:alert(1)"\n' +
+				'n "c" href="java\\u{09}script:alert(1)"\n' +
+				'c "d" href="mailto:user@example.com"\n' +
+				't "e" href="//evil.example/x"\n',
+		);
+		const svg = kdlDiagram.toString();
+		assert.ok(svg.includes('xlink:href="https://example.com"'));
+		assert.equal(svg.split("<a xlink:href=").length - 1, 1);
+		const allowedSvg = kdlDiagram.toString({ ALLOWED_SCHEMES: ["mailto"] });
+		assert.ok(allowedSvg.includes('xlink:href="mailto:user@example.com"'));
+		assert.equal(allowedSvg.split("<a xlink:href=").length - 1, 2);
+	});
+
 	it("raises ParseError on invalid DSL inputs", () => {
 		const badCases = [
 			"  T: a\nT: b",

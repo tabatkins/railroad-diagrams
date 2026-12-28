@@ -420,22 +420,28 @@ fn main() {
                 for case in cases.as_arr() {
                     let obj = case.as_obj();
                     let name = obj["name"].as_str();
+                    let case_opts = if let Some(schemes) = obj.get("allowed_schemes") {
+                        opts.clone()
+                            .with_allowed_schemes(schemes.as_arr().iter().map(Json::as_str))
+                    } else {
+                        opts.clone()
+                    };
                     let d = build_diagram(&obj["spec"]);
                     let key = format!(
                         "{name}|debug={}|{align_name}|{charset_name}",
                         if debug { "True" } else { "False" }
                     );
                     let mut entry = BTreeMap::new();
-                    entry.insert("svg", d.to_svg_with(&opts, Padding::default()));
-                    entry.insert("text", d.to_text_with(&opts));
+                    entry.insert("svg", d.to_svg_with(&case_opts, Padding::default()));
+                    entry.insert("text", d.to_text_with(&case_opts));
                     if !debug && align == Alignment::Center && charset_name == "unicode" {
                         entry.insert(
                             "standalone",
-                            d.to_standalone_with(None, &opts, Padding::default()),
+                            d.to_standalone_with(None, &case_opts, Padding::default()),
                         );
                         entry.insert(
                             "standalone_nocss",
-                            d.to_standalone_with(Some(""), &opts, Padding::default()),
+                            d.to_standalone_with(Some(""), &case_opts, Padding::default()),
                         );
                     }
                     results.insert(key, entry);

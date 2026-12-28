@@ -120,12 +120,16 @@ class RailroadOptions:
     COMMENT_CHAR_WIDTH: float = 7  # comments are in smaller text by default
     ESCAPE_HTML: bool = True  # Should writeText()/toText() produce HTML-escaped text, or raw?
     TEXT_PARTS: dict[str, str] = field(default_factory=lambda: dict(PARTS_UNICODE))
+    ALLOWED_SCHEMES: set[str] = field(default_factory=set)  # Extra allowed href schemes (http/https always allowed)
 
     def __post_init__(self) -> None:
         self.TEXT_PARTS = dict(self.TEXT_PARTS)
         for name, value in self.TEXT_PARTS.items():
             if len(value) != 1:
                 raise ValueError(f"Text part {name} must be 1 character, got {value!r}")
+        if isinstance(self.ALLOWED_SCHEMES, str):
+            raise TypeError("ALLOWED_SCHEMES must be an iterable of scheme strings, not a str.")
+        self.ALLOWED_SCHEMES = {s.lower() if s.isascii() else s for s in self.ALLOWED_SCHEMES}
 
 
 Options = RailroadOptions()

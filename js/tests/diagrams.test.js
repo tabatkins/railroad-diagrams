@@ -34,10 +34,17 @@ import rr, {
 	TextDiagram,
 } from "../railroad.js";
 
-const DEFAULT_OPTIONS = { ...Options };
+const DEFAULT_OPTIONS = {
+	...Options,
+	TEXT_PARTS: { ...Options.TEXT_PARTS },
+	ALLOWED_SCHEMES: [...Options.ALLOWED_SCHEMES],
+};
 
 function resetOptions() {
-	Object.assign(Options, DEFAULT_OPTIONS, { TEXT_PARTS: { ...DEFAULT_OPTIONS.TEXT_PARTS } });
+	Object.assign(Options, DEFAULT_OPTIONS, {
+		TEXT_PARTS: { ...DEFAULT_OPTIONS.TEXT_PARTS },
+		ALLOWED_SCHEMES: [...DEFAULT_OPTIONS.ALLOWED_SCHEMES],
+	});
 }
 
 describe("SVG rendering and components", () => {
@@ -408,6 +415,233 @@ describe("SVG rendering and components", () => {
 		}
 	});
 
+	it("filters href schemes and honors ALLOWED_SCHEMES", () => {
+		const allowed = [
+			"http://example.com",
+			"https://example.com/path?a=1&b=2#frag",
+			"HTTP://example.com",
+			"HTTPS://example.com:8443/x",
+			"http://[::1]:8080/a",
+			"https://a.invalid/ok",
+			"http://b.invalid/ok",
+			"#t",
+			"#javascript:alert(1)",
+			"?javascript:alert(1)",
+			"foo/bar.html",
+			"foo/bar:baz",
+			"./javascript:alert(1)",
+			"../up",
+			"/abs/path",
+			"/a//b",
+			"&#106;avascript:alert(1)",
+		];
+		for (const href of allowed) {
+			const svg = rr.Diagram(rr.Terminal("x", { href })).toString();
+			assert.equal(svg.split("<a xlink:href=").length - 1, 1, `expected allowed: ${href}`);
+			assert.ok(!svg.includes("data-bad-url"), `unexpected data-bad-url for: ${href}`);
+		}
+		assert.ok(
+			rr.Diagram(rr.Terminal("x", { href: "&#106;avascript:alert(1)" }))
+				.toString()
+				.includes('xlink:href="&amp;#106;avascript:alert(1)"'),
+		);
+
+		const escapeXmlAttr = (s) =>
+			s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+		const urlEscaped = [
+			[
+				'https://example.com/\x00\x01\x08\t\n\x0b\x0c\r\x0e\x1f a%20b\x7f\uFFFE\uFFFF\u{1F600}?x=1&y=2<3>"',
+				'https://example.com/%00%01%08%09%0A%0B%0C%0D%0E%1F a%20b\x7f%EF%BF%BE%EF%BF%BF\u{1F600}?x=1&y=2<3>"',
+			],
+			["https://example.com/\uD800x\uDC00", "https://example.com/%EF%BF%BDx%EF%BF%BD"],
+			["java\x00script:alert(1)", "java%00script:alert(1)"],
+			["#sec\t1\n2\r3 4", "#sec%091%0A2%0D3 4"],
+			["\x01https://example.com", "%01https://example.com"],
+			["\x0bhttps://example.com", "%0Bhttps://example.com"],
+			["\nhttps://example.com", "https://example.com"],
+			[" \t\n\x0c\rhttps://example.com/a b\r\n\t\x0c ", "https://example.com/a b"],
+			[" \x01https://example.com ", "%01https://example.com"],
+			["  \t\n  ", ""],
+			["\u00a0javascript:alert(1)", "\u00a0javascript:alert(1)"],
+		];
+		for (const [raw, expectedHref] of urlEscaped) {
+			const node = rr.Terminal("x", { href: raw });
+			const svg = rr.Diagram(node).toString();
+			assert.ok(
+				svg.includes(`xlink:href="${escapeXmlAttr(expectedHref)}"`),
+				`unexpected escaped href for ${JSON.stringify(raw)}: ${svg}`,
+			);
+			assert.ok(!svg.includes("data-bad-url"));
+			assert.equal(node.href, raw);
+		}
+		// Non-URL attributes keep using escapeAttr() without percent-encoding.
+		assert.ok(rr.Diagram(rr.Terminal("x", { cls: "a\tb" })).toString().includes('class="terminal a\tb"'));
+
+		const disallowed = [
+			"javascript:alert(1)",
+			'javascript:alert(1)" onload="alert(2)&<x>',
+			"javascript:",
+			"JaVaScRiPt:alert(1)",
+			"  javascript:alert(1)",
+			"\x00javascript:alert(1)",
+			"\x01javascript:alert(1)",
+			"\x0b\x0cjavascript:alert(1)",
+			"\x1fjavascript:alert(1)",
+			"javascript:\x08\x0e\uFFFE\uFFFF\x7f\u{1F600}",
+			"javascript:\uD800x\uDC00",
+			"java\tscript:alert(1)",
+			"java\nscript:alert(1)",
+			"java\rscript:alert(1)",
+			"data:text/html,<script>alert(1)</script>",
+			"vbscript:msgbox(1)",
+			"file:///etc/passwd",
+			"blob:https://example.com/123",
+			"mailto:user@example.com",
+			"tel:+15550100",
+			"foo:bar",
+			"//example.com",
+			"//example.com/foo",
+			"///example.com/foo",
+			"//a.invalid",
+			"//b.invalid",
+			"//user@a.invalid",
+			"//",
+			"//?x",
+			"//#x",
+			String.raw`/\example.com`,
+			String.raw`\/example.com`,
+			String.raw`\\example.com`,
+			"  //example.com",
+			"/\t/example.com",
+			"/\t\\example.com",
+			"\x01/\\example.com",
+			"http://",
+			"https:",
+			"http:",
+			"http://[invalid",
+			"//[invalid",
+			"http://example.com:99999",
+			"https://example.com:abc",
+		];
+		const plain = rr
+			.Diagram(rr.Terminal("t"), rr.NonTerminal("nt"), rr.Comment("c"), rr.Group("g", rr.Comment("lbl")))
+			.toString();
+		const expectedSanitized = new Map([
+			["\x00javascript:alert(1)", "\uFFFDjavascript:alert(1)"],
+			["\x01javascript:alert(1)", "\uFFFDjavascript:alert(1)"],
+			["\x0b\x0cjavascript:alert(1)", "\uFFFD\uFFFDjavascript:alert(1)"],
+			["\x1fjavascript:alert(1)", "\uFFFDjavascript:alert(1)"],
+			["javascript:\x08\x0e\uFFFE\uFFFF\x7f\u{1F600}", "javascript:\uFFFD\uFFFD\uFFFD\uFFFD\x7f\u{1F600}"],
+			["javascript:\uD800x\uDC00", "javascript:\uFFFDx\uFFFD"],
+			["\x01/\\example.com", "\uFFFD/\\example.com"],
+		]);
+		for (const href of disallowed) {
+			const node = rr.Terminal("t", { href });
+			const d = rr.Diagram(
+				node,
+				rr.NonTerminal("nt", { href }),
+				rr.Comment("c", { href }),
+				rr.Group("g", rr.Comment("lbl", { href })),
+			);
+			const svg = d.toString();
+			const escaped = escapeXmlAttr(expectedSanitized.get(href) ?? href);
+			const attr = `data-bad-url="${escaped}"`;
+			assert.ok(!svg.includes("<a "), `expected disallowed: ${JSON.stringify(href)}`);
+			assert.ok(!svg.includes("xlink:href"), `expected no xlink:href: ${JSON.stringify(href)}`);
+			assert.equal(svg.split(`<text ${attr} `).length - 1, 2);
+			assert.equal(svg.split(`<text class="comment" ${attr} `).length - 1, 2);
+			assert.equal(svg.split("data-bad-url=").length - 1, 4);
+			assert.equal(svg.replaceAll(` ${attr}`, ""), plain);
+			assert.equal(node.href, href);
+		}
+
+		// ALLOWED_SCHEMES adds schemes case-insensitively without mutating the caller's array,
+		// and http/https remain allowed regardless.
+		const d = rr.Diagram(
+			rr.Terminal("http", { href: "http://example.com" }),
+			rr.Terminal("https", { href: "https://example.com" }),
+			rr.Terminal("mail", { href: "MAILTO:user@example.com" }),
+			rr.Terminal("tel", { href: "tel:+15550100" }),
+			rr.Terminal("js", { href: "javascript:alert(1)" }),
+			rr.Terminal("proto", { href: "//example.com" }),
+		);
+		const src = ["mailto", "TEL"];
+		const opts = new RailroadOptions({ ALLOWED_SCHEMES: src });
+		src.push("javascript");
+		assert.deepEqual(opts.ALLOWED_SCHEMES, ["mailto", "tel"]);
+		const svg = d.toString(opts);
+		assert.ok(svg.includes('xlink:href="http://example.com"'));
+		assert.ok(svg.includes('xlink:href="https://example.com"'));
+		assert.ok(svg.includes('xlink:href="MAILTO:user@example.com"'));
+		assert.ok(svg.includes('xlink:href="tel:+15550100"'));
+		assert.ok(!svg.includes('xlink:href="javascript:alert(1)"'));
+		assert.ok(!svg.includes('xlink:href="//example.com"'));
+		assert.ok(svg.includes('data-bad-url="javascript:alert(1)"'));
+		assert.ok(svg.includes('data-bad-url="//example.com"'));
+		assert.equal(svg.split("data-bad-url=").length - 1, 2);
+		assert.equal(d.toString({ ALLOWED_SCHEMES: new Set(["mailto", "tel"]) }), svg);
+
+		const emptySvg = d.toString({ ALLOWED_SCHEMES: [] });
+		assert.ok(emptySvg.includes('xlink:href="http://example.com"'));
+		assert.ok(emptySvg.includes('xlink:href="https://example.com"'));
+		assert.equal(emptySvg.split("<a xlink:href=").length - 1, 2);
+		assert.equal(emptySvg.split("data-bad-url=").length - 1, 4);
+		const colonSvg = d.toString({ ALLOWED_SCHEMES: ["mailto:"] });
+		assert.ok(!colonSvg.includes('xlink:href="MAILTO:user@example.com"'));
+		assert.ok(colonSvg.includes('data-bad-url="MAILTO:user@example.com"'));
+
+		// DOM toSVG() omits disallowed <a> elements and sets data-bad-url on <text>.
+		const origDocument = globalThis.document;
+		const seenHrefs = [];
+		const seenBadUrls = [];
+		globalThis.document = {
+			createElementNS(_ns, tag) {
+				return {
+					tag,
+					children: [],
+					setAttribute(k, v) {
+						if (tag === "text" && k === "data-bad-url") seenBadUrls.push(String(v));
+					},
+					setAttributeNS(_attrNs, k, v) {
+						if (tag === "a" && k === "href") seenHrefs.push(String(v));
+					},
+					appendChild(child) {
+						this.children.push(child);
+						return child;
+					},
+				};
+			},
+		};
+		try {
+			d.toSVG({ ALLOWED_SCHEMES: ["mailto"] });
+			rr.Diagram(
+				rr.Terminal("ok-ctrl", { href: " \nhttps://example.com/a\tb\x01?x=1&y=2\t " }),
+				rr.Terminal("ctrl", { href: "\x01javascript:alert(1)" }),
+			).toSVG();
+		} finally {
+			globalThis.document = origDocument;
+		}
+		assert.deepEqual(seenHrefs, [
+			"http://example.com",
+			"https://example.com",
+			"MAILTO:user@example.com",
+			"https://example.com/a%09b%01?x=1&y=2",
+		]);
+		assert.deepEqual(seenBadUrls, [
+			"tel:+15550100",
+			"javascript:alert(1)",
+			"//example.com",
+			"\uFFFDjavascript:alert(1)",
+		]);
+
+		// Direct mutation of global Options works case-insensitively, and bare strings are rejected.
+		Options.ALLOWED_SCHEMES.push("MAILTO");
+		assert.ok(d.toString().includes('xlink:href="MAILTO:user@example.com"'));
+		assert.throws(() => new RailroadOptions({ ALLOWED_SCHEMES: "mailto" }), TypeError);
+		Options.ALLOWED_SCHEMES = "mailto";
+		assert.throws(() => d.toString(), TypeError);
+	});
+
 	it("supports constructing and passing RailroadOptions without mutating global state", () => {
 		assert.ok(Options instanceof RailroadOptions);
 
@@ -422,6 +656,7 @@ describe("SVG rendering and components", () => {
 			COMMENT_CHAR_WIDTH: 8,
 			ESCAPE_HTML: false,
 			TEXT_PARTS: TextDiagram.PARTS_ASCII,
+			ALLOWED_SCHEMES: ["mailto"],
 		});
 
 		const makeDiagram = () =>

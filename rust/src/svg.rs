@@ -2,6 +2,9 @@
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
+use std::sync::LazyLock;
+
+use url::Url;
 
 use crate::ast::{Diagram, Node};
 use crate::options::{Alignment, DiagramType, MultipleChoiceType, Options, Padding};
@@ -114,6 +117,81 @@ fn write_escaped_style(val: &str, out: &mut impl fmt::Write) -> fmt::Result {
         return out.write_str(val);
     }
     out.write_str(&val.replace("]]>", r"]]\>").replace("</", r"<\/"))
+}
+
+static HREF_BASE_A: LazyLock<Url> =
+    LazyLock::new(|| Url::parse("https://a.invalid/").expect("valid static base URL"));
+static HREF_BASE_B: LazyLock<Url> =
+    LazyLock::new(|| Url::parse("http://b.invalid/").expect("valid static base URL"));
+
+fn is_allowed_scheme(scheme: &str, allowed_schemes: &[String]) -> bool {
+    matches!(scheme, "http" | "https")
+        || allowed_schemes
+            .iter()
+            .any(|s| s.eq_ignore_ascii_case(scheme))
+}
+
+fn is_allowed_href(href: &str, allowed_schemes: &[String]) -> bool {
+    let (Ok(a), Ok(b)) = (HREF_BASE_A.join(href), HREF_BASE_B.join(href)) else {
+        return false;
+    };
+    // If the parsed scheme does not depend on the base, href carries an explicit scheme.
+    if a.scheme() == b.scheme() {
+        return is_allowed_scheme(a.scheme(), allowed_schemes);
+    }
+    // Otherwise href is scheme-less; allow relative URLs/fragments, but reject
+    // protocol-relative URLs (//host, ///host, /\host, etc.) that supply an authority.
+    a.origin() == HREF_BASE_A.origin() && b.origin() == HREF_BASE_B.origin()
+}
+
+fn sanitize_xml_text(val: &str) -> String {
+    val.chars()
+        .map(|ch| match ch {
+            '\t'
+            | '\n'
+            | '\r'
+            | '\u{20}'..='\u{D7FF}'
+            | '\u{E000}'..='\u{FFFD}'
+            | '\u{10000}'..='\u{10FFFF}' => ch,
+            _ => '\u{FFFD}',
+        })
+        .collect()
+}
+
+fn escape_url(val: &str) -> String {
+    // Strip leading/trailing ASCII whitespace (WHATWG Infra, a subset of what
+    // URL parsers already trim, so non-ASCII whitespace like NBSP cannot be
+    // stripped to expose a scheme), then percent-encode XML 1.0-illegal
+    // characters and remaining XML-normalized whitespace (tab, LF, CR; all of
+    // U+0000..U+001F). ASCII spaces and existing percent-escapes stay intact;
+    // XML attribute escaping (&, <, >, ") stays in write_escaped_attr().
+    let trimmed = val.trim_ascii();
+    let mut out = String::with_capacity(trimmed.len());
+    for ch in trimmed.chars() {
+        match ch {
+            '\0'..='\x1f' => {
+                let _ = write!(out, "%{:02X}", ch as u32);
+            }
+            '\u{FFFE}' => out.push_str("%EF%BF%BE"),
+            '\u{FFFF}' => out.push_str("%EF%BF%BF"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn push_leaf_text(g: &mut SvgElement, mut text: SvgElement, href: Option<&str>, opts: &Options) {
+    if let Some(href) = href {
+        if is_allowed_href(href, &opts.allowed_schemes) {
+            let mut a = SvgElement::new("a");
+            a.attr("xlink:href", escape_url(href))
+                .push(SvgNode::Element(text));
+            g.push(SvgNode::Element(a));
+            return;
+        }
+        text.attr("data-bad-url", sanitize_xml_text(href));
+    }
+    g.push(SvgNode::Element(text));
 }
 
 fn determine_gaps(outer: f64, inner: f64, align: Alignment) -> (f64, f64) {
@@ -891,14 +969,7 @@ impl<'a> LayoutNode<'a> {
                     .attr_num("y", y + 4.0)
                     .push_text(&t.text);
 
-                if let Some(href) = &t.href {
-                    let mut a = SvgElement::new("a");
-                    a.attr("xlink:href", href.as_str())
-                        .push(SvgNode::Element(text));
-                    g.push(SvgNode::Element(a));
-                } else {
-                    g.push(SvgNode::Element(text));
-                }
+                push_leaf_text(&mut g, text, t.href.as_deref(), opts);
 
                 if let Some(title) = &t.title {
                     let mut title_el = SvgElement::new("title");
@@ -934,14 +1005,7 @@ impl<'a> LayoutNode<'a> {
                     .attr_num("y", y + 4.0)
                     .push_text(&nt.text);
 
-                if let Some(href) = &nt.href {
-                    let mut a = SvgElement::new("a");
-                    a.attr("xlink:href", href.as_str())
-                        .push(SvgNode::Element(text));
-                    g.push(SvgNode::Element(a));
-                } else {
-                    g.push(SvgNode::Element(text));
-                }
+                push_leaf_text(&mut g, text, nt.href.as_deref(), opts);
 
                 if let Some(title) = &nt.title {
                     let mut title_el = SvgElement::new("title");
@@ -971,14 +1035,7 @@ impl<'a> LayoutNode<'a> {
                     .attr("class", "comment")
                     .push_text(&c.text);
 
-                if let Some(href) = &c.href {
-                    let mut a = SvgElement::new("a");
-                    a.attr("xlink:href", href.as_str())
-                        .push(SvgNode::Element(text));
-                    g.push(SvgNode::Element(a));
-                } else {
-                    g.push(SvgNode::Element(text));
-                }
+                push_leaf_text(&mut g, text, c.href.as_deref(), opts);
 
                 if let Some(title) = &c.title {
                     let mut title_el = SvgElement::new("title");

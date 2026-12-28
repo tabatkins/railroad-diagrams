@@ -130,7 +130,7 @@ The leaves:
 * `Terminal(text[, {href, title, cls}])` or a bare string - represents literal text.
 
     All the properties in the options bag are optional:
-    * `href` makes the text a hyperlink with the given URL
+    * `href` makes the text a hyperlink with the given URL (only `http`, `https`, and relative URLs/fragments are allowed by default; see `Options.ALLOWED_SCHEMES`)
     * `title` adds an SVG `<title>` element to the element,
         giving it "hover text"
         and a description for screen-readers and other assistive tech
@@ -216,3 +216,4 @@ you'll have to go adjust the options specifying the text metrics as well.
 * `Options.DEBUG` - if `true`, writes some additional "debug information" into the attributes of elements in the output, to help debug sizing issues. Defaults to `false`.  Ignored for text diagrams.
 * `Options.ESCAPE_HTML` - if `true`, causes `.toText()` to replace `"&"`, `"<"`, `">"`, `'"'`, and `"'"` with their HTML-entity equivalents, so text diagram output can be placed in HTML files unchanged.  Defaults to `true`.
 * `Options.TEXT_PARTS` - map of single-character drawing strings used by text diagrams. Defaults to a copy of `TextDiagram.PARTS_UNICODE`; use `TextDiagram.PARTS_ASCII` for pure ASCII output.
+* `Options.ALLOWED_SCHEMES` - array (or iterable) of additional URL schemes allowed in node `href` attributes, matched case-insensitively without a trailing `:` (e.g. `["mailto"]`). Defaults to `[]`. `http` and `https` are always allowed, along with relative URLs and fragments (such as `#foo` or `page.html`). Protocol-relative URLs (`//host`), unparseable URLs, and disallowed schemes (such as `javascript:`) omit the `<a>` wrapper and set `data-bad-url` to the rejected URL on the `<text>` element.

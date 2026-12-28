@@ -56,6 +56,7 @@ OPTION_NAMES = (
     "COMMENT_CHAR_WIDTH",
     "ESCAPE_HTML",
     "TEXT_PARTS",
+    "ALLOWED_SCHEMES",
 )
 
 
@@ -64,14 +65,14 @@ class OptionsResetTestCase(unittest.TestCase):
 
     def setUp(self) -> None:
         self._saved_options = {
-            name: val.copy() if isinstance(val, dict) else val
+            name: val.copy() if isinstance(val, dict | set | list) else val
             for name in OPTION_NAMES
             for val in (getattr(Options, name),)
         }
 
     def tearDown(self) -> None:
         for name, value in self._saved_options.items():
-            setattr(Options, name, value.copy() if isinstance(value, dict) else value)
+            setattr(Options, name, value.copy() if isinstance(value, dict | set | list) else value)
 
 
 class TestSvgRendering(OptionsResetTestCase):
@@ -346,8 +347,13 @@ class TestSvgRendering(OptionsResetTestCase):
             COMMENT_CHAR_WIDTH=8,
             ESCAPE_HTML=False,
             TEXT_PARTS=TextDiagram.PARTS_ASCII,
+            ALLOWED_SCHEMES={"mailto"},
         )
-        default_snapshot = {name: getattr(Options, name) for name in OPTION_NAMES}
+        default_snapshot = {
+            name: val.copy() if isinstance(val, dict | set | list) else val
+            for name in OPTION_NAMES
+            for val in (getattr(Options, name),)
+        }
 
         def make_diagram() -> Diagram:
             return Diagram(Choice(0, "<short>", "much longer terminal"), Comment("note"))
@@ -507,6 +513,201 @@ class TestSvgRendering(OptionsResetTestCase):
                     self.assertEqual(parser.tags.count(("end", "style")), 1)
                     self.assertNotIn("script", [tag for _, tag in parser.tags])
                     self.assertNotIn("img", [tag for _, tag in parser.tags])
+
+    def test_href_scheme_filtering_and_allowed_schemes(self) -> None:
+        allowed = [
+            "http://example.com",
+            "https://example.com/path?a=1&b=2#frag",
+            "HTTP://example.com",
+            "HTTPS://example.com:8443/x",
+            "http://[::1]:8080/a",
+            "https://a.invalid/ok",
+            "http://b.invalid/ok",
+            "#t",
+            "#javascript:alert(1)",
+            "?javascript:alert(1)",
+            "foo/bar.html",
+            "foo/bar:baz",
+            "./javascript:alert(1)",
+            "../up",
+            "/abs/path",
+            "/a//b",
+            "&#106;avascript:alert(1)",
+        ]
+        for href in allowed:
+            with self.subTest(allowed=href):
+                svg = Diagram(Terminal("x", href=href)).toStandalone()
+                self.assertEqual(svg.count("<a xlink:href="), 1)
+                self.assertNotIn("data-bad-url", svg)
+                root = ET.fromstring(svg)
+                links = [el for el in root.iter() if el.tag.rsplit("}", 1)[-1] == "a"]
+                self.assertEqual(len(links), 1)
+                self.assertEqual(links[0].attrib["{http://www.w3.org/1999/xlink}href"], href)
+
+        # Entity-like strings remain escaped so HTML/XML parsers never decode them into a scheme.
+        entity_svg = Diagram(Terminal("x", href="&#106;avascript:alert(1)")).toSvg()
+        self.assertIn('xlink:href="&amp;#106;avascript:alert(1)"', entity_svg)
+
+        # Allowed hrefs percent-encode XML 1.0-illegal chars and XML-normalized whitespace
+        # (tab, LF, CR), while leaving ASCII spaces, existing % escapes, and escapeAttr() alone.
+        url_escaped = [
+            (
+                'https://example.com/\x00\x01\x08\t\n\x0b\x0c\r\x0e\x1f a%20b\x7f\ufffe\uffff\U0001f600?x=1&y=2<3>"',
+                'https://example.com/%00%01%08%09%0A%0B%0C%0D%0E%1F a%20b\x7f%EF%BF%BE%EF%BF%BF\U0001f600?x=1&y=2<3>"',
+            ),
+            ("https://example.com/\ud800\udc00", "https://example.com/%EF%BF%BD%EF%BF%BD"),
+            ("java\x00script:alert(1)", "java%00script:alert(1)"),
+            ("#sec\t1\n2\r3 4", "#sec%091%0A2%0D3 4"),
+            ("\x01https://example.com", "%01https://example.com"),
+            ("\x0bhttps://example.com", "%0Bhttps://example.com"),
+            ("\nhttps://example.com", "https://example.com"),
+            (" \t\n\x0c\rhttps://example.com/a b\r\n\t\x0c ", "https://example.com/a b"),
+            (" \x01https://example.com ", "%01https://example.com"),
+            ("  \t\n  ", ""),
+            ("\u00a0javascript:alert(1)", "\u00a0javascript:alert(1)"),
+        ]
+        for raw, expected_href in url_escaped:
+            with self.subTest(url_escaped=raw):
+                node = Terminal("x", href=raw)
+                svg = Diagram(node).toStandalone()
+                self.assertIn(f'xlink:href="{railroad.escapeAttr(expected_href)}"', svg)
+                self.assertNotIn("data-bad-url", svg)
+                root = ET.fromstring(svg)
+                links = [el for el in root.iter() if el.tag.rsplit("}", 1)[-1] == "a"]
+                self.assertEqual(len(links), 1)
+                self.assertEqual(links[0].attrib["{http://www.w3.org/1999/xlink}href"], expected_href)
+                self.assertEqual(node.href, raw)
+        self.assertEqual(railroad.escapeAttr("a\tb\nc\rd\x01"), "a\tb\nc\rd\x01")
+
+        disallowed = [
+            "javascript:alert(1)",
+            'javascript:alert(1)" onload="alert(2)&<x>',
+            "javascript:",
+            "JaVaScRiPt:alert(1)",
+            "  javascript:alert(1)",
+            "\x00javascript:alert(1)",
+            "\x01javascript:alert(1)",
+            "\x0b\x0cjavascript:alert(1)",
+            "\x1fjavascript:alert(1)",
+            "javascript:\x08\x0e\ufffe\uffff\x7f\U0001f600",
+            "javascript:\ud800\udc00",
+            "java\tscript:alert(1)",
+            "java\nscript:alert(1)",
+            "java\rscript:alert(1)",
+            "data:text/html,<script>alert(1)</script>",
+            "vbscript:msgbox(1)",
+            "file:///etc/passwd",
+            "blob:https://example.com/123",
+            "mailto:user@example.com",
+            "tel:+15550100",
+            "foo:bar",
+            "//example.com",
+            "//example.com/foo",
+            "///example.com/foo",
+            "//a.invalid",
+            "//b.invalid",
+            "//user@a.invalid",
+            "//",
+            "//?x",
+            "//#x",
+            r"/\example.com",
+            r"\/example.com",
+            r"\\example.com",
+            "  //example.com",
+            "/\t/example.com",
+            "/\t\\example.com",
+            "\x01/\\example.com",
+            "http://[invalid",
+            "//[invalid",
+            "http://example.com:99999",
+            "https://example.com:abc",
+        ]
+        plain = Diagram(
+            Terminal("t"),
+            NonTerminal("nt"),
+            Comment("c"),
+            Group("g", Comment("lbl")),
+        ).toSvg()
+        expected_sanitized = {
+            "\x00javascript:alert(1)": "\ufffdjavascript:alert(1)",
+            "\x01javascript:alert(1)": "\ufffdjavascript:alert(1)",
+            "\x0b\x0cjavascript:alert(1)": "\ufffd\ufffdjavascript:alert(1)",
+            "\x1fjavascript:alert(1)": "\ufffdjavascript:alert(1)",
+            "javascript:\x08\x0e\ufffe\uffff\x7f\U0001f600": "javascript:\ufffd\ufffd\ufffd\ufffd\x7f\U0001f600",
+            "javascript:\ud800\udc00": "javascript:\ufffd\ufffd",
+            "\x01/\\example.com": "\ufffd/\\example.com",
+        }
+        for href in disallowed:
+            with self.subTest(disallowed=href):
+                node = Terminal("t", href=href)
+                d = Diagram(
+                    node,
+                    NonTerminal("nt", href=href),
+                    Comment("c", href=href),
+                    Group("g", Comment("lbl", href=href)),
+                )
+                svg = d.toSvg()
+                escaped = railroad.escapeAttr(expected_sanitized.get(href, href))
+                attr = f'data-bad-url="{escaped}"'
+                self.assertNotIn("<a ", svg)
+                self.assertNotIn("xlink:href", svg)
+                self.assertEqual(svg.count(f"<text {attr} "), 2)
+                self.assertEqual(svg.count(f'<text class="comment" {attr} '), 2)
+                self.assertEqual(svg.count("data-bad-url="), 4)
+                self.assertEqual(svg.replace(f" {attr}", ""), plain)
+                ET.fromstring(svg)
+                self.assertEqual(node.href, href)
+
+        # data-bad-url is attribute-escaped so quotes/markup cannot inject attributes.
+        breakout = 'javascript:alert(1)" onload="alert(2)&<x>'
+        breakout_root = ET.fromstring(Diagram(Terminal("x", href=breakout)).toSvg())
+        text_el = next(el for el in breakout_root.iter() if el.tag == "text")
+        self.assertEqual(text_el.attrib["data-bad-url"], breakout)
+        self.assertNotIn("onload", text_el.attrib)
+
+        # ALLOWED_SCHEMES adds schemes case-insensitively without mutating the AST or caller's set,
+        # and http/https remain allowed regardless.
+        d = Diagram(
+            Terminal("http", href="http://example.com"),
+            Terminal("https", href="https://example.com"),
+            Terminal("mail", href="MAILTO:user@example.com"),
+            Terminal("tel", href="tel:+15550100"),
+            Terminal("js", href="javascript:alert(1)"),
+            Terminal("proto", href="//example.com"),
+        )
+        src = {"mailto", "TEL"}
+        opts = RailroadOptions(ALLOWED_SCHEMES=src)
+        src.add("javascript")
+        self.assertEqual(opts.ALLOWED_SCHEMES, {"mailto", "tel"})
+        svg = d.toSvg(options=opts)
+        self.assertIn('xlink:href="http://example.com"', svg)
+        self.assertIn('xlink:href="https://example.com"', svg)
+        self.assertIn('xlink:href="MAILTO:user@example.com"', svg)
+        self.assertIn('xlink:href="tel:+15550100"', svg)
+        self.assertNotIn('xlink:href="javascript:alert(1)"', svg)
+        self.assertNotIn('xlink:href="//example.com"', svg)
+        self.assertIn('data-bad-url="javascript:alert(1)"', svg)
+        self.assertIn('data-bad-url="//example.com"', svg)
+        self.assertEqual(svg.count("data-bad-url="), 2)
+
+        # Empty ALLOWED_SCHEMES still permits http and https; trailing colon does not match.
+        empty_svg = d.toSvg(options=RailroadOptions(ALLOWED_SCHEMES=set()))
+        self.assertIn('xlink:href="http://example.com"', empty_svg)
+        self.assertIn('xlink:href="https://example.com"', empty_svg)
+        self.assertEqual(empty_svg.count("<a xlink:href="), 2)
+        self.assertEqual(empty_svg.count("data-bad-url="), 4)
+        colon_svg = d.toSvg(options=RailroadOptions(ALLOWED_SCHEMES={"mailto:"}))
+        self.assertNotIn('xlink:href="MAILTO:user@example.com"', colon_svg)
+        self.assertIn('data-bad-url="MAILTO:user@example.com"', colon_svg)
+
+        # Direct mutation of global Options works case-insensitively, and bare strings are rejected.
+        Options.ALLOWED_SCHEMES.add("MAILTO")
+        self.assertIn('xlink:href="MAILTO:user@example.com"', d.toSvg())
+        with self.assertRaises(TypeError):
+            RailroadOptions(ALLOWED_SCHEMES="mailto")  # type: ignore[arg-type]
+        Options.ALLOWED_SCHEMES = "mailto"  # type: ignore[assignment]
+        with self.assertRaises(TypeError):
+            d.toSvg()
 
     def test_reprs(self) -> None:
         items: list[DiagramItem] = [

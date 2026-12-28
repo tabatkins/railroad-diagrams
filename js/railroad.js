@@ -128,6 +128,7 @@ export class RailroadOptions {
 		COMMENT_CHAR_WIDTH = 7,
 		ESCAPE_HTML = true,
 		TEXT_PARTS = PARTS_UNICODE,
+		ALLOWED_SCHEMES = [],
 	} = {}) {
 		this.DEBUG = DEBUG; // if true, writes some debug information into attributes
 		this.VS = VS; // minimum vertical separation between things. For a 3px stroke, must be at least 4
@@ -144,6 +145,10 @@ export class RailroadOptions {
 				throw new Error(`Text part ${name} must be 1 character, got '${value}'`);
 			}
 		}
+		if(typeof ALLOWED_SCHEMES === 'string') {
+			throw new TypeError("ALLOWED_SCHEMES must be an iterable of scheme strings, not a string.");
+		}
+		this.ALLOWED_SCHEMES = Array.from(ALLOWED_SCHEMES, s => String(s).toLowerCase()); // Extra allowed href schemes (http/https always allowed)
 	}
 }
 
@@ -1937,8 +1942,7 @@ function layoutNode(m, x, y, width, opts) {
 		x += gaps[0];
 		new SvgElement('rect', {x, y: y - 11, width: m.width, height: m.up + m.down, rx: 10, ry: 10}).addTo(el);
 		const text = new SvgElement('text', {x: x + m.width / 2, y: y + 4}, node.text);
-		if(node.href) new SvgElement('a', {'xlink:href': node.href}, [text]).addTo(el);
-		else text.addTo(el);
+		addLeafText(el, text, node.href, opts);
 		if(node.title) new SvgElement('title', {}, node.title).addTo(el);
 		return el;
 	}
@@ -1951,8 +1955,7 @@ function layoutNode(m, x, y, width, opts) {
 		x += gaps[0];
 		new SvgElement('rect', {x, y: y - 11, width: m.width, height: m.up + m.down}).addTo(el);
 		const text = new SvgElement('text', {x: x + m.width / 2, y: y + 4}, node.text);
-		if(node.href) new SvgElement('a', {'xlink:href': node.href}, [text]).addTo(el);
-		else text.addTo(el);
+		addLeafText(el, text, node.href, opts);
 		if(node.title) new SvgElement('title', {}, node.title).addTo(el);
 		return el;
 	}
@@ -1964,8 +1967,7 @@ function layoutNode(m, x, y, width, opts) {
 		new Path(x + gaps[0] + m.width, y + m.height, opts).h(gaps[1]).addTo(el);
 		x += gaps[0];
 		const text = new SvgElement('text', {x: x + m.width / 2, y: y + 5, class: 'comment'}, node.text);
-		if(node.href) new SvgElement('a', {'xlink:href': node.href}, [text]).addTo(el);
-		else text.addTo(el);
+		addLeafText(el, text, node.href, opts);
 		if(node.title) new SvgElement('title', {}, node.title).addTo(el);
 		return el;
 	}
@@ -2464,6 +2466,89 @@ function escapeStyle(string) {
 	return string
 		.replaceAll(']]>', ']]\\>')
 		.replaceAll('</', '<\\/');
+}
+
+const HREF_BASE_A = "https://a.invalid/";
+const HREF_BASE_B = "http://b.invalid/";
+
+function isAllowedScheme(scheme, allowedSchemes) {
+	if(scheme === 'http' || scheme === 'https') return true;
+	if(typeof allowedSchemes === 'string') {
+		throw new TypeError("ALLOWED_SCHEMES must be an iterable of scheme strings, not a string.");
+	}
+	for(const s of allowedSchemes) {
+		if(String(s).toLowerCase() === scheme) return true;
+	}
+	return false;
+}
+
+function isAllowedHref(href, allowedSchemes) {
+	let a, b;
+	try {
+		a = new URL(href, HREF_BASE_A);
+		b = new URL(href, HREF_BASE_B);
+	} catch {
+		return false;
+	}
+	// If the parsed scheme does not depend on the base, href carries an explicit scheme.
+	if(a.protocol === b.protocol) {
+		return isAllowedScheme(a.protocol.slice(0, -1), allowedSchemes);
+	}
+	// Otherwise href is scheme-less; allow relative URLs/fragments, but reject
+	// protocol-relative URLs (//host, ///host, /\host, etc.) that supply an authority.
+	return a.origin === "https://a.invalid" && b.origin === "http://b.invalid";
+}
+
+function sanitizeXmlText(val) {
+	let out = '';
+	for(const ch of String(val)) {
+		const cp = ch.codePointAt(0);
+		const ok = cp === 0x09 || cp === 0x0A || cp === 0x0D
+			|| (cp >= 0x20 && cp <= 0xD7FF)
+			|| (cp >= 0xE000 && cp <= 0xFFFD)
+			|| (cp >= 0x10000 && cp <= 0x10FFFF);
+		out += ok ? ch : '\uFFFD';
+	}
+	return out;
+}
+
+function isAsciiWhitespace(code) {
+	return code === 0x09 || code === 0x0A || code === 0x0C || code === 0x0D || code === 0x20;
+}
+
+function escapeUrl(val) {
+	// Strip leading/trailing ASCII whitespace (WHATWG Infra, a subset of what
+	// URL parsers already trim, so non-ASCII whitespace like NBSP cannot be
+	// stripped to expose a scheme), then percent-encode XML 1.0-illegal
+	// characters and remaining XML-normalized whitespace (tab, LF, CR; all of
+	// U+0000..U+001F). ASCII spaces and existing percent-escapes stay intact;
+	// XML attribute escaping (&, <, >, ") stays in escapeAttr().
+	const str = String(val);
+	let start = 0;
+	let end = str.length;
+	while(start < end && isAsciiWhitespace(str.charCodeAt(start))) start++;
+	while(end > start && isAsciiWhitespace(str.charCodeAt(end - 1))) end--;
+	let out = '';
+	for(const ch of str.slice(start, end)) {
+		const cp = ch.codePointAt(0);
+		if(cp < 0x20) out += '%' + cp.toString(16).toUpperCase().padStart(2, '0');
+		else if(cp >= 0xD800 && cp <= 0xDFFF) out += '%EF%BF%BD';
+		else if(cp === 0xFFFE) out += '%EF%BF%BE';
+		else if(cp === 0xFFFF) out += '%EF%BF%BF';
+		else out += ch;
+	}
+	return out;
+}
+
+function addLeafText(el, text, href, opts) {
+	if(href) {
+		if(isAllowedHref(href, opts.ALLOWED_SCHEMES)) {
+			new SvgElement('a', {'xlink:href': escapeUrl(href)}, [text]).addTo(el);
+			return;
+		}
+		text.attrs['data-bad-url'] = sanitizeXmlText(href);
+	}
+	text.addTo(el);
 }
 
 function* enumerate(iter) {
