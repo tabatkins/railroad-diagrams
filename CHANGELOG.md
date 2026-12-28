@@ -8,6 +8,9 @@ Python, JavaScript, and Rust releases share a single synchronized version via `[
 
 ## [Unreleased]
 
+- Add a --version/-V flag to the CLI
+- Only allow http/https schemes on links by default (bad links stay as text, putting the disallowed url into a 'data-bad-url' attribute). Added ALLOWED_SCHEMES/allowed_schemes config to allowlist additional schemes. Relative or fragment links always remain valid.
+
 ## [4.0.2] - 2026-12-25
 
 - **JS:** Raised minimum Node version to 22+ (dropping EOL Node 18/20), bumped `kdljs` to `^0.3.1` (including in `docs/generator.html`), and removed the now-unused `lodash-es` override.
