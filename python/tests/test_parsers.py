@@ -410,6 +410,49 @@ class ParserTests(unittest.TestCase):
             with self.subTest(case=case), self.assertRaises(ParseError):
                 parseKdl(case)
 
+    def test_nesting_depth_limit(self) -> None:
+        def make_dsl(cmd: str, depth: int, *, with_root: bool = False) -> str:
+            offset = 1 if with_root else 0
+            prefix = "Diagram:\n" if with_root else ""
+            body = "".join(" " * (i + offset) + f"{cmd}:\n" for i in range(depth))
+            return prefix + body + " " * (depth + offset) + "T: a\n"
+
+        self.assertTrue(parseDsl(make_dsl("Seq", 64)).toSvg().startswith("<svg "))
+        self.assertTrue(parseDsl(make_dsl("Seq", 64, with_root=True)).toSvg().startswith("<svg "))
+        star_dsl = parseDsl(make_dsl("Star", 64))
+        self.assertTrue(star_dsl.toSvg().startswith("<svg "))
+        self.assertIn("a", star_dsl.toText())
+
+        with self.assertRaisesRegex(ParseError, r"64") as ctx:
+            parseDsl(make_dsl("Seq", 65))
+        self.assertEqual(ctx.exception.line, 65)
+        with self.assertRaisesRegex(ParseError, r"64") as ctx:
+            parseDsl(make_dsl("Seq", 65, with_root=True))
+        self.assertEqual(ctx.exception.line, 66)
+        with self.assertRaisesRegex(ParseError, r"64"):
+            parseDsl(make_dsl("Seq", 1200))
+
+        self.assertTrue(parseKdl("seq { " * 64 + "t a" + " }" * 64).toSvg().startswith("<svg "))
+        self.assertTrue(parseKdl("diagram { " + "seq { " * 64 + "t a" + " }" * 64 + " }").toSvg().startswith("<svg "))
+        self.assertTrue(parseKdl("star { " * 64 + "t a" + " }" * 64).toSvg().startswith("<svg "))
+
+        for too_deep in (
+            "seq { " * 65 + "t a" + " }" * 65,
+            "diagram { " + "seq { " * 65 + "t a" + " }" * 65 + " }",
+            "opt { " * 65 + "t a" + " }" * 65,
+            'group "g" { ' * 65 + "t a" + " }" * 65,
+            "alt-seq { t a; " * 65 + "t b" + " }" * 65,
+            "seq { " * 1200 + "t a" + " }" * 1200,
+        ):
+            with self.assertRaisesRegex(ParseError, r"64"):
+                parseKdl(too_deep)
+
+        # SVG layout uses a single stack frame per AST node (256 ZeroOrMore = 512 AST nodes).
+        node: Terminal | Choice = Terminal("a")
+        for _ in range(256):
+            node = ZeroOrMore(node)
+        self.assertTrue(Diagram(node).toSvg().startswith("<svg "))
+
     def test_invalid_syntax_option(self) -> None:
         with self.assertRaises(ValueError):
             parse("T: foo", syntax="unknown")  # type: ignore[arg-type]

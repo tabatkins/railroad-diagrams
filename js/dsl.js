@@ -30,6 +30,8 @@ export class ParseError extends Error {
 	}
 }
 
+export const _MAX_DEPTH = 64;
+
 export const _BLOCK_COMMANDS = Object.assign(Object.create(null), {
 	diagram: "Diagram",
 	complexdiagram: "ComplexDiagram",
@@ -224,6 +226,65 @@ function _parseDslBlockAttrs(text, line) {
 	return new Block(opts);
 }
 
+// Construct variadic containers from already-validated DiagramItem arrays
+// without spreading them onto the JS call stack.
+export function _makeDiagram(items, complex = false) {
+	const diagram = complex ? new ComplexDiagram() : new Diagram();
+	const normalized = items.slice();
+	if (!(normalized[0] instanceof Start)) {
+		normalized.unshift(complex ? new Start({ type: "complex" }) : new Start());
+	}
+	if (!(normalized[normalized.length - 1] instanceof End)) {
+		normalized.push(complex ? new End({ type: "complex" }) : new End());
+	}
+	diagram.items = normalized;
+	return diagram;
+}
+
+export function _makeSequence(items) {
+	const node = new Sequence();
+	node.items = items;
+	return node;
+}
+
+export function _makeStack(items) {
+	const node = new Stack(items[0]);
+	node.items = items;
+	return node;
+}
+
+export function _makeOptionalSequence(items) {
+	if (items.length === 1) {
+		return new Sequence(items[0]);
+	}
+	const node = new OptionalSequence(items[0], items[1]);
+	node.items = items;
+	return node;
+}
+
+export function _makeHorizontalChoice(items) {
+	if (items.length === 1) {
+		return new Sequence(items[0]);
+	}
+	const node = new HorizontalChoice(items[0], items[1]);
+	node.items = items;
+	return node;
+}
+
+export function _makeChoice(normal, items) {
+	const node = new Choice(0, items[0]);
+	node.items = items;
+	node.normal = normal;
+	return node;
+}
+
+export function _makeMultipleChoice(normal, type, items) {
+	const node = new MultipleChoice(0, type, items[0]);
+	node.items = items;
+	node.normal = normal;
+	return node;
+}
+
 function _buildDslDiagramNode(frame) {
 	if (frame.canonical === "ComplexDiagram") {
 		if (frame.prelude) {
@@ -231,14 +292,14 @@ function _buildDslDiagramNode(frame) {
 				line: frame.line,
 			});
 		}
-		return new ComplexDiagram(...frame.children);
+		return _makeDiagram(frame.children, true);
 	}
 	const diagramType = frame.prelude || "simple";
 	if (diagramType === "simple") {
-		return new Diagram(...frame.children);
+		return _makeDiagram(frame.children, false);
 	}
 	if (diagramType === "complex") {
-		return new ComplexDiagram(...frame.children);
+		return _makeDiagram(frame.children, true);
 	}
 	throw new ParseError(
 		`Line ${frame.line} - Diagram preludes must be nothing, 'simple', or 'complex'. Got:\n${frame.prelude}`,
@@ -314,7 +375,7 @@ function _finishDslBlock(frame) {
 			if (!children.length) {
 				throw new ParseError(`Line ${line} - Sequence commands need at least one child.`, { line });
 			}
-			return new Sequence(...children);
+			return _makeSequence(children);
 
 		case "Choice": {
 			const def = !prelude ? 0 : _parseDslInt(prelude, "Choice", line);
@@ -327,7 +388,7 @@ function _finishDslBlock(frame) {
 					{ line },
 				);
 			}
-			return new Choice(def, ...children);
+			return _makeChoice(def, children);
 		}
 
 		case "Optional":
@@ -348,7 +409,7 @@ function _finishDslBlock(frame) {
 			if (!children.length) {
 				throw new ParseError(`Line ${line} - Stack commands need at least one child.`, { line });
 			}
-			return new Stack(...children);
+			return _makeStack(children);
 
 		case "OneOrMore":
 			if (prelude) {
@@ -357,7 +418,7 @@ function _finishDslBlock(frame) {
 			if (children.length < 1 || children.length > 2) {
 				throw new ParseError(`Line ${line} - OneOrMore commands must have one or two children.`, { line });
 			}
-			return new OneOrMore(...children);
+			return new OneOrMore(children[0], children[1]);
 
 		case "ZeroOrMore": {
 			if (prelude !== "" && prelude !== "skip") {
@@ -395,7 +456,7 @@ function _finishDslBlock(frame) {
 			if (!children.length) {
 				throw new ParseError(`Line ${line} - OptionalSequence commands need at least one child.`, { line });
 			}
-			return new OptionalSequence(...children);
+			return _makeOptionalSequence(children);
 
 		case "AlternatingSequence":
 			if (prelude) {
@@ -415,7 +476,7 @@ function _finishDslBlock(frame) {
 			if (!children.length) {
 				throw new ParseError(`Line ${line} - HorizontalChoice commands need at least one child.`, { line });
 			}
-			return new HorizontalChoice(...children);
+			return _makeHorizontalChoice(children);
 
 		case "MultipleChoice": {
 			const parts = prelude ? prelude.split(/\s+/) : [];
@@ -451,7 +512,7 @@ function _finishDslBlock(frame) {
 					{ line },
 				);
 			}
-			return new MultipleChoice(def, mcType, ...children);
+			return _makeMultipleChoice(def, mcType, children);
 		}
 
 		default:
@@ -469,6 +530,7 @@ export function parseDsl(source) {
 
 	const root = { canonical: "__root__", rawName: "Diagram", prelude: "", children: [], line: 0 };
 	const stack = [root];
+	let hasRootDiagram = false;
 	let lastIndent = 0;
 	let prevLeafCanonical = null;
 	let prevLeafLine = 0;
@@ -647,6 +709,12 @@ export function parseDsl(source) {
 							{ line: lineNum },
 						);
 					}
+					hasRootDiagram = true;
+				} else if (stack.length - (hasRootDiagram ? 1 : 0) > _MAX_DEPTH) {
+					throw new ParseError(
+						`Line ${lineNum} - Maximum nesting depth of ${_MAX_DEPTH} exceeded.`,
+						{ line: lineNum },
+					);
 				}
 				stack.push({ canonical, rawName, prelude: afterColon, children: [], line: lineNum });
 				prevLeafCanonical = null;
@@ -683,5 +751,5 @@ export function parseDsl(source) {
 		stack[stack.length - 1].children.push(_finishDslBlock(finished));
 	}
 
-	return new Diagram(...root.children);
+	return _makeDiagram(root.children, false);
 }

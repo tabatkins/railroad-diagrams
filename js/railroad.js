@@ -506,14 +506,15 @@ funcs.Diagram = (...args)=>new Diagram(...args);
 
 export class ComplexDiagram extends Diagram {
 	constructor(...items) {
-		const normalized = [...items];
+		const normalized = items.map(wrapString);
 		if(!(normalized[0] instanceof Start)) {
 			normalized.unshift(new Start({type:"complex"}));
 		}
 		if(!(normalized[normalized.length-1] instanceof End)) {
 			normalized.push(new End({type:"complex"}));
 		}
-		super(...normalized);
+		super();
+		this.items = normalized;
 	}
 }
 funcs.ComplexDiagram = (...args)=>new ComplexDiagram(...args);
@@ -556,7 +557,7 @@ export class Stack extends DiagramMultiContainer {
 		for(const item of this.items) {
 			itemTDs.push(item.toTextDiagram(opts));
 		}
-		var maxWidth = Math.max(...(itemTDs.map(function(itemTD) {return itemTD.width;})));
+		var maxWidth = max(itemTDs, itemTD => itemTD.width);
 
 		var leftLines = [];
 		var rightLines = [];
@@ -624,7 +625,7 @@ export class OptionalSequence extends DiagramMultiContainer {
 			throw new RangeError("OptionalSequence() must have at least one child.");
 		}
 		if(items.length === 1) {
-			return new Sequence(...items);
+			return new Sequence(items[0]);
 		}
 	}
 	toTextDiagram(options) {
@@ -637,9 +638,9 @@ export class OptionalSequence extends DiagramMultiContainer {
 			itemTDs.push(item.toTextDiagram(opts));
 		}
 		// diagramEntry: distance from top to lowest entry, aka distance from top to diagram entry, aka final diagram entry and exit.
-		var diagramEntry = Math.max(...(itemTDs.map(function(itemTD) {return itemTD.entry})));
+		var diagramEntry = max(itemTDs, itemTD => itemTD.entry);
 		// SOILHeight: distance from top to lowest entry before rightmost item, aka distance from skip-over-items line to rightmost entry, aka SOIL height.
-		var SOILHeight = Math.max(...(itemTDs.slice(0,-1).map(function(itemTD) {return itemTD.entry;})));
+		var SOILHeight = max(itemTDs.slice(0, -1), itemTD => itemTD.entry);
 		// topToSOIL: distance from top to skip-over-items line.
 		var topToSOIL = diagramEntry - SOILHeight;
 
@@ -743,7 +744,7 @@ export class AlternatingSequence extends DiagramMultiContainer {
 	constructor(...items) {
 		super(items);
 		if(items.length === 1) {
-			return new Sequence(...items);
+			return new Sequence(items[0]);
 		}
 		if(items.length !== 2) {
 			throw new RangeError("AlternatingSequence() must have one or two children.");
@@ -828,7 +829,7 @@ export class Choice extends DiagramMultiContainer {
 		for(const item of this.items) {
 			itemTDs.push(item.toTextDiagram(opts).expand(1, 1, 0, 0, opts));
 		}
-		var max_item_width = Math.max(...(itemTDs.map(function(itemTD) {return itemTD.width})));
+		var max_item_width = max(itemTDs, itemTD => itemTD.width);
 		var diagramTD = new TextDiagram(0, 0, []);
 		// Format the choice collection.
 		for(var [itemNum, itemTD] of enumerate(itemTDs)) {
@@ -921,7 +922,7 @@ export class HorizontalChoice extends DiagramMultiContainer {
 			throw new RangeError("HorizontalChoice() must have at least one child.");
 		}
 		if(items.length === 1) {
-			return new Sequence(...items);
+			return new Sequence(items[0]);
 		}
 	}
 	toTextDiagram(options) {
@@ -934,13 +935,13 @@ export class HorizontalChoice extends DiagramMultiContainer {
 			itemTDs.push(item.toTextDiagram(opts));
 		}
 		// diagramEntry: distance from top to lowest entry, aka distance from top to diagram entry, aka final diagram entry and exit.
-		var diagramEntry = Math.max(...(itemTDs.map(function(itemTD) {return itemTD.entry})));
+		var diagramEntry = max(itemTDs, itemTD => itemTD.entry);
 		// SOILToBaseline: distance from top to lowest entry before rightmost item, aka distance from skip-over-items line to rightmost entry, aka SOIL height.
-		var SOILToBaseline = Math.max(...(itemTDs.slice(0, -1).map(function(itemTD) {return itemTD.entry})));
+		var SOILToBaseline = max(itemTDs.slice(0, -1), itemTD => itemTD.entry);
 		// topToSOIL: distance from top to skip-over-items line.
 		var topToSOIL = diagramEntry - SOILToBaseline;
 		// baselineToSUIL: distance from lowest entry or exit after leftmost item to bottom, aka distance from entry to skip-under-items line, aka SUIL height.
-		var baselineToSUIL = Math.max(...(itemTDs.slice(1).map(function(itemTD) {return itemTD.height - Math.min(itemTD.entry, itemTD.exit) - 1;})));
+		var baselineToSUIL = max(itemTDs.slice(1), itemTD => itemTD.height - Math.min(itemTD.entry, itemTD.exit) - 1);
 
 		// The diagram starts with a line from its entry up to skip-over-items line
 		var lines = [];
@@ -1338,7 +1339,7 @@ function measureNode(node, opts) {
 	}
 	if(node instanceof Stack) {
 		const items = node.items.map(item => measureNode(item, opts));
-		let width = Math.max(...items.map(e => e.width + (e.needsSpace ? 20 : 0)));
+		let width = max(items, e => e.width + (e.needsSpace ? 20 : 0));
 		if(items.length > 1) {
 			width += ar * 2;
 		}
@@ -2168,7 +2169,9 @@ export class TextDiagram {
 		for(var i = 0; i < topGap; i++) {
 			newLines.push(" ".repeat(this.width));
 		}
-		newLines.push(...this.lines);
+		for(const line of this.lines) {
+			newLines.push(line);
+		}
 		for(var i = 0; i < bottomGap; i++) {
 			newLines.push(" ".repeat(this.width));
 		}
@@ -2325,7 +2328,7 @@ export class TextDiagram {
 			if(arg instanceof TextDiagram) {
 				var width = arg.width;
 			} else if(arg instanceof Array) {
-				width = arg.length > 0 ? Math.max(...arg.map(function(e) { return e.length; })) : 0;
+				width = arg.length > 0 ? max(arg, e => e.length) : 0;
 			} else if(Number.isInteger(arg)) {
 				width = String(arg).length;
 			} else {
@@ -2373,7 +2376,9 @@ export class TextDiagram {
 		var lines = [];
 		lines.push(topHoriz.repeat(itemTD.width + 2));
 		if(itemWasFormatted) {
-			lines.push(...itemTD.expand(1, 1, 0, 0, opts).lines);
+			for(const expandedLine of itemTD.expand(1, 1, 0, 0, opts).lines) {
+				lines.push(expandedLine);
+			}
 		} else {
 			for(var i = 0; i < itemTD.lines.length; i++) {
 				lines.push(" " + itemTD.lines[i] + " ");
@@ -2454,7 +2459,11 @@ function sum(iter, func) {
 }
 
 function max(iter, func=x=>x) {
-	return Math.max.apply(null, iter.map(func));
+	let result = -Infinity;
+	for(const x of iter) {
+		result = Math.max(result, func(x));
+	}
+	return result;
 }
 
 function SVG(name, attrs, text) {

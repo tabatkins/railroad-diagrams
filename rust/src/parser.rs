@@ -10,6 +10,8 @@ use crate::ast::{
 };
 use crate::options::{DiagramType, MultipleChoiceType};
 
+const MAX_DEPTH: usize = 64;
+
 /// Input syntax selection for [`parse`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Syntax {
@@ -858,6 +860,7 @@ pub fn parse_dsl(source: &str) -> Result<Diagram, ParseError> {
         children: Vec::new(),
         line: 0,
     }];
+    let mut has_root_diagram = false;
     let mut last_indent = 0usize;
     let mut prev_leaf: Option<(Cmd, usize)> = None;
 
@@ -1031,6 +1034,12 @@ pub fn parse_dsl(source: &str) -> Result<Diagram, ParseError> {
                         line_num,
                     ));
                 }
+                has_root_diagram = true;
+            } else if stack.len() - usize::from(has_root_diagram) > MAX_DEPTH {
+                return Err(ParseError::with_line(
+                    format!("Line {line_num} - Maximum nesting depth of {MAX_DEPTH} exceeded."),
+                    line_num,
+                ));
             }
             stack.push(BlockFrame {
                 cmd: Some(cmd),
@@ -1086,7 +1095,7 @@ pub fn parse_dsl(source: &str) -> Result<Diagram, ParseError> {
 mod kdl_impl {
     use kdl::{KdlDocument, KdlNode, KdlValue};
 
-    use super::{Cmd, ParseError, lookup_command};
+    use super::{Cmd, MAX_DEPTH, ParseError, lookup_command};
     use crate::ast::{
         AlternatingSequence, Block, Choice, Comment, Diagram, End, Group, HorizontalChoice,
         MultipleChoice, Node, NonTerminal, OneOrMore, OptionalSequence, Sequence, Stack, Start,
@@ -1215,14 +1224,47 @@ mod kdl_impl {
         }
     }
 
-    fn build_children(children: &[KdlNode]) -> Result<Vec<Node>, ParseError> {
-        children.iter().map(|c| build_item(c, None)).collect()
+    const MAX_KDL_BRACE_DEPTH: usize = 128;
+
+    /// Naive pre-scan of `{`/`}` nesting before invoking the recursive `kdl` parser.
+    ///
+    /// Uses a higher limit than `MAX_DEPTH` to leave headroom for braces inside
+    /// strings or comments; `build_item` still enforces `MAX_DEPTH` on the AST.
+    fn check_brace_depth(source: &str) -> Result<(), ParseError> {
+        let mut depth = 0usize;
+        let mut line = 1usize;
+        for &b in source.as_bytes() {
+            match b {
+                b'\n' => line += 1,
+                b'{' => {
+                    depth += 1;
+                    if depth > MAX_KDL_BRACE_DEPTH {
+                        return Err(ParseError::with_line(
+                            format!(
+                                "Maximum KDL brace nesting depth of {MAX_KDL_BRACE_DEPTH} exceeded."
+                            ),
+                            line,
+                        ));
+                    }
+                }
+                b'}' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn build_children(children: &[KdlNode], depth: usize) -> Result<Vec<Node>, ParseError> {
+        children
+            .iter()
+            .map(|c| build_item(c, None, depth))
+            .collect()
     }
 
     fn build_diagram_node(node: &KdlNode, cmd: Cmd) -> Result<Diagram, ParseError> {
         let (args, props) = node_parts(node);
         let children = node.children().map_or(&[][..], KdlDocument::nodes);
-        let items = build_children(children)?;
+        let items = build_children(children, 0)?;
 
         if cmd == Cmd::ComplexDiagram {
             if !args.is_empty() {
@@ -1304,11 +1346,20 @@ mod kdl_impl {
         Ok(make(text, href, title, cls))
     }
 
-    fn build_item(node: &KdlNode, pre_cmd: Option<Cmd>) -> Result<Node, ParseError> {
+    fn build_item(node: &KdlNode, pre_cmd: Option<Cmd>, depth: usize) -> Result<Node, ParseError> {
         let name = node.name().value();
         let Some(cmd) = pre_cmd.or_else(|| lookup_command(name)) else {
             return Err(ParseError::new(format!("Unknown node '{name}'.")));
         };
+        let next_depth = depth + 1;
+        if cmd.is_block()
+            && !matches!(cmd, Cmd::Diagram | Cmd::ComplexDiagram)
+            && next_depth > MAX_DEPTH
+        {
+            return Err(ParseError::new(format!(
+                "Maximum nesting depth of {MAX_DEPTH} exceeded."
+            )));
+        }
 
         let (args, props) = node_parts(node);
         let children = node.children().map_or(&[][..], KdlDocument::nodes);
@@ -1381,7 +1432,7 @@ mod kdl_impl {
                 if children.is_empty() {
                     return Err(ParseError::new("Sequence requires at least one child."));
                 }
-                Ok(Sequence::new(build_children(children)?).into())
+                Ok(Sequence::new(build_children(children, next_depth)?).into())
             }
             Cmd::Choice => {
                 props.check_allowed(&["default", "normal"], "Choice")?;
@@ -1418,7 +1469,7 @@ mod kdl_impl {
                         children.len()
                     )));
                 }
-                Ok(Choice::new(default as usize, build_children(children)?).into())
+                Ok(Choice::new(default as usize, build_children(children, next_depth)?).into())
             }
             Cmd::Optional => {
                 props.check_allowed(&["skip"], "Optional")?;
@@ -1442,7 +1493,7 @@ mod kdl_impl {
                 if children.len() != 1 {
                     return Err(ParseError::new("Optional requires exactly one child."));
                 }
-                Ok(optional_with_skip(build_item(&children[0], None)?, skip).into())
+                Ok(optional_with_skip(build_item(&children[0], None, next_depth)?, skip).into())
             }
             Cmd::Stack => {
                 if !args.is_empty() {
@@ -1454,7 +1505,7 @@ mod kdl_impl {
                 if children.is_empty() {
                     return Err(ParseError::new("Stack requires at least one child."));
                 }
-                Ok(Stack::new(build_children(children)?).into())
+                Ok(Stack::new(build_children(children, next_depth)?).into())
             }
             Cmd::OneOrMore => {
                 if !args.is_empty() {
@@ -1466,7 +1517,7 @@ mod kdl_impl {
                 if !(1..=2).contains(&children.len()) {
                     return Err(ParseError::new("OneOrMore requires one or two children."));
                 }
-                let mut built = build_children(children)?.into_iter();
+                let mut built = build_children(children, next_depth)?.into_iter();
                 let item = built.next().unwrap();
                 let repeat = built.next();
                 Ok(OneOrMore::with_repeat(item, repeat).into())
@@ -1493,7 +1544,7 @@ mod kdl_impl {
                 if !(1..=2).contains(&children.len()) {
                     return Err(ParseError::new("ZeroOrMore requires one or two children."));
                 }
-                let mut built = build_children(children)?.into_iter();
+                let mut built = build_children(children, next_depth)?.into_iter();
                 let item = built.next().unwrap();
                 let repeat = built.next();
                 Ok(zero_or_more_with(item, repeat, skip).into())
@@ -1533,14 +1584,14 @@ mod kdl_impl {
                             "Group with a label argument/property requires exactly one child.",
                         ));
                     }
-                    return Ok(Group::new(build_item(&children[0], None)?)
+                    return Ok(Group::new(build_item(&children[0], None, next_depth)?)
                         .label(lbl)
                         .into());
                 }
                 if !(1..=2).contains(&children.len()) {
                     return Err(ParseError::new("Group requires one or two children."));
                 }
-                let mut built = build_children(children)?.into_iter();
+                let mut built = build_children(children, next_depth)?.into_iter();
                 let item = built.next().unwrap();
                 let mut g = Group::new(item);
                 if let Some(lbl_node) = built.next() {
@@ -1688,7 +1739,7 @@ mod kdl_impl {
                         "OptionalSequence requires at least one child.",
                     ));
                 }
-                Ok(OptionalSequence::new(build_children(children)?))
+                Ok(OptionalSequence::new(build_children(children, next_depth)?))
             }
             Cmd::AlternatingSequence => {
                 if !args.is_empty() {
@@ -1703,8 +1754,8 @@ mod kdl_impl {
                     ));
                 }
                 Ok(AlternatingSequence::new(
-                    build_item(&children[0], None)?,
-                    build_item(&children[1], None)?,
+                    build_item(&children[0], None, next_depth)?,
+                    build_item(&children[1], None, next_depth)?,
                 )
                 .into())
             }
@@ -1720,7 +1771,7 @@ mod kdl_impl {
                         "HorizontalChoice requires at least one child.",
                     ));
                 }
-                Ok(HorizontalChoice::new(build_children(children)?))
+                Ok(HorizontalChoice::new(build_children(children, next_depth)?))
             }
             Cmd::MultipleChoice => {
                 props.check_allowed(&["default", "normal", "type"], "MultipleChoice")?;
@@ -1800,15 +1851,18 @@ mod kdl_impl {
                         children.len()
                     )));
                 }
-                Ok(
-                    MultipleChoice::new(default as usize, mc_type, build_children(children)?)
-                        .into(),
+                Ok(MultipleChoice::new(
+                    default as usize,
+                    mc_type,
+                    build_children(children, next_depth)?,
                 )
+                .into())
             }
         }
     }
 
     pub(super) fn parse_kdl_inner(source: &str) -> Result<Diagram, ParseError> {
+        check_brace_depth(source)?;
         let doc = KdlDocument::parse_v2(source).map_err(|err| {
             let line = err.diagnostics.first().map(|diag| {
                 let offset = diag.span.offset().min(source.len());
@@ -1841,7 +1895,7 @@ mod kdl_impl {
                     c.canonical_name()
                 )));
             }
-            items.push(build_item(node, cmd)?);
+            items.push(build_item(node, cmd, 0)?);
         }
         Ok(Diagram::new(items))
     }

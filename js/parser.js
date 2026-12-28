@@ -2,27 +2,33 @@ import { parse as parseKdlDoc } from "kdljs";
 import {
 	AlternatingSequence,
 	Block,
-	Choice,
 	Comment,
-	ComplexDiagram,
 	Diagram,
 	End,
 	Group,
-	HorizontalChoice,
-	MultipleChoice,
 	NonTerminal,
 	OneOrMore,
 	Optional,
-	OptionalSequence,
-	Sequence,
 	Skip,
-	Stack,
 	Start,
 	Style,
 	Terminal,
 	ZeroOrMore,
 } from "./railroad.js";
-import { ParseError, detectSyntax, parseDsl, _lookupCommand } from "./dsl.js";
+import {
+	ParseError,
+	detectSyntax,
+	parseDsl,
+	_MAX_DEPTH,
+	_lookupCommand,
+	_makeChoice,
+	_makeDiagram,
+	_makeHorizontalChoice,
+	_makeMultipleChoice,
+	_makeOptionalSequence,
+	_makeSequence,
+	_makeStack,
+} from "./dsl.js";
 
 export { ParseError, detectSyntax, parseDsl };
 
@@ -91,11 +97,11 @@ function _kdlExpectSkip(val, cmd) {
 	throw new ParseError(`${cmd} skip option must be a boolean or 'skip', got ${JSON.stringify(val)}.`);
 }
 
-function _buildKdlChildren(children) {
+function _buildKdlChildren(children, depth) {
 	const len = children.length;
 	const out = new Array(len);
 	for (let i = 0; i < len; i++) {
-		out[i] = _buildKdlItem(children[i]);
+		out[i] = _buildKdlItem(children[i], undefined, depth);
 	}
 	return out;
 }
@@ -103,14 +109,14 @@ function _buildKdlChildren(children) {
 function _buildKdlDiagramNode(node, canonical) {
 	const args = node.values || [];
 	const props = node.properties || {};
-	const items = _buildKdlChildren(node.children || []);
+	const items = _buildKdlChildren(node.children || [], 0);
 
 	if (canonical === "ComplexDiagram") {
 		if (args.length) {
 			throw new ParseError("ComplexDiagram does not accept positional arguments.");
 		}
 		_kdlRejectProps(props, "ComplexDiagram");
-		return new ComplexDiagram(...items);
+		return _makeDiagram(items, true);
 	}
 
 	_kdlCheckNoExtraProps(props, _PROPS_TYPE, "Diagram");
@@ -128,10 +134,10 @@ function _buildKdlDiagramNode(node, canonical) {
 	}
 
 	if (diagramType === "simple") {
-		return new Diagram(...items);
+		return _makeDiagram(items, false);
 	}
 	if (diagramType === "complex") {
-		return new ComplexDiagram(...items);
+		return _makeDiagram(items, true);
 	}
 	throw new ParseError(`Diagram type must be 'simple' or 'complex', got ${JSON.stringify(diagramType)}.`);
 }
@@ -166,7 +172,7 @@ function _buildKdlLeaf(cmd, LeafClass, args, props, children) {
 	return new LeafClass(text, { href, title, cls });
 }
 
-function _buildKdlItem(node, entry = undefined) {
+function _buildKdlItem(node, entry = undefined, depth = 0) {
 	if (entry === undefined) {
 		entry = _lookupCommand(node.name);
 	}
@@ -174,6 +180,10 @@ function _buildKdlItem(node, entry = undefined) {
 		throw new ParseError(`Unknown node '${node.name}'.`);
 	}
 	const cmd = entry.canonical;
+	const nextDepth = depth + 1;
+	if (entry.isBlock && cmd !== "Diagram" && cmd !== "ComplexDiagram" && nextDepth > _MAX_DEPTH) {
+		throw new ParseError(`Maximum nesting depth of ${_MAX_DEPTH} exceeded.`);
+	}
 
 	const args = node.values || [];
 	const props = node.properties || {};
@@ -195,7 +205,7 @@ function _buildKdlItem(node, entry = undefined) {
 			if (!children.length) {
 				throw new ParseError("Sequence requires at least one child.");
 			}
-			return new Sequence(..._buildKdlChildren(children));
+			return _makeSequence(_buildKdlChildren(children, nextDepth));
 
 		case "Choice": {
 			_kdlCheckNoExtraProps(props, _PROPS_CHOICE, "Choice");
@@ -222,7 +232,7 @@ function _buildKdlItem(node, entry = undefined) {
 			if (def < 0 || def >= children.length) {
 				throw new ParseError(`Choice index ${def} is out of range for ${children.length} children.`);
 			}
-			return new Choice(def, ..._buildKdlChildren(children));
+			return _makeChoice(def, _buildKdlChildren(children, nextDepth));
 		}
 
 		case "Optional": {
@@ -242,7 +252,7 @@ function _buildKdlItem(node, entry = undefined) {
 			if (children.length !== 1) {
 				throw new ParseError("Optional requires exactly one child.");
 			}
-			return new Optional(_buildKdlItem(children[0]), skip);
+			return new Optional(_buildKdlItem(children[0], undefined, nextDepth), skip);
 		}
 
 		case "Stack":
@@ -253,9 +263,9 @@ function _buildKdlItem(node, entry = undefined) {
 			if (!children.length) {
 				throw new ParseError("Stack requires at least one child.");
 			}
-			return new Stack(..._buildKdlChildren(children));
+			return _makeStack(_buildKdlChildren(children, nextDepth));
 
-		case "OneOrMore":
+		case "OneOrMore": {
 			if (args.length) {
 				throw new ParseError("OneOrMore does not accept positional arguments.");
 			}
@@ -263,7 +273,9 @@ function _buildKdlItem(node, entry = undefined) {
 			if (children.length < 1 || children.length > 2) {
 				throw new ParseError("OneOrMore requires one or two children.");
 			}
-			return new OneOrMore(..._buildKdlChildren(children));
+			const built = _buildKdlChildren(children, nextDepth);
+			return new OneOrMore(built[0], built[1]);
+		}
 
 		case "ZeroOrMore": {
 			_kdlCheckNoExtraProps(props, _PROPS_SKIP, "ZeroOrMore");
@@ -282,7 +294,7 @@ function _buildKdlItem(node, entry = undefined) {
 			if (children.length < 1 || children.length > 2) {
 				throw new ParseError("ZeroOrMore requires one or two children.");
 			}
-			const built = _buildKdlChildren(children);
+			const built = _buildKdlChildren(children, nextDepth);
 			const repeat = built.length === 2 ? built[1] : undefined;
 			return new ZeroOrMore(built[0], repeat, skip);
 		}
@@ -315,12 +327,12 @@ function _buildKdlItem(node, entry = undefined) {
 				if (children.length !== 1) {
 					throw new ParseError("Group with a label argument/property requires exactly one child.");
 				}
-				return new Group(_buildKdlItem(children[0]), groupLabel);
+				return new Group(_buildKdlItem(children[0], undefined, nextDepth), groupLabel);
 			}
 			if (children.length < 1 || children.length > 2) {
 				throw new ParseError("Group requires one or two children.");
 			}
-			const built = _buildKdlChildren(children);
+			const built = _buildKdlChildren(children, nextDepth);
 			return new Group(built[0], built.length === 2 ? built[1] : undefined);
 		}
 
@@ -417,7 +429,7 @@ function _buildKdlItem(node, entry = undefined) {
 			if (!children.length) {
 				throw new ParseError("OptionalSequence requires at least one child.");
 			}
-			return new OptionalSequence(..._buildKdlChildren(children));
+			return _makeOptionalSequence(_buildKdlChildren(children, nextDepth));
 
 		case "AlternatingSequence":
 			if (args.length) {
@@ -427,7 +439,10 @@ function _buildKdlItem(node, entry = undefined) {
 			if (children.length !== 2) {
 				throw new ParseError("AlternatingSequence requires exactly two children.");
 			}
-			return new AlternatingSequence(_buildKdlItem(children[0]), _buildKdlItem(children[1]));
+			return new AlternatingSequence(
+				_buildKdlItem(children[0], undefined, nextDepth),
+				_buildKdlItem(children[1], undefined, nextDepth),
+			);
 
 		case "HorizontalChoice":
 			if (args.length) {
@@ -437,7 +452,7 @@ function _buildKdlItem(node, entry = undefined) {
 			if (!children.length) {
 				throw new ParseError("HorizontalChoice requires at least one child.");
 			}
-			return new HorizontalChoice(..._buildKdlChildren(children));
+			return _makeHorizontalChoice(_buildKdlChildren(children, nextDepth));
 
 		case "MultipleChoice": {
 			_kdlCheckNoExtraProps(props, _PROPS_MULTI_CHOICE, "MultipleChoice");
@@ -497,7 +512,7 @@ function _buildKdlItem(node, entry = undefined) {
 			if (def < 0 || def >= children.length) {
 				throw new ParseError(`MultipleChoice index ${def} is out of range for ${children.length} children.`);
 			}
-			return new MultipleChoice(def, mcType, ..._buildKdlChildren(children));
+			return _makeMultipleChoice(def, mcType, _buildKdlChildren(children, nextDepth));
 		}
 
 		default:
@@ -506,7 +521,16 @@ function _buildKdlItem(node, entry = undefined) {
 }
 
 export function parseKdl(source) {
-	const result = parseKdlDoc(source);
+	let result;
+	try {
+		result = parseKdlDoc(source);
+	} catch (err) {
+		// kdljs parses recursively; V8/JSC throw RangeError and SpiderMonkey throws InternalError.
+		if (err instanceof RangeError || err?.name === "InternalError") {
+			throw new ParseError(`Invalid KDL: ${err.message || "maximum nesting depth exceeded"}`);
+		}
+		throw err;
+	}
 	if (result.errors && result.errors.length > 0) {
 		const first = result.errors[0];
 		const line = first?.token?.startLine ?? null;
@@ -534,7 +558,7 @@ export function parseKdl(source) {
 		}
 		items[i] = _buildKdlItem(node, entry);
 	}
-	return new Diagram(...items);
+	return _makeDiagram(items, false);
 }
 
 export function parse(source, syntax = "auto") {

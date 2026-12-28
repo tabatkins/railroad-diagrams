@@ -629,17 +629,13 @@ def _measureNode(node: ast.DiagramItem, opts: RailroadOptions) -> _LayoutNode:
 
 
 def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: float, opts: RailroadOptions) -> None:
-    child = _layoutNode(m, x, y, width, opts)
-    if child is not None:
-        child.addTo(parent)
-
-
-def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: RailroadOptions) -> SvgElement | None:
     node = m.node
     ar = opts.AR
     vs = opts.VS
     if isinstance(node, ast.Style):
-        return SvgElement._rawStyle(node.css) if opts.ALLOW_STYLE else None
+        if opts.ALLOW_STYLE:
+            SvgElement._rawStyle(node.css).addTo(parent)
+        return
     if isinstance(node, ast.Sequence):
         el = SvgElement("g", {"class": "sequence"})
         _addDebug(el, m, opts)
@@ -657,7 +653,8 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
             if item.needsSpace and i < len(m.items) - 1:
                 Path(x, y, opts).h(10).addTo(el)
                 x += 10
-        return el
+        el.addTo(parent)
+        return
     if isinstance(node, ast.Stack):
         el = SvgElement("g", {"class": "stack"})
         _addDebug(el, m, opts)
@@ -691,7 +688,8 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
             Path(x, y, opts).h(ar).addTo(el)
             x += ar
         Path(x, y, opts).h(rightGap).addTo(el)
-        return el
+        el.addTo(parent)
+        return
     if isinstance(node, ast.OptionalSequence):
         el = SvgElement("g", {"class": "optional-sequence"})
         _addDebug(el, m, opts)
@@ -760,7 +758,8 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
                     .arc("wn")
                     .addTo(el)
                 )
-        return el
+        el.addTo(parent)
+        return
     if isinstance(node, ast.AlternatingSequence):
         el = SvgElement("g", {"class": "alternating-sequence"})
         _addDebug(el, m, opts)
@@ -809,7 +808,8 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
             .arc("se")
             .addTo(el)
         )
-        return el
+        el.addTo(parent)
+        return
     if isinstance(node, ast.Choice):
         el = SvgElement("g", {"class": "choice"})
         _addDebug(el, m, opts)
@@ -853,7 +853,8 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
                 .arc("wn")
                 .addTo(el)
             )
-        return el
+        el.addTo(parent)
+        return
     if isinstance(node, ast.MultipleChoice):
         el = SvgElement("g", {"class": "multiple-choice"})
         _addDebug(el, m, opts)
@@ -934,7 +935,8 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
                 "style": "stroke-width: 1.75",
             },
         ).addTo(text)
-        return el
+        el.addTo(parent)
+        return
     if isinstance(node, ast.HorizontalChoice):
         el = SvgElement("g", {"class": "horizontal-choice"})
         _addDebug(el, m, opts)
@@ -991,7 +993,8 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
                     Path(x, y + item.height, opts).l(ar * 2, m.lowerTrack - item.height).addTo(el)
             else:
                 Path(x, y + item.height, opts).arc("ne").v(m.lowerTrack - item.height - ar * 2).arc("ws").addTo(el)
-        return el
+        el.addTo(parent)
+        return
     if isinstance(node, ast.OneOrMore):
         assert m.item is not None and m.rep is not None
         el = SvgElement("g", {"class": "one-or-more"})
@@ -1015,7 +1018,8 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
             .arc("en")
             .addTo(el)
         )
-        return el
+        el.addTo(parent)
+        return
     if isinstance(node, ast.Group):
         assert m.item is not None
         el = SvgElement("g", {"class": "group"})
@@ -1039,7 +1043,8 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
         _layoutInto(el, m.item, x, y, m.width, opts)
         if m.label is not None:
             _layoutInto(el, m.label, x, y - (m.boxUp + m.label.down + m.label.height), m.label.width, opts)
-        return el
+        el.addTo(parent)
+        return
     if isinstance(node, ast.Start):
         el = SvgElement("g", {"class": "start"})
         _addDebug(el, m, opts)
@@ -1050,7 +1055,8 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
             path.down(20).m(10, -20).down(20).m(-10, -10).right(m.width).addTo(el)
         if node.label:
             SvgElement("text", {"x": x, "y": y - 15, "style": "text-anchor:start"}, text=node.label).addTo(el)
-        return el
+        el.addTo(parent)
+        return
     if isinstance(node, ast.End):
         d = (
             f"M {formatNum(x)} {formatNum(y)} h 20 m 0 -10 v 20"
@@ -1059,7 +1065,8 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
         )
         el = SvgElement("path", {"class": "end", "d": d})
         _addDebug(el, m, opts)
-        return el
+        el.addTo(parent)
+        return
     if isinstance(node, ast.Terminal):
         el = SvgElement("g", {"class": f"terminal {node.cls}".strip()})
         _addDebug(el, m, opts)
@@ -1074,7 +1081,8 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
         _addLeafText(el, text, node.href, opts)
         if node.title is not None:
             SvgElement("title", text=node.title).addTo(el)
-        return el
+        el.addTo(parent)
+        return
     if isinstance(node, ast.NonTerminal):
         el = SvgElement("g", {"class": f"non-terminal {node.cls}".strip()})
         _addDebug(el, m, opts)
@@ -1087,7 +1095,8 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
         _addLeafText(el, text, node.href, opts)
         if node.title is not None:
             SvgElement("title", text=node.title).addTo(el)
-        return el
+        el.addTo(parent)
+        return
     if isinstance(node, ast.Comment):
         el = SvgElement("g", {"class": f"comment {node.cls}".strip()})
         _addDebug(el, m, opts)
@@ -1099,12 +1108,14 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
         _addLeafText(el, text, node.href, opts)
         if node.title is not None:
             SvgElement("title", text=node.title).addTo(el)
-        return el
+        el.addTo(parent)
+        return
     if isinstance(node, ast.Skip):
         el = SvgElement("g", {"class": "skip"})
         _addDebug(el, m, opts)
         Path(x, y, opts).right(width).addTo(el)
-        return el
+        el.addTo(parent)
+        return
     if isinstance(node, ast.Block):
         el = SvgElement("g", {"class": "block"})
         _addDebug(el, m, opts)
@@ -1113,7 +1124,8 @@ def _layoutNode(m: _LayoutNode, x: float, y: float, width: float, opts: Railroad
         Path(x + leftGap + m.width, y, opts).h(rightGap).addTo(el)
         x += leftGap
         SvgElement("rect", {"x": x, "y": y - m.up, "width": m.width, "height": m.up + m.height + m.down}).addTo(el)
-        return el
+        el.addTo(parent)
+        return
     raise TypeError(f"Unknown diagram item: {node!r}")
 
 

@@ -13,6 +13,7 @@ Python, JavaScript, and Rust releases share a single synchronized version via `[
 - The interactive widget no longer accepts *full* arbitrary JS; instead, it manually parses a limited subset of JS (enough to handle every test in the suite and a reasonable amount of further syntax), so no more arbitrary JS execution.
 - JS/Python CLI no longer accepts raw code as an expr syntax, only the Bikeshed and KDL syntaxes. If you want to write raw code on the command line, use the standard tools for that, importing the module instead.
 - Forcibly stringify the title attribute in JS and Python
+- Add a 64-deep nesting limit for diagrams, to avoid hitting stack overflows. (Since these are uncatchable in Rust, apply a naive scan counting the {} characters before invoking the kdl parser.)
 
 ## [4.0.2] - 2026-12-25
 

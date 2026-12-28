@@ -168,6 +168,8 @@ _KDL_SLASH_SECONDS = frozenset("/*-")
 _KDL_PARSE_CONFIG = kdl.ParseConfig(version=2)
 _KDL_HAS_ARGS_PROPS = "args" in getattr(kdl.Node, "__dataclass_fields__", ())
 
+_MAX_DEPTH = 64
+
 _PROPS_TYPE = frozenset({"type"})
 _PROPS_LEAF = frozenset({"href", "title", "cls", "class"})
 _PROPS_START = frozenset({"type", "label"})
@@ -486,6 +488,7 @@ def parseDsl(source: str) -> Diagram:
 
     root = _BlockFrame(canonical="__root__", rawName="Diagram", prelude="", children=[], line=0)
     stack: list[_BlockFrame] = [root]
+    hasRootDiagram = False
     lastIndent = 0
     prevLeafCanonical: str | None = None
     prevLeafLine = 0
@@ -615,6 +618,12 @@ def parseDsl(source: str) -> Diagram:
                         f"Line {lineNum} - {canonical} must be the sole top-level command.",
                         line=lineNum,
                     )
+                hasRootDiagram = True
+            elif len(stack) - (1 if hasRootDiagram else 0) > _MAX_DEPTH:
+                raise ParseError(
+                    f"Line {lineNum} - Maximum nesting depth of {_MAX_DEPTH} exceeded.",
+                    line=lineNum,
+                )
             stack.append(_BlockFrame(canonical, rawName, afterColon, [], lineNum))
             prevLeafCanonical = None
         else:
@@ -810,12 +819,15 @@ def _buildKdlLeaf(
     return clsFactory(text, href=href, title=title, cls=cls)
 
 
-def _buildKdlItem(node: Any, entry: tuple[str, bool] | None = None) -> DiagramItem:
+def _buildKdlItem(node: Any, entry: tuple[str, bool] | None = None, depth: int = 0) -> DiagramItem:
     if entry is None:
         entry = _lookupCommand(node.name)
     if entry is None:
         raise ParseError(f"Unknown node '{node.name}'.")
-    cmd = entry[0]
+    cmd, isBlock = entry
+    nextDepth = depth + 1
+    if isBlock and cmd not in ("Diagram", "ComplexDiagram") and nextDepth > _MAX_DEPTH:
+        raise ParseError(f"Maximum nesting depth of {_MAX_DEPTH} exceeded.")
 
     args, props = _kdlNodeParts(node)
     children = node.nodes
@@ -833,7 +845,7 @@ def _buildKdlItem(node: Any, entry: tuple[str, bool] | None = None) -> DiagramIt
         _kdlRejectProps(props, "Sequence")
         if not children:
             raise ParseError("Sequence requires at least one child.")
-        return Sequence(*[_buildKdlItem(c) for c in children])
+        return Sequence(*[_buildKdlItem(c, None, nextDepth) for c in children])
 
     if cmd == "Choice":
         _kdlCheckNoExtraProps(props, _PROPS_CHOICE, "Choice")
@@ -855,7 +867,7 @@ def _buildKdlItem(node: Any, entry: tuple[str, bool] | None = None) -> DiagramIt
             raise ParseError("Choice requires at least one child.")
         if default < 0 or default >= len(children):
             raise ParseError(f"Choice index {default} is out of range for {len(children)} children.")
-        return Choice(default, *[_buildKdlItem(c) for c in children])
+        return Choice(default, *[_buildKdlItem(c, None, nextDepth) for c in children])
 
     if cmd == "Optional":
         _kdlCheckNoExtraProps(props, _PROPS_SKIP, "Optional")
@@ -871,7 +883,7 @@ def _buildKdlItem(node: Any, entry: tuple[str, bool] | None = None) -> DiagramIt
             skip = False
         if len(children) != 1:
             raise ParseError("Optional requires exactly one child.")
-        return Optional(_buildKdlItem(children[0]), skip=skip)
+        return Optional(_buildKdlItem(children[0], None, nextDepth), skip=skip)
 
     if cmd == "Stack":
         if args:
@@ -879,7 +891,7 @@ def _buildKdlItem(node: Any, entry: tuple[str, bool] | None = None) -> DiagramIt
         _kdlRejectProps(props, "Stack")
         if not children:
             raise ParseError("Stack requires at least one child.")
-        return Stack(*[_buildKdlItem(c) for c in children])
+        return Stack(*[_buildKdlItem(c, None, nextDepth) for c in children])
 
     if cmd == "OneOrMore":
         if args:
@@ -887,7 +899,7 @@ def _buildKdlItem(node: Any, entry: tuple[str, bool] | None = None) -> DiagramIt
         _kdlRejectProps(props, "OneOrMore")
         if not (1 <= len(children) <= 2):
             raise ParseError("OneOrMore requires one or two children.")
-        return OneOrMore(*[_buildKdlItem(c) for c in children])
+        return OneOrMore(*[_buildKdlItem(c, None, nextDepth) for c in children])
 
     if cmd == "ZeroOrMore":
         _kdlCheckNoExtraProps(props, _PROPS_SKIP, "ZeroOrMore")
@@ -903,7 +915,7 @@ def _buildKdlItem(node: Any, entry: tuple[str, bool] | None = None) -> DiagramIt
             skip = False
         if not (1 <= len(children) <= 2):
             raise ParseError("ZeroOrMore requires one or two children.")
-        built = [_buildKdlItem(c) for c in children]
+        built = [_buildKdlItem(c, None, nextDepth) for c in children]
         repeat = built[1] if len(built) == 2 else None
         return ZeroOrMore(built[0], repeat=repeat, skip=skip)
 
@@ -930,10 +942,10 @@ def _buildKdlItem(node: Any, entry: tuple[str, bool] | None = None) -> DiagramIt
         if groupLabel is not None:
             if len(children) != 1:
                 raise ParseError("Group with a label argument/property requires exactly one child.")
-            return Group(_buildKdlItem(children[0]), groupLabel)
+            return Group(_buildKdlItem(children[0], None, nextDepth), groupLabel)
         if not (1 <= len(children) <= 2):
             raise ParseError("Group requires one or two children.")
-        built = [_buildKdlItem(c) for c in children]
+        built = [_buildKdlItem(c, None, nextDepth) for c in children]
         return Group(built[0], built[1] if len(built) == 2 else None)
 
     if cmd in ("Diagram", "ComplexDiagram"):
@@ -1008,7 +1020,7 @@ def _buildKdlItem(node: Any, entry: tuple[str, bool] | None = None) -> DiagramIt
         _kdlRejectProps(props, "OptionalSequence")
         if not children:
             raise ParseError("OptionalSequence requires at least one child.")
-        return OptionalSequence(*[_buildKdlItem(c) for c in children])
+        return OptionalSequence(*[_buildKdlItem(c, None, nextDepth) for c in children])
 
     if cmd == "AlternatingSequence":
         if args:
@@ -1016,7 +1028,10 @@ def _buildKdlItem(node: Any, entry: tuple[str, bool] | None = None) -> DiagramIt
         _kdlRejectProps(props, "AlternatingSequence")
         if len(children) != 2:
             raise ParseError("AlternatingSequence requires exactly two children.")
-        return AlternatingSequence(_buildKdlItem(children[0]), _buildKdlItem(children[1]))
+        return AlternatingSequence(
+            _buildKdlItem(children[0], None, nextDepth),
+            _buildKdlItem(children[1], None, nextDepth),
+        )
 
     if cmd == "HorizontalChoice":
         if args:
@@ -1024,7 +1039,7 @@ def _buildKdlItem(node: Any, entry: tuple[str, bool] | None = None) -> DiagramIt
         _kdlRejectProps(props, "HorizontalChoice")
         if not children:
             raise ParseError("HorizontalChoice requires at least one child.")
-        return HorizontalChoice(*[_buildKdlItem(c) for c in children])
+        return HorizontalChoice(*[_buildKdlItem(c, None, nextDepth) for c in children])
 
     if cmd == "MultipleChoice":
         _kdlCheckNoExtraProps(props, _PROPS_MULTI_CHOICE, "MultipleChoice")
@@ -1072,6 +1087,6 @@ def _buildKdlItem(node: Any, entry: tuple[str, bool] | None = None) -> DiagramIt
             raise ParseError("MultipleChoice requires at least one child.")
         if default < 0 or default >= len(children):
             raise ParseError(f"MultipleChoice index {default} is out of range for {len(children)} children.")
-        return MultipleChoice(default, mcType, *[_buildKdlItem(c) for c in children])
+        return MultipleChoice(default, mcType, *[_buildKdlItem(c, None, nextDepth) for c in children])
 
     raise ParseError(f"Unknown node '{node.name}'.")

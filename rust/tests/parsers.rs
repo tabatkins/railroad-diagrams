@@ -495,6 +495,115 @@ fn kdl_href_filtering() {
 }
 
 #[test]
+fn dsl_nesting_depth_limit() {
+    fn make_dsl(cmd: &str, depth: usize, with_root: bool) -> String {
+        let offset = usize::from(with_root);
+        let mut out = if with_root {
+            "Diagram:\n".to_string()
+        } else {
+            String::new()
+        };
+        for i in 0..depth {
+            out.push_str(&" ".repeat(i + offset));
+            out.push_str(cmd);
+            out.push_str(":\n");
+        }
+        out.push_str(&" ".repeat(depth + offset));
+        out.push_str("T: a\n");
+        out
+    }
+
+    let err = parse_dsl(&make_dsl("Seq", 65, false)).unwrap_err();
+    assert_eq!(err.line(), Some(65));
+    assert!(err.message().contains("64"));
+
+    let err = parse_dsl(&make_dsl("Seq", 65, true)).unwrap_err();
+    assert_eq!(err.line(), Some(66));
+    assert!(err.message().contains("64"));
+
+    let err = parse_dsl(&make_dsl("Seq", 4000, false)).unwrap_err();
+    assert!(err.message().contains("64"));
+
+    // Unoptimized debug stack frames exceed the default 2 MiB test-thread stack at depth 64.
+    std::thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(|| {
+            assert!(
+                parse_dsl(&make_dsl("Seq", 64, false))
+                    .unwrap()
+                    .to_svg()
+                    .starts_with("<svg ")
+            );
+            assert!(
+                parse_dsl(&make_dsl("Seq", 64, true))
+                    .unwrap()
+                    .to_svg()
+                    .starts_with("<svg ")
+            );
+            let star = parse_dsl(&make_dsl("Star", 64, false)).unwrap();
+            assert!(star.to_svg().starts_with("<svg "));
+            assert!(star.to_text().contains('a'));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[cfg(feature = "kdl")]
+#[test]
+fn kdl_nesting_depth_limit() {
+    // The naive brace pre-scan allows up to 128 and rejects deeper inputs before calling kdl.
+    let string_128 = format!("t \"{}\"", "{".repeat(128));
+    assert!(parse_kdl(&string_128).is_ok());
+
+    for over_brace in [
+        format!("t \"{}\"", "{".repeat(129)),
+        format!("t \"{}\"; t \"{}\"", "}".repeat(200), "{".repeat(129)),
+        format!("{}t a{}", "seq { ".repeat(129), " }".repeat(129)),
+        format!("{}t a{}", "seq { ".repeat(4000), " }".repeat(4000)),
+    ] {
+        let err = parse_kdl(&over_brace).unwrap_err();
+        assert!(err.message().contains("128"), "got: {}", err.message());
+    }
+
+    // Unoptimized debug stack frames in kdl and layout exceed the default 2 MiB test-thread stack.
+    std::thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(|| {
+            for ok_src in [
+                format!("{}t a{}", "seq { ".repeat(64), " }".repeat(64)),
+                format!(
+                    "diagram {{ {}t a{} }}",
+                    "seq { ".repeat(64),
+                    " }".repeat(64)
+                ),
+                format!("{}t a{}", "star { ".repeat(64), " }".repeat(64)),
+            ] {
+                assert!(parse_kdl(&ok_src).unwrap().to_svg().starts_with("<svg "));
+            }
+
+            for too_deep in [
+                format!("{}t a{}", "seq { ".repeat(65), " }".repeat(65)),
+                format!(
+                    "diagram {{ {}t a{} }}",
+                    "seq { ".repeat(65),
+                    " }".repeat(65)
+                ),
+                format!("{}t a{}", "opt { ".repeat(65), " }".repeat(65)),
+                format!("{}t a{}", "group \"g\" { ".repeat(65), " }".repeat(65)),
+                format!("{}t b{}", "alt-seq { t a; ".repeat(65), " }".repeat(65)),
+                format!("{}t a{}", "seq { ".repeat(128), " }".repeat(128)),
+            ] {
+                let err = parse_kdl(&too_deep).unwrap_err();
+                assert!(err.message().contains("64"), "got: {}", err.message());
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
 fn invalid_syntax_string() {
     assert!("unknown".parse::<Syntax>().is_err());
 }

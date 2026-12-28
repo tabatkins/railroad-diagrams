@@ -411,6 +411,82 @@ describe("DSL and KDL 2.0 parsers", () => {
 		}
 	});
 
+	it("enforces nesting depth limit in DSL and KDL and catches kdljs stack overflow", () => {
+		const makeDsl = (cmd, depth, withRoot = false) => {
+			const offset = withRoot ? 1 : 0;
+			const lines = withRoot ? ["Diagram:"] : [];
+			for (let i = 0; i < depth; i++) {
+				lines.push(" ".repeat(i + offset) + `${cmd}:`);
+			}
+			lines.push(" ".repeat(depth + offset) + "T: a");
+			return lines.join("\n") + "\n";
+		};
+
+		assert.match(parseDsl(makeDsl("Seq", 64)).toString(), /^<svg /);
+		assert.match(parseDsl(makeDsl("Seq", 64, true)).toString(), /^<svg /);
+		const starDsl = parseDsl(makeDsl("Star", 64));
+		assert.match(starDsl.toString(), /^<svg /);
+		assert.ok(starDsl.toText().includes("a"));
+
+		assert.throws(
+			() => parseDsl(makeDsl("Seq", 65)),
+			err => err instanceof ParseError && err.line === 65 && err.message.includes("64"),
+		);
+		assert.throws(
+			() => parseDsl(makeDsl("Seq", 65, true)),
+			err => err instanceof ParseError && err.line === 66 && err.message.includes("64"),
+		);
+		assert.throws(
+			() => parseDsl(makeDsl("Seq", 1200)),
+			err => err instanceof ParseError && err.message.includes("64"),
+		);
+
+		assert.match(parseKdl("seq { ".repeat(64) + "t a" + " }".repeat(64)).toString(), /^<svg /);
+		assert.match(parseKdl("diagram { " + "seq { ".repeat(64) + "t a" + " }".repeat(64) + " }").toString(), /^<svg /);
+		assert.match(parseKdl("star { ".repeat(64) + "t a" + " }".repeat(64)).toString(), /^<svg /);
+
+		for (const tooDeep of [
+			"seq { ".repeat(65) + "t a" + " }".repeat(65),
+			"diagram { " + "seq { ".repeat(65) + "t a" + " }".repeat(65) + " }",
+			"opt { ".repeat(65) + "t a" + " }".repeat(65),
+			'group "g" { '.repeat(65) + "t a" + " }".repeat(65),
+			"alt-seq { t a; ".repeat(65) + "t b" + " }".repeat(65),
+		]) {
+			assert.throws(
+				() => parseKdl(tooDeep),
+				err => err instanceof ParseError && err.message.includes("64"),
+			);
+		}
+
+		// Deep inputs that overflow kdljs before AST building are converted to ParseError.
+		assert.throws(() => parseKdl("seq { ".repeat(600) + "t a" + " }".repeat(600)), ParseError);
+		assert.throws(() => parseKdl("/* ".repeat(5000) + " */".repeat(5000) + "t a"), ParseError);
+	});
+
+	it("handles wide containers and tall TextDiagrams without call-stack overflow", () => {
+		const count = 150_000;
+		const indentedSkips = "\tS:\n".repeat(count);
+		for (const header of ["Seq:", "Stack:", "Choice: 100000", "MultipleChoice: 100000 all", "OptSeq:", "HChoice:"]) {
+			const d = parseDsl(`${header}\n${indentedSkips}`);
+			assert.equal(d.items[1].items.length, count);
+			if (header === "Stack:") {
+				assert.equal(d.format().tagName, "svg");
+			} else if (header.startsWith("Choice:") || header.startsWith("MultipleChoice:")) {
+				assert.equal(d.items[1].normal, 100_000);
+			}
+		}
+		assert.equal(parseDsl("S:\n".repeat(count)).items.length, count + 2);
+		const complex = parseDsl(`ComplexDiagram:\n${indentedSkips}`);
+		assert.ok(complex instanceof ComplexDiagram);
+		assert.equal(complex.items.length, count + 2);
+
+		const lines = new Array(count).fill("a");
+		assert.equal(TextDiagram._maxWidth(lines), 1);
+		const td = new TextDiagram(0, 0, lines);
+		assert.equal(td.expandHeight(count + 2).height, count + 2);
+		assert.equal(TextDiagram.rect(td).height, count + 2);
+	});
+
 	it("supports -s/--syntax in CLI", () => {
 		const cliPath = fileURLToPath(new URL("../cli.js", import.meta.url));
 		const expected = rr.Diagram(rr.Terminal("hello")).toString();
