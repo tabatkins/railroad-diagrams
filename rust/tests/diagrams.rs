@@ -371,6 +371,12 @@ fn subcomponent_text_and_inline_style() {
     assert!(standalone.ends_with(&format!("</g>\n{style_block}</svg>\n")));
     assert_eq!(d.to_text(), diagram(["foo"]).to_text());
 
+    assert!(
+        diagram(["foo"])
+            .to_svg()
+            .contains("<g class=\"end\">\n<path d=\"")
+    );
+
     let nested = diagram([
         sequence([
             Node::from("a"),

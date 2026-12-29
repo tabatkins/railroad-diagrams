@@ -1943,11 +1943,12 @@ function layoutNode(m, x, y, width, opts) {
 		return el;
 	}
 	if(node instanceof End) {
+		const el = new SvgElement('g', {class: 'end'});
+		addDebug(el, "end", m, opts);
 		const d = node.type === "complex"
 			? 'M ' + x + ' ' + y + ' h 20 m 0 -10 v 20'
 			: 'M ' + x + ' ' + y + ' h 20 m -10 -10 v 20 m 10 -20 v 20';
-		const el = new SvgElement('path', {class: 'end', d});
-		addDebug(el, "end", m, opts);
+		new SvgElement('path', {d}).addTo(el);
 		return el;
 	}
 	if(node instanceof Terminal) {

@@ -952,6 +952,10 @@ class TestSvgRendering(OptionsResetTestCase):
         self.assertIn(":scope { background: white; }", standalone_root[2].text or "")
         self.assertEqual(d.toText(), Diagram("foo").toText())
 
+        plain_end = ET.fromstring(Diagram("foo").toSvg()).find(".//g[@class='end']")
+        assert plain_end is not None
+        self.assertEqual([child.tag for child in plain_end], ["path"])
+
         # Nested Style nodes are omitted by default and stay inside their container <g> when allowed.
         nested = Diagram(
             Sequence("a", Style("path { stroke: red; }"), "b"),

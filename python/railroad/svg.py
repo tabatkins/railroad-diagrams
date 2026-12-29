@@ -1058,13 +1058,14 @@ def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: f
         el.addTo(parent)
         return
     if isinstance(node, ast.End):
+        el = SvgElement("g", {"class": "end"})
+        _addDebug(el, m, opts)
         d = (
             f"M {formatNum(x)} {formatNum(y)} h 20 m 0 -10 v 20"
             if node.type == "complex"
             else f"M {formatNum(x)} {formatNum(y)} h 20 m -10 -10 v 20 m 10 -20 v 20"
         )
-        el = SvgElement("path", {"class": "end", "d": d})
-        _addDebug(el, m, opts)
+        SvgElement("path", {"d": d}).addTo(el)
         el.addTo(parent)
         return
     if isinstance(node, ast.Terminal):

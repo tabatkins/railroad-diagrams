@@ -405,6 +405,10 @@ describe("SVG rendering and components", () => {
 		assert.ok(styledStandalone.endsWith(`</g>\n${styleBlock}</svg>\n`));
 		assert.equal(d.toText(), rr.Diagram("foo").toText());
 
+		const plainEnd = rr.Diagram("foo").format().children[0].children.find(el => el.attrs?.class === "end");
+		assert.equal(plainEnd.tagName, "g");
+		assert.deepEqual(plainEnd.children.map(el => el.tagName), ["path"]);
+
 		const nested = rr.Diagram(
 			rr.Sequence("a", new Style("path { stroke: red; }"), "b"),
 			rr.Choice(0, "c", new Style("rect { fill: pink; }")),

@@ -1125,9 +1125,9 @@ impl<'a> LayoutNode<'a> {
             }
 
             (Node::End(e), _) => {
-                let mut path = SvgElement::new("path");
-                path.attr("class", "end");
-                self.add_debug(&mut path, opts);
+                let mut g = SvgElement::new("g");
+                g.attr("class", "end");
+                self.add_debug(&mut g, opts);
                 let d = match e.diagram_type {
                     DiagramType::Simple => format!(
                         "M {} {} h 20 m -10 -10 v 20 m 10 -20 v 20",
@@ -1138,8 +1138,10 @@ impl<'a> LayoutNode<'a> {
                         format!("M {} {} h 20 m 0 -10 v 20", format_num(x), format_num(y))
                     }
                 };
+                let mut path = SvgElement::new("path");
                 path.attr("d", d);
-                SvgNode::Element(path)
+                g.push(SvgNode::Element(path));
+                SvgNode::Element(g)
             }
 
             (Node::Sequence(_), LayoutDetail::Sequence { items }) => {
