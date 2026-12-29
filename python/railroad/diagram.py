@@ -294,7 +294,7 @@ class OptionalSequence(DiagramMultiContainer):
                 # All items except the leftmost next have a line from skip-over-items line down to their entry,
                 # with joining-lines at their entry and at their skip-under-item line:
                 lines = []
-                lines += [" " * 2] * topToSOIL
+                lines += [" " * 3] * topToSOIL
                 # All such items except the rightmost also have a continuation of the skip-over-items line:
                 lineToNextItem = line if itemNum < len(itemTDs) - 1 else " "
                 lines += [line + roundcorner_top_right + lineToNextItem]

@@ -162,6 +162,8 @@ describe("TextDiagram rendering", () => {
 			rr.Diagram(rr.Sequence("1", "2", "3")),
 			rr.Diagram(rr.Stack("short", "much longer", "mid")),
 			rr.Diagram(rr.OptionalSequence("1", rr.Choice(1, "2", "3"), "4")),
+			rr.Diagram(rr.OptionalSequence("1", "2", rr.Choice(1, "3", "4"))),
+			rr.Diagram(rr.OptionalSequence(rr.Skip(), "1")),
 			rr.Diagram(rr.AlternatingSequence("short", "much longer")),
 			rr.Diagram(rr.AlternatingSequence("much longer", "short")),
 			rr.Diagram(rr.AlternatingSequence(rr.Skip(), rr.Skip())),

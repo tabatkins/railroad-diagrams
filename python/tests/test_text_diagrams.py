@@ -175,6 +175,8 @@ class TestTextDiagramRendering(OptionsResetTestCase):
             Diagram(Sequence("1", "2", "3")),
             Diagram(Stack("short", "much longer", "mid")),
             Diagram(OptionalSequence("1", Choice(1, "2", "3"), "4")),
+            Diagram(OptionalSequence("1", "2", Choice(1, "3", "4"))),
+            Diagram(OptionalSequence(Skip(), "1")),
             Diagram(AlternatingSequence("short", "much longer")),
             Diagram(AlternatingSequence("much longer", "short")),
             Diagram(AlternatingSequence(Skip(), Skip())),

@@ -314,6 +314,13 @@ PARITY_CASES: list[dict[str, Any]] = [
             ["OptionalSequence", "1", ["Choice", 2, "2", "3", "4", "5"], ["Stack", "6", "7"], "8"],
         ],
     },
+    {
+        "name": "optional-sequence-tall-last",
+        "spec": [
+            "Diagram",
+            ["OptionalSequence", "1", "2", ["Choice", 2, "3", "4", "5", "6"]],
+        ],
+    },
     {"name": "alternating-sequence", "spec": ["Diagram", ["AlternatingSequence", "foo", "longer-bar"]]},
     {"name": "optional", "spec": ["Diagram", ["Optional", "foo"], ["Optional", "bar", True]]},
     {"name": "one-or-more", "spec": ["Diagram", ["OneOrMore", "foo", ["Comment", "comma"]]]},

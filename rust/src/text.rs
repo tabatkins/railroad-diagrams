@@ -793,7 +793,7 @@ pub(crate) fn node_to_text_diagram(node: &Node, opts: &Options) -> TextDiagram {
                     diagram_td = diagram_td.append_right(&skip_down_td, "", opts);
 
                     let mut lines: Vec<String> = Vec::new();
-                    push_n(&mut lines, "  ".to_string(), top_to_soil as isize);
+                    push_n(&mut lines, "   ".to_string(), top_to_soil as isize);
                     let line_to_next_item = if item_num < item_tds.len() - 1 {
                         p.line
                     } else {

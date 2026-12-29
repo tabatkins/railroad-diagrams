@@ -169,6 +169,8 @@ fn all_components_across_alignments_and_charsets() {
         diagram([sequence(["1", "2", "3"])]),
         diagram([stack(["short", "much longer", "mid"])]),
         diagram([optional_sequence(nodes!["1", choice(1, ["2", "3"]), "4"])]),
+        diagram([optional_sequence(nodes!["1", "2", choice(1, ["3", "4"])])]),
+        diagram([optional_sequence(nodes![skip(), "1"])]),
         diagram([alternating_sequence("short", "much longer")]),
         diagram([alternating_sequence("much longer", "short")]),
         diagram([alternating_sequence(skip(), skip())]),

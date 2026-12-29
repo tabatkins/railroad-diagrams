@@ -709,7 +709,7 @@ export class OptionalSequence extends DiagramMultiContainer {
 				// with joining-lines at their entry and at their skip-under-item line
 				lines = [];
 				for(i = 0; i < topToSOIL; i++) {
-					lines.push("  ");
+					lines.push("   ");
 				}
 				// All such items except the rightmost also have a continuation of the skip-over-items line
 				var lineToNextItem = itemNum < itemTDs.length - 1 ? line : " ";
