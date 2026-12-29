@@ -38,6 +38,10 @@ impl std::error::Error for DiagramError {}
 pub struct Diagram {
     diagram_type: DiagramType,
     items: Vec<Node>,
+    /// Optional inline CSS emitted directly under the root `<svg>` (after `<g>`)
+    /// when non-empty and [`Options::allow_style`] is `true`, wrapped in a
+    /// prelude-less `@scope { ... }` rule (ignored in text diagrams).
+    pub style: Option<String>,
 }
 
 impl Diagram {
@@ -77,7 +81,16 @@ impl Diagram {
         Self {
             diagram_type,
             items,
+            style: None,
         }
+    }
+
+    /// Sets inline CSS emitted directly under the root `<svg>` (after `<g>`)
+    /// when non-empty and [`Options::allow_style`] is `true`, wrapped in a
+    /// prelude-less `@scope { ... }` rule (ignored in text diagrams).
+    pub fn style(mut self, css: impl Into<String>) -> Self {
+        self.style = Some(css.into());
+        self
     }
 
     /// Returns the diagram's [`DiagramType`].
@@ -218,7 +231,6 @@ pub enum Node {
     Block(Block),
     Start(Start),
     End(End),
-    Style(Style),
     Sequence(Sequence),
     Stack(Stack),
     OptionalSequence(OptionalSequence),
@@ -245,8 +257,7 @@ impl Node {
             | Node::Skip
             | Node::Block(_)
             | Node::Start(_)
-            | Node::End(_)
-            | Node::Style(_) => {}
+            | Node::End(_) => {}
             Node::Sequence(s) => {
                 for item in &s.items {
                     item.walk_inner(cb);
@@ -291,6 +302,56 @@ impl Node {
                     label.walk_inner(cb);
                 }
             }
+        }
+    }
+
+    /// Sets inline CSS scoped to this node's `<g>` (see [`Options::allow_style`]).
+    ///
+    /// This is a no-op on [`Node::Skip`], which cannot be styled.
+    pub fn style(mut self, css: impl Into<String>) -> Self {
+        self.set_style(css.into());
+        self
+    }
+
+    pub(crate) fn node_style(&self) -> Option<&str> {
+        match self {
+            Node::Terminal(t) => t.style.as_deref(),
+            Node::NonTerminal(nt) => nt.style.as_deref(),
+            Node::Comment(c) => c.style.as_deref(),
+            Node::Skip => None,
+            Node::Block(b) => b.style.as_deref(),
+            Node::Start(s) => s.style.as_deref(),
+            Node::End(e) => e.style.as_deref(),
+            Node::Sequence(s) => s.style.as_deref(),
+            Node::Stack(s) => s.style.as_deref(),
+            Node::OptionalSequence(s) => s.style.as_deref(),
+            Node::AlternatingSequence(s) => s.style.as_deref(),
+            Node::Choice(c) => c.style.as_deref(),
+            Node::MultipleChoice(mc) => mc.style.as_deref(),
+            Node::HorizontalChoice(hc) => hc.style.as_deref(),
+            Node::OneOrMore(oom) => oom.style.as_deref(),
+            Node::Group(g) => g.style.as_deref(),
+        }
+    }
+
+    pub(crate) fn set_style(&mut self, css: String) {
+        match self {
+            Node::Terminal(t) => t.style = Some(css),
+            Node::NonTerminal(nt) => nt.style = Some(css),
+            Node::Comment(c) => c.style = Some(css),
+            Node::Skip => {}
+            Node::Block(b) => b.style = Some(css),
+            Node::Start(s) => s.style = Some(css),
+            Node::End(e) => e.style = Some(css),
+            Node::Sequence(s) => s.style = Some(css),
+            Node::Stack(s) => s.style = Some(css),
+            Node::OptionalSequence(s) => s.style = Some(css),
+            Node::AlternatingSequence(s) => s.style = Some(css),
+            Node::Choice(c) => c.style = Some(css),
+            Node::MultipleChoice(mc) => mc.style = Some(css),
+            Node::HorizontalChoice(hc) => hc.style = Some(css),
+            Node::OneOrMore(oom) => oom.style = Some(css),
+            Node::Group(g) => g.style = Some(css),
         }
     }
 
@@ -350,6 +411,9 @@ pub struct Terminal {
     pub href: Option<String>,
     pub title: Option<String>,
     pub class: String,
+    /// Optional inline CSS scoped to this node's `<g>` when non-empty and
+    /// [`Options::allow_style`] is `true` (ignored in text diagrams).
+    pub style: Option<String>,
 }
 
 impl Terminal {
@@ -359,6 +423,7 @@ impl Terminal {
             href: None,
             title: None,
             class: String::new(),
+            style: None,
         }
     }
 
@@ -374,6 +439,12 @@ impl Terminal {
 
     pub fn class(mut self, class: impl Into<String>) -> Self {
         self.class = class.into();
+        self
+    }
+
+    /// Sets inline CSS scoped to this node's `<g>` (see [`Options::allow_style`]).
+    pub fn style(mut self, css: impl Into<String>) -> Self {
+        self.style = Some(css.into());
         self
     }
 }
@@ -391,6 +462,9 @@ pub struct NonTerminal {
     pub href: Option<String>,
     pub title: Option<String>,
     pub class: String,
+    /// Optional inline CSS scoped to this node's `<g>` when non-empty and
+    /// [`Options::allow_style`] is `true` (ignored in text diagrams).
+    pub style: Option<String>,
 }
 
 impl NonTerminal {
@@ -400,6 +474,7 @@ impl NonTerminal {
             href: None,
             title: None,
             class: String::new(),
+            style: None,
         }
     }
 
@@ -415,6 +490,12 @@ impl NonTerminal {
 
     pub fn class(mut self, class: impl Into<String>) -> Self {
         self.class = class.into();
+        self
+    }
+
+    /// Sets inline CSS scoped to this node's `<g>` (see [`Options::allow_style`]).
+    pub fn style(mut self, css: impl Into<String>) -> Self {
+        self.style = Some(css.into());
         self
     }
 }
@@ -432,6 +513,9 @@ pub struct Comment {
     pub href: Option<String>,
     pub title: Option<String>,
     pub class: String,
+    /// Optional inline CSS scoped to this node's `<g>` when non-empty and
+    /// [`Options::allow_style`] is `true` (ignored in text diagrams).
+    pub style: Option<String>,
 }
 
 impl Comment {
@@ -441,6 +525,7 @@ impl Comment {
             href: None,
             title: None,
             class: String::new(),
+            style: None,
         }
     }
 
@@ -456,6 +541,12 @@ impl Comment {
 
     pub fn class(mut self, class: impl Into<String>) -> Self {
         self.class = class.into();
+        self
+    }
+
+    /// Sets inline CSS scoped to this node's `<g>` (see [`Options::allow_style`]).
+    pub fn style(mut self, css: impl Into<String>) -> Self {
+        self.style = Some(css.into());
         self
     }
 }
@@ -490,6 +581,9 @@ pub struct Block {
     pub height: f64,
     pub down: f64,
     pub needs_space: bool,
+    /// Optional inline CSS scoped to this node's `<g>` when non-empty and
+    /// [`Options::allow_style`] is `true` (ignored in text diagrams).
+    pub style: Option<String>,
 }
 
 impl Default for Block {
@@ -500,6 +594,7 @@ impl Default for Block {
             height: 25.0,
             down: 15.0,
             needs_space: true,
+            style: None,
         }
     }
 }
@@ -533,6 +628,12 @@ impl Block {
         self.needs_space = needs_space;
         self
     }
+
+    /// Sets inline CSS scoped to this node's `<g>` (see [`Options::allow_style`]).
+    pub fn style(mut self, css: impl Into<String>) -> Self {
+        self.style = Some(css.into());
+        self
+    }
 }
 
 impl From<Block> for Node {
@@ -546,6 +647,9 @@ impl From<Block> for Node {
 pub struct Start {
     pub diagram_type: DiagramType,
     pub label: Option<String>,
+    /// Optional inline CSS scoped to this node's `<g>` when non-empty and
+    /// [`Options::allow_style`] is `true` (ignored in text diagrams).
+    pub style: Option<String>,
 }
 
 impl Start {
@@ -565,6 +669,7 @@ impl Start {
         Self {
             diagram_type,
             label: None,
+            style: None,
         }
     }
 
@@ -581,6 +686,12 @@ impl Start {
         self.label = if s.is_empty() { None } else { Some(s) };
         self
     }
+
+    /// Sets inline CSS scoped to this node's `<g>` (see [`Options::allow_style`]).
+    pub fn style(mut self, css: impl Into<String>) -> Self {
+        self.style = Some(css.into());
+        self
+    }
 }
 
 impl From<Start> for Node {
@@ -590,15 +701,19 @@ impl From<Start> for Node {
 }
 
 /// The end marker of a diagram.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct End {
     pub diagram_type: DiagramType,
+    /// Optional inline CSS scoped to this node's `<g>` when non-empty and
+    /// [`Options::allow_style`] is `true` (ignored in text diagrams).
+    pub style: Option<String>,
 }
 
 impl End {
     pub const fn new() -> Self {
         Self {
             diagram_type: DiagramType::Simple,
+            style: None,
         }
     }
 
@@ -611,11 +726,20 @@ impl End {
     }
 
     pub const fn with_type(diagram_type: DiagramType) -> Self {
-        Self { diagram_type }
+        Self {
+            diagram_type,
+            style: None,
+        }
     }
 
     pub const fn diagram_type(mut self, diagram_type: DiagramType) -> Self {
         self.diagram_type = diagram_type;
+        self
+    }
+
+    /// Sets inline CSS scoped to this node's `<g>` (see [`Options::allow_style`]).
+    pub fn style(mut self, css: impl Into<String>) -> Self {
+        self.style = Some(css.into());
         self
     }
 }
@@ -623,29 +747,6 @@ impl End {
 impl From<End> for Node {
     fn from(val: End) -> Self {
         Node::End(val)
-    }
-}
-
-/// An inline `<style>` element embedded inside an SVG diagram (ignored in text diagrams).
-///
-/// Omitted unless [`Options::allow_style`] is `true`. When emitted, its CSS is
-/// wrapped in a prelude-less `@scope { ... }` rule; top-level `Style` children
-/// of a [`Diagram`] are placed directly under the root `<svg>` (after `<g>`),
-/// while nested `Style` nodes stay inside their container `<g>`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Style {
-    pub css: String,
-}
-
-impl Style {
-    pub fn new(css: impl Into<String>) -> Self {
-        Self { css: css.into() }
-    }
-}
-
-impl From<Style> for Node {
-    fn from(val: Style) -> Self {
-        Node::Style(val)
     }
 }
 
@@ -657,6 +758,9 @@ impl From<Style> for Node {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Sequence {
     pub items: Vec<Node>,
+    /// Optional inline CSS scoped to this container's `<g>` when non-empty and
+    /// [`Options::allow_style`] is `true` (ignored in text diagrams).
+    pub style: Option<String>,
 }
 
 impl Sequence {
@@ -667,7 +771,14 @@ impl Sequence {
     {
         Self {
             items: items.into_iter().map(Into::into).collect(),
+            style: None,
         }
+    }
+
+    /// Sets inline CSS scoped to this container's `<g>` (see [`Options::allow_style`]).
+    pub fn style(mut self, css: impl Into<String>) -> Self {
+        self.style = Some(css.into());
+        self
     }
 
     pub fn items(&self) -> &[Node] {
@@ -685,6 +796,9 @@ impl From<Sequence> for Node {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stack {
     items: Vec<Node>,
+    /// Optional inline CSS scoped to this container's `<g>` when non-empty and
+    /// [`Options::allow_style`] is `true` (ignored in text diagrams).
+    pub style: Option<String>,
 }
 
 impl Stack {
@@ -698,7 +812,7 @@ impl Stack {
         if items.is_empty() {
             return Err(DiagramError::new("Stack() must have at least one child."));
         }
-        Ok(Self { items })
+        Ok(Self { items, style: None })
     }
 
     /// Creates a `Stack`. Panics if `items` is empty; use [`Stack::try_new`] for fallible construction.
@@ -708,6 +822,12 @@ impl Stack {
         N: Into<Node>,
     {
         Self::try_new(items).expect("invalid Stack")
+    }
+
+    /// Sets inline CSS scoped to this container's `<g>` (see [`Options::allow_style`]).
+    pub fn style(mut self, css: impl Into<String>) -> Self {
+        self.style = Some(css.into());
+        self
     }
 
     pub fn items(&self) -> &[Node] {
@@ -725,6 +845,9 @@ impl From<Stack> for Node {
 #[derive(Debug, Clone, PartialEq)]
 pub struct OptionalSequence {
     items: Vec<Node>,
+    /// Optional inline CSS scoped to this container's `<g>` when non-empty and
+    /// [`Options::allow_style`] is `true` (ignored in text diagrams).
+    pub style: Option<String>,
 }
 
 impl OptionalSequence {
@@ -743,9 +866,9 @@ impl OptionalSequence {
             ));
         }
         if items.len() == 1 {
-            return Ok(Node::Sequence(Sequence { items }));
+            return Ok(Node::Sequence(Sequence { items, style: None }));
         }
-        Ok(Node::OptionalSequence(Self { items }))
+        Ok(Node::OptionalSequence(Self { items, style: None }))
     }
 
     /// Creates an `OptionalSequence` node (falling back to [`Sequence`] for 1 child).
@@ -758,6 +881,12 @@ impl OptionalSequence {
         N: Into<Node>,
     {
         Self::try_new(items).expect("invalid OptionalSequence")
+    }
+
+    /// Sets inline CSS scoped to this container's `<g>` (see [`Options::allow_style`]).
+    pub fn style(mut self, css: impl Into<String>) -> Self {
+        self.style = Some(css.into());
+        self
     }
 
     pub fn items(&self) -> &[Node] {
@@ -776,6 +905,9 @@ impl From<OptionalSequence> for Node {
 pub struct AlternatingSequence {
     pub first: Box<Node>,
     pub second: Box<Node>,
+    /// Optional inline CSS scoped to this container's `<g>` when non-empty and
+    /// [`Options::allow_style`] is `true` (ignored in text diagrams).
+    pub style: Option<String>,
 }
 
 impl AlternatingSequence {
@@ -784,7 +916,14 @@ impl AlternatingSequence {
         Self {
             first: Box::new(first.into()),
             second: Box::new(second.into()),
+            style: None,
         }
+    }
+
+    /// Sets inline CSS scoped to this container's `<g>` (see [`Options::allow_style`]).
+    pub fn style(mut self, css: impl Into<String>) -> Self {
+        self.style = Some(css.into());
+        self
     }
 
     /// Creates an `AlternatingSequence` from 1 or 2 items (falling back to [`Sequence`] for 1 item).
@@ -802,7 +941,10 @@ impl AlternatingSequence {
             ));
         };
         let Some(second) = iter.next() else {
-            return Ok(Node::Sequence(Sequence { items: vec![first] }));
+            return Ok(Node::Sequence(Sequence {
+                items: vec![first],
+                style: None,
+            }));
         };
         let extra = iter.count();
         if extra > 0 {
@@ -826,6 +968,9 @@ impl From<AlternatingSequence> for Node {
 pub struct Choice {
     default: usize,
     items: Vec<Node>,
+    /// Optional inline CSS scoped to this container's `<g>` when non-empty and
+    /// [`Options::allow_style`] is `true` (ignored in text diagrams).
+    pub style: Option<String>,
 }
 
 impl Choice {
@@ -841,7 +986,11 @@ impl Choice {
                 "The first argument of Choice() must be an index for one of the items.",
             ));
         }
-        Ok(Self { default, items })
+        Ok(Self {
+            default,
+            items,
+            style: None,
+        })
     }
 
     /// Creates a `Choice`. Panics if `default >= items.len()`; use [`Choice::try_new`] for fallible construction.
@@ -851,6 +1000,12 @@ impl Choice {
         N: Into<Node>,
     {
         Self::try_new(default, items).expect("invalid Choice")
+    }
+
+    /// Sets inline CSS scoped to this container's `<g>` (see [`Options::allow_style`]).
+    pub fn style(mut self, css: impl Into<String>) -> Self {
+        self.style = Some(css.into());
+        self
     }
 
     /// Returns the index of the straight-line ("normal" / "default") branch.
@@ -880,6 +1035,9 @@ pub struct MultipleChoice {
     default: usize,
     kind: MultipleChoiceType,
     items: Vec<Node>,
+    /// Optional inline CSS scoped to this container's `<g>` when non-empty and
+    /// [`Options::allow_style`] is `true` (ignored in text diagrams).
+    pub style: Option<String>,
 }
 
 impl MultipleChoice {
@@ -903,6 +1061,7 @@ impl MultipleChoice {
             default,
             kind,
             items,
+            style: None,
         })
     }
 
@@ -913,6 +1072,12 @@ impl MultipleChoice {
         N: Into<Node>,
     {
         Self::try_new(default, kind, items).expect("invalid MultipleChoice")
+    }
+
+    /// Sets inline CSS scoped to this container's `<g>` (see [`Options::allow_style`]).
+    pub fn style(mut self, css: impl Into<String>) -> Self {
+        self.style = Some(css.into());
+        self
     }
 
     pub fn default_index(&self) -> usize {
@@ -942,6 +1107,9 @@ impl From<MultipleChoice> for Node {
 #[derive(Debug, Clone, PartialEq)]
 pub struct HorizontalChoice {
     items: Vec<Node>,
+    /// Optional inline CSS scoped to this container's `<g>` when non-empty and
+    /// [`Options::allow_style`] is `true` (ignored in text diagrams).
+    pub style: Option<String>,
 }
 
 impl HorizontalChoice {
@@ -960,9 +1128,9 @@ impl HorizontalChoice {
             ));
         }
         if items.len() == 1 {
-            return Ok(Node::Sequence(Sequence { items }));
+            return Ok(Node::Sequence(Sequence { items, style: None }));
         }
-        Ok(Node::HorizontalChoice(Self { items }))
+        Ok(Node::HorizontalChoice(Self { items, style: None }))
     }
 
     /// Creates a `HorizontalChoice` node (falling back to [`Sequence`] for 1 child).
@@ -975,6 +1143,12 @@ impl HorizontalChoice {
         N: Into<Node>,
     {
         Self::try_new(items).expect("invalid HorizontalChoice")
+    }
+
+    /// Sets inline CSS scoped to this container's `<g>` (see [`Options::allow_style`]).
+    pub fn style(mut self, css: impl Into<String>) -> Self {
+        self.style = Some(css.into());
+        self
     }
 
     pub fn items(&self) -> &[Node] {
@@ -993,6 +1167,9 @@ impl From<HorizontalChoice> for Node {
 pub struct OneOrMore {
     pub item: Box<Node>,
     pub repeat: Box<Node>,
+    /// Optional inline CSS scoped to this container's `<g>` when non-empty and
+    /// [`Options::allow_style`] is `true` (ignored in text diagrams).
+    pub style: Option<String>,
 }
 
 impl OneOrMore {
@@ -1001,6 +1178,7 @@ impl OneOrMore {
         Self {
             item: Box::new(item.into()),
             repeat: Box::new(Node::Skip),
+            style: None,
         }
     }
 
@@ -1010,11 +1188,18 @@ impl OneOrMore {
         self
     }
 
+    /// Sets inline CSS scoped to this container's `<g>` (see [`Options::allow_style`]).
+    pub fn style(mut self, css: impl Into<String>) -> Self {
+        self.style = Some(css.into());
+        self
+    }
+
     /// Creates a `OneOrMore` with an optional separator node.
     pub fn with_repeat(item: impl Into<Node>, repeat: Option<Node>) -> Self {
         Self {
             item: Box::new(item.into()),
             repeat: Box::new(repeat.unwrap_or(Node::Skip)),
+            style: None,
         }
     }
 }
@@ -1076,6 +1261,9 @@ impl<T: IntoGroupLabel> IntoGroupLabel for Option<T> {
 pub struct Group {
     pub item: Box<Node>,
     pub label: Option<Box<Node>>,
+    /// Optional inline CSS scoped to this container's `<g>` when non-empty and
+    /// [`Options::allow_style`] is `true` (ignored in text diagrams).
+    pub style: Option<String>,
 }
 
 impl Group {
@@ -1084,6 +1272,7 @@ impl Group {
         Self {
             item: Box::new(item.into()),
             label: None,
+            style: None,
         }
     }
 
@@ -1093,6 +1282,12 @@ impl Group {
     /// Passing a [`Node`] (or [`Comment`]) uses it directly.
     pub fn label(mut self, label: impl IntoGroupLabel) -> Self {
         self.label = label.into_group_label().map(Box::new);
+        self
+    }
+
+    /// Sets inline CSS scoped to this container's `<g>` (see [`Options::allow_style`]).
+    pub fn style(mut self, css: impl Into<String>) -> Self {
+        self.style = Some(css.into());
         self
     }
 }
@@ -1158,11 +1353,6 @@ pub fn start() -> Start {
 /// Creates a default `"simple"` [`End`].
 pub const fn end() -> End {
     End::new()
-}
-
-/// Creates an inline [`Style`] node.
-pub fn style(css: impl Into<String>) -> Style {
-    Style::new(css)
 }
 
 /// Creates a [`Sequence`].
@@ -1243,6 +1433,7 @@ pub fn optional_with_skip(item: impl Into<Node>, skip: bool) -> Choice {
     Choice {
         default,
         items: vec![Node::Skip, item.into()],
+        style: None,
     }
 }
 

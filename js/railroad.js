@@ -150,7 +150,7 @@ export class RailroadOptions {
 			throw new TypeError("ALLOWED_SCHEMES must be an iterable of scheme strings, not a string.");
 		}
 		this.ALLOWED_SCHEMES = Array.from(ALLOWED_SCHEMES, s => String(s).toLowerCase()); // Extra allowed href schemes (http/https always allowed)
-		this.ALLOW_STYLE = ALLOW_STYLE; // if true, emits inline <style> elements for Style nodes (wrapped in @scope)
+		this.ALLOW_STYLE = ALLOW_STYLE; // if true, emits inline <style> elements for node style CSS (wrapped in @scope)
 	}
 }
 
@@ -428,22 +428,46 @@ export class DiagramItem {
 }
 
 
-export class Style extends DiagramItem {
-	constructor(css) {
-		super();
-		this.css = css;
-	}
-	toTextDiagram() {
-		return new TextDiagram(0, 0, []);
-	}
+function isPlainObject(value) {
+	if(typeof value !== "object" || value === null) return false;
+	const proto = Object.getPrototypeOf(value);
+	return proto === Object.prototype || proto === null;
 }
-funcs.Style = (...args)=>new Style(...args);
+
+function validateStyle(style) {
+	if(style === undefined || style === null) return undefined;
+	if(typeof style !== "string") {
+		throw new TypeError(`The 'style' option must be a string, got ${typeof style}.`);
+	}
+	return style;
+}
+
+function parseContainerOptions(options) {
+	if(options === undefined) return undefined;
+	if(!isPlainObject(options)) {
+		throw new TypeError("Container options must be a plain object.");
+	}
+	for(const key of Object.keys(options)) {
+		if(key !== "style") {
+			throw new TypeError(`Unknown container option '${key}'.`);
+		}
+	}
+	return validateStyle(options.style);
+}
+
+function splitContainerArgs(args) {
+	if(args.length > 0 && isPlainObject(args[args.length - 1])) {
+		return [args.slice(0, -1), parseContainerOptions(args[args.length - 1])];
+	}
+	return [args, undefined];
+}
 
 
 export class DiagramMultiContainer extends DiagramItem {
-	constructor(items) {
+	constructor(items, options) {
 		super();
 		this.items = items.map(wrapString);
+		this.style = parseContainerOptions(options);
 	}
 	walk(cb) {
 		cb(this);
@@ -453,8 +477,10 @@ export class DiagramMultiContainer extends DiagramItem {
 
 
 export class Diagram extends DiagramMultiContainer {
-	constructor(...items) {
+	constructor(...args) {
+		const [items, style] = splitContainerArgs(args);
 		super(items);
+		this.style = style;
 		if(!(this.items[0] instanceof Start)) {
 			this.items.unshift(new Start());
 		}
@@ -489,9 +515,6 @@ export class Diagram extends DiagramMultiContainer {
 		var [separator] = TextDiagram._getParts(["separator"], opts);
 		var diagramTD = this.items[0].toTextDiagram(opts);
 		for(const item of this.items.slice(1)) {
-			if(item instanceof Style) {
-				continue;
-			}
 			var itemTD = item.toTextDiagram(opts);
 			if(nodeNeedsSpace(item)) {
 				itemTD = itemTD.expand(1, 1, 0, 0, opts);
@@ -505,7 +528,8 @@ funcs.Diagram = (...args)=>new Diagram(...args);
 
 
 export class ComplexDiagram extends Diagram {
-	constructor(...items) {
+	constructor(...args) {
+		const [items, style] = splitContainerArgs(args);
 		const normalized = items.map(wrapString);
 		if(!(normalized[0] instanceof Start)) {
 			normalized.unshift(new Start({type:"complex"}));
@@ -515,14 +539,17 @@ export class ComplexDiagram extends Diagram {
 		}
 		super();
 		this.items = normalized;
+		this.style = style;
 	}
 }
 funcs.ComplexDiagram = (...args)=>new ComplexDiagram(...args);
 
 
 export class Sequence extends DiagramMultiContainer {
-	constructor(...items) {
+	constructor(...args) {
+		const [items, style] = splitContainerArgs(args);
 		super(items);
+		this.style = style;
 	}
 	toTextDiagram(options) {
 		const opts = resolveOptions(options);
@@ -542,11 +569,13 @@ funcs.Sequence = (...args)=>new Sequence(...args);
 
 
 export class Stack extends DiagramMultiContainer {
-	constructor(...items) {
+	constructor(...args) {
+		const [items, style] = splitContainerArgs(args);
 		super(items);
 		if(items.length === 0) {
 			throw new RangeError("Stack() must have at least one child.");
 		}
+		this.style = style;
 	}
 	toTextDiagram(options) {
 		const opts = resolveOptions(options);
@@ -619,14 +648,16 @@ funcs.Stack = (...args)=>new Stack(...args);
 
 
 export class OptionalSequence extends DiagramMultiContainer {
-	constructor(...items) {
+	constructor(...args) {
+		const [items, style] = splitContainerArgs(args);
 		super(items);
 		if(items.length === 0) {
 			throw new RangeError("OptionalSequence() must have at least one child.");
 		}
 		if(items.length === 1) {
-			return new Sequence(items[0]);
+			return new Sequence(items[0], {style});
 		}
+		this.style = style;
 	}
 	toTextDiagram(options) {
 		const opts = resolveOptions(options);
@@ -741,14 +772,16 @@ funcs.OptionalSequence = (...args)=>new OptionalSequence(...args);
 
 
 export class AlternatingSequence extends DiagramMultiContainer {
-	constructor(...items) {
+	constructor(...args) {
+		const [items, style] = splitContainerArgs(args);
 		super(items);
 		if(items.length === 1) {
-			return new Sequence(items[0]);
+			return new Sequence(items[0], {style});
 		}
 		if(items.length !== 2) {
 			throw new RangeError("AlternatingSequence() must have one or two children.");
 		}
+		this.style = style;
 	}
 	toTextDiagram(options) {
 		const opts = resolveOptions(options);
@@ -812,7 +845,8 @@ funcs.AlternatingSequence = (...args)=>new AlternatingSequence(...args);
 
 
 export class Choice extends DiagramMultiContainer {
-	constructor(normal, ...items) {
+	constructor(normal, ...args) {
+		const [items, style] = splitContainerArgs(args);
 		super(items);
 		if(typeof normal !== "number" || normal !== Math.floor(normal)) {
 			throw new TypeError("The first argument of Choice() must be an integer.");
@@ -820,6 +854,7 @@ export class Choice extends DiagramMultiContainer {
 			throw new RangeError("The first argument of Choice() must be an index for one of the items.");
 		}
 		this.normal = normal;
+		this.style = style;
 	}
 	toTextDiagram(options) {
 		const opts = resolveOptions(options);
@@ -916,14 +951,16 @@ funcs.Choice = (...args)=>new Choice(...args);
 
 
 export class HorizontalChoice extends DiagramMultiContainer {
-	constructor(...items) {
+	constructor(...args) {
+		const [items, style] = splitContainerArgs(args);
 		super(items);
 		if(items.length === 0) {
 			throw new RangeError("HorizontalChoice() must have at least one child.");
 		}
 		if(items.length === 1) {
-			return new Sequence(items[0]);
+			return new Sequence(items[0], {style});
 		}
+		this.style = style;
 	}
 	toTextDiagram(options) {
 		const opts = resolveOptions(options);
@@ -1048,7 +1085,8 @@ funcs.HorizontalChoice = (...args)=>new HorizontalChoice(...args);
 
 
 export class MultipleChoice extends DiagramMultiContainer {
-	constructor(normal, type, ...items) {
+	constructor(normal, type, ...args) {
+		const [items, style] = splitContainerArgs(args);
 		super(items);
 		if(typeof normal !== "number" || normal !== Math.floor(normal)) {
 			throw new TypeError("The first argument of MultipleChoice() must be an integer.");
@@ -1060,6 +1098,7 @@ export class MultipleChoice extends DiagramMultiContainer {
 			throw new SyntaxError("The second argument of MultipleChoice must be 'any' or 'all'.");
 		}
 		this.type = type;
+		this.style = style;
 	}
 	toTextDiagram(options) {
 		const opts = resolveOptions(options);
@@ -1082,11 +1121,16 @@ funcs.MultipleChoice = (...args)=>new MultipleChoice(...args);
 
 
 export class Optional extends DiagramItem {
-	constructor(item, skip) {
+	constructor(item, skip, options) {
+		if(options === undefined && isPlainObject(skip)) {
+			options = skip;
+			skip = undefined;
+		}
+		const style = parseContainerOptions(options);
 		if(skip === undefined || skip === false)
-			return new Choice(1, new Skip(), item);
+			return new Choice(1, new Skip(), item, {style});
 		else if(skip === "skip" || skip === true)
-			return new Choice(0, new Skip(), item);
+			return new Choice(0, new Skip(), item, {style});
 		else
 			throw new RangeError("Unknown value for Optional()'s 'skip' argument.");
 	}
@@ -1095,11 +1139,17 @@ funcs.Optional = (...args)=>new Optional(...args);
 
 
 export class OneOrMore extends DiagramItem {
-	constructor(item, rep) {
+	constructor(item, rep, options) {
 		super();
+		if(options === undefined && isPlainObject(rep)) {
+			options = rep;
+			rep = undefined;
+		}
+		const style = parseContainerOptions(options);
 		rep = rep || (new Skip());
 		this.item = wrapString(item);
 		this.rep = wrapString(rep);
+		this.style = style;
 	}
 	toTextDiagram(options) {
 		const opts = resolveOptions(options);
@@ -1138,16 +1188,28 @@ funcs.OneOrMore = (...args)=>new OneOrMore(...args);
 
 
 export class ZeroOrMore extends DiagramItem {
-	constructor(item, rep, skip) {
-		return new Optional(new OneOrMore(item, rep), skip);
+	constructor(item, rep, skip, options) {
+		if(options === undefined && skip === undefined && isPlainObject(rep)) {
+			options = rep;
+			rep = undefined;
+		} else if(options === undefined && isPlainObject(skip)) {
+			options = skip;
+			skip = undefined;
+		}
+		return new Optional(new OneOrMore(item, rep, {}), skip, options);
 	}
 }
 funcs.ZeroOrMore = (...args)=>new ZeroOrMore(...args);
 
 
 export class Group extends DiagramItem {
-	constructor(item, label) {
+	constructor(item, label, options) {
 		super();
+		if(options === undefined && isPlainObject(label)) {
+			options = label;
+			label = undefined;
+		}
+		const style = parseContainerOptions(options);
 		this.item = wrapString(item);
 		this.label =
 			label instanceof DiagramItem
@@ -1155,6 +1217,7 @@ export class Group extends DiagramItem {
 			: label
 			  ? new Comment(label)
 			  : undefined;
+		this.style = style;
 	}
 	toTextDiagram(options) {
 		const opts = resolveOptions(options);
@@ -1183,7 +1246,7 @@ funcs.Group = (...args)=>new Group(...args);
 
 
 export class Start extends DiagramItem {
-	constructor({type="simple", label}={}) {
+	constructor({type="simple", label, style}={}) {
 		if(type !== "simple" && type !== "complex") {
 			throw new RangeError(`Start type must be 'simple' or 'complex', got '${type}'.`);
 		}
@@ -1192,6 +1255,7 @@ export class Start extends DiagramItem {
 		if(label) {
 			this.label = ""+label;
 		}
+		this.style = validateStyle(style);
 	}
 	toTextDiagram(options) {
 		const opts = resolveOptions(options);
@@ -1211,12 +1275,13 @@ funcs.Start = (...args)=>new Start(...args);
 
 
 export class End extends DiagramItem {
-	constructor({type="simple"}={}) {
+	constructor({type="simple", style}={}) {
 		if(type !== "simple" && type !== "complex") {
 			throw new RangeError(`End type must be 'simple' or 'complex', got '${type}'.`);
 		}
 		super();
 		this.type = type;
+		this.style = validateStyle(style);
 	}
 	toTextDiagram(options) {
 		var [cross, line, tee_left] = TextDiagram._getParts(["cross", "line", "tee_left"], options);
@@ -1228,15 +1293,16 @@ funcs.End = (...args)=>new End(...args);
 
 
 export class Terminal extends DiagramItem {
-	constructor(text, {href, title, cls=""}={}) {
+	constructor(text, {href, title, cls="", style}={}) {
 		super();
 		this.text = ""+text;
 		this.href = href;
 		this.title = title != null ? String(title) : title;
 		this.cls = cls;
+		this.style = validateStyle(style);
 	}
 	toTextDiagram(options) {
-		// Note: href, title, and cls are ignored for text diagrams.
+		// Note: href, title, cls, and style are ignored for text diagrams.
 		return TextDiagram.roundrect(this.text, false, options);
 	}
 }
@@ -1244,15 +1310,16 @@ funcs.Terminal = (...args)=>new Terminal(...args);
 
 
 export class NonTerminal extends DiagramItem {
-	constructor(text, {href, title, cls=""}={}) {
+	constructor(text, {href, title, cls="", style}={}) {
 		super();
 		this.text = ""+text;
 		this.href = href;
 		this.title = title != null ? String(title) : title;
 		this.cls = cls;
+		this.style = validateStyle(style);
 	}
 	toTextDiagram(options) {
-		// Note: href, title, and cls are ignored for text diagrams.
+		// Note: href, title, cls, and style are ignored for text diagrams.
 		return TextDiagram.rect(this.text, false, options);
 	}
 }
@@ -1260,15 +1327,16 @@ funcs.NonTerminal = (...args)=>new NonTerminal(...args);
 
 
 export class Comment extends DiagramItem {
-	constructor(text, {href, title, cls=""}={}) {
+	constructor(text, {href, title, cls="", style}={}) {
 		super();
 		this.text = ""+text;
 		this.href = href;
 		this.title = title != null ? String(title) : title;
 		this.cls = cls;
+		this.style = validateStyle(style);
 	}
 	toTextDiagram() {
-		// Note: href, title, and cls are ignored for text diagrams.
+		// Note: href, title, cls, and style are ignored for text diagrams.
 		return new TextDiagram(0, 0, [this.text]);
 	}
 }
@@ -1285,13 +1353,14 @@ funcs.Skip = (...args)=>new Skip(...args);
 
 
 export class Block extends DiagramItem {
-	constructor({width=50, up=15, height=25, down=15, needsSpace=true}={}) {
+	constructor({width=50, up=15, height=25, down=15, needsSpace=true, style}={}) {
 		super();
 		this.width = width;
 		this.height = height;
 		this.up = up;
 		this.down = down;
 		this.needsSpace = needsSpace;
+		this.style = validateStyle(style);
 	}
 	toTextDiagram(options) {
 		return TextDiagram.rect("", false, options);
@@ -1316,12 +1385,15 @@ function nodeNeedsSpace(node) {
 		|| node instanceof Comment;
 }
 
+function addStyle(el, style, opts) {
+	if(opts.ALLOW_STYLE && style) {
+		SvgElement._rawStyle(style).addTo(el);
+	}
+}
+
 function measureNode(node, opts) {
 	const ar = opts.AR;
 	const vs = opts.VS;
-	if(node instanceof Style) {
-		return {node, width: 0, height: 0, up: 0, down: 0, needsSpace: false};
-	}
 	if(node instanceof Sequence) {
 		const items = node.items.map(item => measureNode(item, opts));
 		let up = 0, down = 0, height = 0, width = 0;
@@ -1524,9 +1596,6 @@ function layoutNode(m, x, y, width, opts) {
 	const node = m.node;
 	const ar = opts.AR;
 	const vs = opts.VS;
-	if(node instanceof Style) {
-		return opts.ALLOW_STYLE ? SvgElement._rawStyle(node.css) : null;
-	}
 	if(node instanceof Sequence) {
 		const el = new SvgElement('g', {class: 'sequence'});
 		addDebug(el, "sequence", m, opts);
@@ -1540,7 +1609,7 @@ function layoutNode(m, x, y, width, opts) {
 				new Path(x, y, opts).h(10).addTo(el);
 				x += 10;
 			}
-			layoutNode(item, x, y, item.width, opts)?.addTo(el);
+			layoutNode(item, x, y, item.width, opts).addTo(el);
 			x += item.width;
 			y += item.height;
 			if(item.needsSpace && i < m.items.length - 1) {
@@ -1548,6 +1617,7 @@ function layoutNode(m, x, y, width, opts) {
 				x += 10;
 			}
 		}
+		addStyle(el, node.style, opts);
 		return el;
 	}
 	if(node instanceof Stack) {
@@ -1564,7 +1634,7 @@ function layoutNode(m, x, y, width, opts) {
 		for(let i = 0; i < m.items.length; i++) {
 			const item = m.items[i];
 			const innerWidth = m.width - (m.items.length > 1 ? ar * 2 : 0);
-			layoutNode(item, x, y, innerWidth, opts)?.addTo(el);
+			layoutNode(item, x, y, innerWidth, opts).addTo(el);
 			x += innerWidth;
 			y += item.height;
 			if(i !== m.items.length - 1) {
@@ -1582,6 +1652,7 @@ function layoutNode(m, x, y, width, opts) {
 			x += ar;
 		}
 		new Path(x, y, opts).h(gaps[1]).addTo(el);
+		addStyle(el, node.style, opts);
 		return el;
 	}
 	if(node instanceof OptionalSequence) {
@@ -1610,7 +1681,7 @@ function layoutNode(m, x, y, width, opts) {
 				new Path(x, y, opts)
 					.right(itemSpace + ar)
 					.addTo(el);
-				layoutNode(item, x + itemSpace + ar, y, item.width, opts)?.addTo(el);
+				layoutNode(item, x + itemSpace + ar, y, item.width, opts).addTo(el);
 				x += itemWidth + ar;
 				y += item.height;
 			} else if(i < last) {
@@ -1623,7 +1694,7 @@ function layoutNode(m, x, y, width, opts) {
 				new Path(x, y, opts)
 					.right(ar * 2)
 					.addTo(el);
-				layoutNode(item, x + ar * 2, y, item.width, opts)?.addTo(el);
+				layoutNode(item, x + ar * 2, y, item.width, opts).addTo(el);
 				new Path(x + item.width + ar * 2, y + item.height, opts)
 					.right(itemSpace + ar)
 					.addTo(el);
@@ -1642,7 +1713,7 @@ function layoutNode(m, x, y, width, opts) {
 				new Path(x, y, opts)
 					.right(ar * 2)
 					.addTo(el);
-				layoutNode(item, x + ar * 2, y, item.width, opts)?.addTo(el);
+				layoutNode(item, x + ar * 2, y, item.width, opts).addTo(el);
 				new Path(x + ar * 2 + item.width, y + item.height, opts)
 					.right(itemSpace + ar)
 					.addTo(el);
@@ -1657,6 +1728,7 @@ function layoutNode(m, x, y, width, opts) {
 					.addTo(el);
 			}
 		}
+		addStyle(el, node.style, opts);
 		return el;
 	}
 	if(node instanceof AlternatingSequence) {
@@ -1671,13 +1743,13 @@ function layoutNode(m, x, y, width, opts) {
 		const firstIn = m.up - first.up;
 		const firstOut = m.up - first.up - first.height;
 		new Path(x, y, opts).arc('se').up(firstIn - 2 * ar).arc('wn').addTo(el);
-		layoutNode(first, x + 2 * ar, y - firstIn, m.width - 4 * ar, opts)?.addTo(el);
+		layoutNode(first, x + 2 * ar, y - firstIn, m.width - 4 * ar, opts).addTo(el);
 		new Path(x + m.width - 2 * ar, y - firstOut, opts).arc('ne').down(firstOut - 2 * ar).arc('ws').addTo(el);
 
 		const secondIn = m.down - second.down - second.height;
 		const secondOut = m.down - second.down;
 		new Path(x, y, opts).arc('ne').down(secondIn - 2 * ar).arc('ws').addTo(el);
-		layoutNode(second, x + 2 * ar, y + secondIn, m.width - 4 * ar, opts)?.addTo(el);
+		layoutNode(second, x + 2 * ar, y + secondIn, m.width - 4 * ar, opts).addTo(el);
 		new Path(x + m.width - 2 * ar, y + secondOut, opts).arc('se').up(secondOut - 2 * ar).arc('wn').addTo(el);
 
 		const arcX = 1 / Math.sqrt(2) * ar * 2;
@@ -1691,6 +1763,7 @@ function layoutNode(m, x, y, width, opts) {
 		new Path(x + ar, y + crossY / 2 + ar, opts).arc('wn').right(crossBar)
 			.arc_8('s', 'ccw').l(crossX - arcX, -(crossY - arcY)).arc_8('nw', 'cw')
 			.right(crossBar).arc('se').addTo(el);
+		addStyle(el, node.style, opts);
 		return el;
 	}
 	if(node instanceof Choice) {
@@ -1712,7 +1785,7 @@ function layoutNode(m, x, y, width, opts) {
 				.arc('se')
 				.up(distanceFromY - ar * 2)
 				.arc('wn').addTo(el);
-			layoutNode(item, x + ar * 2, y - distanceFromY, innerWidth, opts)?.addTo(el);
+			layoutNode(item, x + ar * 2, y - distanceFromY, innerWidth, opts).addTo(el);
 			new Path(x + ar * 2 + innerWidth, y - distanceFromY + item.height, opts)
 				.arc('ne')
 				.down(distanceFromY - item.height + m.height - ar * 2)
@@ -1720,7 +1793,7 @@ function layoutNode(m, x, y, width, opts) {
 		}
 
 		new Path(x, y, opts).right(ar * 2).addTo(el);
-		layoutNode(m.items[node.normal], x + ar * 2, y, innerWidth, opts)?.addTo(el);
+		layoutNode(m.items[node.normal], x + ar * 2, y, innerWidth, opts).addTo(el);
 		new Path(x + ar * 2 + innerWidth, y + m.height, opts).right(ar * 2).addTo(el);
 
 		distanceFromY = 0;
@@ -1732,12 +1805,13 @@ function layoutNode(m, x, y, width, opts) {
 				.arc('ne')
 				.down(distanceFromY - ar * 2)
 				.arc('ws').addTo(el);
-			layoutNode(item, x + ar * 2, y + distanceFromY, innerWidth, opts)?.addTo(el);
+			layoutNode(item, x + ar * 2, y + distanceFromY, innerWidth, opts).addTo(el);
 			new Path(x + ar * 2 + innerWidth, y + distanceFromY + item.height, opts)
 				.arc('se')
 				.up(distanceFromY - ar * 2 + item.height - m.height)
 				.arc('wn').addTo(el);
 		}
+		addStyle(el, node.style, opts);
 		return el;
 	}
 	if(node instanceof HorizontalChoice) {
@@ -1787,7 +1861,7 @@ function layoutNode(m, x, y, width, opts) {
 				x += ar * 2;
 			}
 			const itemWidth = item.width + (item.needsSpace ? 20 : 0);
-			layoutNode(item, x, y, itemWidth, opts)?.addTo(el);
+			layoutNode(item, x, y, itemWidth, opts).addTo(el);
 			x += itemWidth;
 			if(i === m.items.length - 1) {
 				if(item.height === 0) {
@@ -1815,6 +1889,7 @@ function layoutNode(m, x, y, width, opts) {
 					.addTo(el);
 			}
 		}
+		addStyle(el, node.style, opts);
 		return el;
 	}
 	if(node instanceof MultipleChoice) {
@@ -1835,7 +1910,7 @@ function layoutNode(m, x, y, width, opts) {
 			new Path(x + 30, y, opts)
 				.up(distanceFromY - ar)
 				.arc('wn').addTo(el);
-			layoutNode(item, x + 30 + ar, y - distanceFromY, m.innerWidth, opts)?.addTo(el);
+			layoutNode(item, x + 30 + ar, y - distanceFromY, m.innerWidth, opts).addTo(el);
 			new Path(x + 30 + ar + m.innerWidth, y - distanceFromY + item.height, opts)
 				.arc('ne')
 				.down(distanceFromY - item.height + m.height - ar - 10)
@@ -1846,7 +1921,7 @@ function layoutNode(m, x, y, width, opts) {
 		}
 
 		new Path(x + 30, y, opts).right(ar).addTo(el);
-		layoutNode(normal, x + 30 + ar, y, m.innerWidth, opts)?.addTo(el);
+		layoutNode(normal, x + 30 + ar, y, m.innerWidth, opts).addTo(el);
 		new Path(x + 30 + ar + m.innerWidth, y + m.height, opts).right(ar).addTo(el);
 
 		for(let i = node.normal + 1; i < m.items.length; i++) {
@@ -1858,7 +1933,7 @@ function layoutNode(m, x, y, width, opts) {
 				.down(distanceFromY - ar)
 				.arc('ws')
 				.addTo(el);
-			layoutNode(item, x + 30 + ar, y + distanceFromY, m.innerWidth, opts)?.addTo(el);
+			layoutNode(item, x + 30 + ar, y + distanceFromY, m.innerWidth, opts).addTo(el);
 			new Path(x + 30 + ar + m.innerWidth, y + distanceFromY + item.height, opts)
 				.arc('se')
 				.up(distanceFromY - ar + item.height - normal.height - 10)
@@ -1886,6 +1961,7 @@ function layoutNode(m, x, y, width, opts) {
 			"d": "M " + (x + m.width - 13) + " " + (y - 2) + " a 4 4 0 1 0 6 -1 m 2.75 -1 h -4 v 4 m 0 -3 h 2",
 			"style": "stroke-width: 1.75",
 		}).addTo(text);
+		addStyle(el, node.style, opts);
 		return el;
 	}
 	if(node instanceof OneOrMore) {
@@ -1897,13 +1973,14 @@ function layoutNode(m, x, y, width, opts) {
 		x += gaps[0];
 
 		new Path(x, y, opts).right(ar).addTo(el);
-		layoutNode(m.item, x + ar, y, m.width - ar * 2, opts)?.addTo(el);
+		layoutNode(m.item, x + ar, y, m.width - ar * 2, opts).addTo(el);
 		new Path(x + m.width - ar, y + m.height, opts).right(ar).addTo(el);
 
 		const distanceFromY = Math.max(ar * 2, m.item.height + m.item.down + vs + m.rep.up);
 		new Path(x + ar, y, opts).arc('nw').down(distanceFromY - ar * 2).arc('ws').addTo(el);
-		layoutNode(m.rep, x + ar, y + distanceFromY, m.width - ar * 2, opts)?.addTo(el);
+		layoutNode(m.rep, x + ar, y + distanceFromY, m.width - ar * 2, opts).addTo(el);
 		new Path(x + m.width - ar, y + distanceFromY + m.rep.height, opts).arc('se').up(distanceFromY - ar * 2 + m.rep.height - m.item.height).arc('en').addTo(el);
+		addStyle(el, node.style, opts);
 		return el;
 	}
 	if(node instanceof Group) {
@@ -1922,10 +1999,11 @@ function layoutNode(m, x, y, width, opts) {
 			ry: ar,
 			'class': 'group-box',
 		}).addTo(el);
-		layoutNode(m.item, x, y, m.width, opts)?.addTo(el);
+		layoutNode(m.item, x, y, m.width, opts).addTo(el);
 		if(m.label) {
-			layoutNode(m.label, x, y - (m.boxUp + m.label.down + m.label.height), m.label.width, opts)?.addTo(el);
+			layoutNode(m.label, x, y - (m.boxUp + m.label.down + m.label.height), m.label.width, opts).addTo(el);
 		}
+		addStyle(el, node.style, opts);
 		return el;
 	}
 	if(node instanceof Start) {
@@ -1940,6 +2018,7 @@ function layoutNode(m, x, y, width, opts) {
 		if(node.label) {
 			new SvgElement('text', {x, y: y - 15, style: "text-anchor:start"}, node.label).addTo(el);
 		}
+		addStyle(el, node.style, opts);
 		return el;
 	}
 	if(node instanceof End) {
@@ -1949,6 +2028,7 @@ function layoutNode(m, x, y, width, opts) {
 			? 'M ' + x + ' ' + y + ' h 20 m 0 -10 v 20'
 			: 'M ' + x + ' ' + y + ' h 20 m -10 -10 v 20 m 10 -20 v 20';
 		new SvgElement('path', {d}).addTo(el);
+		addStyle(el, node.style, opts);
 		return el;
 	}
 	if(node instanceof Terminal) {
@@ -1962,6 +2042,7 @@ function layoutNode(m, x, y, width, opts) {
 		const text = new SvgElement('text', {x: x + m.width / 2, y: y + 4}, node.text);
 		addLeafText(el, text, node.href, opts);
 		if(node.title) new SvgElement('title', {}, String(node.title)).addTo(el);
+		addStyle(el, node.style, opts);
 		return el;
 	}
 	if(node instanceof NonTerminal) {
@@ -1975,6 +2056,7 @@ function layoutNode(m, x, y, width, opts) {
 		const text = new SvgElement('text', {x: x + m.width / 2, y: y + 4}, node.text);
 		addLeafText(el, text, node.href, opts);
 		if(node.title) new SvgElement('title', {}, String(node.title)).addTo(el);
+		addStyle(el, node.style, opts);
 		return el;
 	}
 	if(node instanceof Comment) {
@@ -1987,6 +2069,7 @@ function layoutNode(m, x, y, width, opts) {
 		const text = new SvgElement('text', {x: x + m.width / 2, y: y + 5, class: 'comment'}, node.text);
 		addLeafText(el, text, node.href, opts);
 		if(node.title) new SvgElement('title', {}, String(node.title)).addTo(el);
+		addStyle(el, node.style, opts);
 		return el;
 	}
 	if(node instanceof Skip) {
@@ -2003,6 +2086,7 @@ function layoutNode(m, x, y, width, opts) {
 		new Path(x + gaps[0] + m.width, y, opts).h(gaps[1]).addTo(el);
 		x += gaps[0];
 		new SvgElement('rect', {x, y: y - m.up, width: m.width, height: m.up + m.height + m.down}).addTo(el);
+		addStyle(el, node.style, opts);
 		return el;
 	}
 	throw new TypeError(`Unknown diagram item: ${node}`);
@@ -2012,9 +2096,6 @@ function renderSvg(diagram, [paddingt, paddingr, paddingb, paddingl], opts) {
 	const items = diagram.items.map(item => measureNode(item, opts));
 	let up = 0, down = 0, height = 0, width = 0;
 	for(const item of items) {
-		if(item.node instanceof Style) {
-			continue;
-		}
 		width += item.width + (item.needsSpace ? 20 : 0);
 		up = Math.max(up, item.up - height);
 		height += item.height;
@@ -2027,19 +2108,12 @@ function renderSvg(diagram, [paddingt, paddingr, paddingb, paddingl], opts) {
 	let x = paddingl;
 	let y = paddingt + up;
 	const g = new SvgElement('g', opts.STROKE_ODD_PIXEL_LENGTH ? {transform: 'translate(.5 .5)'} : {});
-	const styles = [];
 	for(const item of items) {
-		if(item.node instanceof Style) {
-			if(opts.ALLOW_STYLE) {
-				styles.push(SvgElement._rawStyle(item.node.css));
-			}
-			continue;
-		}
 		if(item.needsSpace) {
 			new Path(x, y, opts).h(10).addTo(g);
 			x += 10;
 		}
-		layoutNode(item, x, y, item.width, opts)?.addTo(g);
+		layoutNode(item, x, y, item.width, opts).addTo(g);
 		x += item.width;
 		y += item.height;
 		if(item.needsSpace) {
@@ -2056,9 +2130,7 @@ function renderSvg(diagram, [paddingt, paddingr, paddingb, paddingl], opts) {
 		viewBox: "0 0 " + totalWidth + " " + totalHeight,
 	});
 	g.addTo(svg);
-	for(const styleEl of styles) {
-		styleEl.addTo(svg);
-	}
+	addStyle(svg, diagram.style, opts);
 	return svg;
 }
 

@@ -135,7 +135,7 @@ Available helpers:
 Components
 ----------
 
-All component structs implement `Into<Node>`, and `&str` / `String` also implement `Into<Node>` (wrapping into a `Terminal`). Use `nodes![...]` to mix different node types in a container without manual `.into()` calls.
+All component structs implement `Into<Node>`, and `&str` / `String` also implement `Into<Node>` (wrapping into a `Terminal`). Use `nodes![...]` to mix different node types in a container without manual `.into()` calls. Every component struct except `Skip` (plus `Diagram`) exposes `pub style: Option<String>` and a `.style(css)` builder for inline CSS, and `Node` also provides `.style(css)` (a no-op on `Node::Skip`) so `Node`-returning constructors (`optional_sequence`, `horizontal_choice`, `AlternatingSequence::try_from_items`) chain `.style(css)` directly (emitted in SVG only when non-empty and `Options::allow_style` is `true`; ignored in text diagrams and `walk()`).
 
 ### Leaves
 
@@ -145,7 +145,6 @@ All component structs implement `Into<Node>`, and `&str` / `String` also impleme
 * `skip()` / `Skip`: an empty track segment.
 * `block()` / `Block::new()`: rectangular placeholder block. Chain `.width(f64)`, `.up(f64)`, `.height(f64)`, `.down(f64)`, `.needs_space(bool)`.
 * `start()` / `Start::new()` and `end()` / `End::new()`: explicit start/end markers (`Start::simple()`, `Start::complex()`, `.label(text)`).
-* `style(css)` / `Style::new(css)`: inline `<style>` element embedded inside SVG output when `Options::allow_style` is `true`, wrapped in `@scope { ... }` (omitted by default; ignored in text diagrams).
 
 ### Containers
 
@@ -179,4 +178,4 @@ Rendering options live on the immutable, thread-safe `Options` struct (passed to
 * `escape_html` (`bool`, default `true`): HTML-escapes `&`, `<`, `>`, `"`, `'` in `to_text()` output.
 * `text_parts` (`TextParts`, default `TextParts::UNICODE`): box-drawing character set (`TextParts::UNICODE`, `TextParts::ASCII`, or custom).
 * `allowed_schemes` (`Vec<String>`, default empty; builder `.with_allowed_schemes(...)`): additional URL schemes allowed in node `href` attributes, matched case-insensitively without a trailing `:` (e.g. `["mailto"]`). `http` and `https` are always allowed, along with relative URLs and fragments (such as `#foo` or `page.html`). Protocol-relative URLs (`//host`), unparseable URLs, and disallowed schemes (such as `javascript:`) omit the `<a>` wrapper and set `data-bad-url` to the rejected URL on the `<text>` element.
-* `allow_style` (`bool`, default `false`; builder `.with_allow_style(bool)`): if `true`, emits inline `<style>` elements for `Style` nodes in SVG output, wrapped in a prelude-less `@scope { ... }` rule. Top-level `Style` children of a `Diagram` are placed directly under the root `<svg>` after `<g>` (so `:scope` matches `<svg>` and they follow any standalone `<style>`); nested `Style` nodes stay inside their container `<g>`. Does not affect the standalone stylesheet emitted by `to_standalone()` / `to_standalone_with()`. Note that `@scope` is not a security boundary: untrusted CSS can escape the rule to style a host document or trigger external `url()` fetches, so only enable this for trusted diagrams.
+* `allow_style` (`bool`, default `false`; builder `.with_allow_style(bool)`): if `true`, emits inline `<style>` elements for non-empty node `style` strings (including those parsed from DSL/KDL `Style` nodes and KDL `style` properties) in SVG output, wrapped in a prelude-less `@scope { ... }` rule. A `Diagram`'s `style` is placed directly under the root `<svg>` after `<g>` (so `:scope` matches `<svg>` and it follows any standalone `<style>`); all other node styles sit inside their node's `<g>`. Does not affect the standalone stylesheet emitted by `to_standalone()` / `to_standalone_with()`. Note that `@scope` is not a security boundary: untrusted CSS can escape the rule to style a host document or trigger external `url()` fetches, so only enable this for trusted diagrams.

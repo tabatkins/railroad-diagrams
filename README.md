@@ -74,7 +74,7 @@ Stack:
 * Common leading whitespace from the first non-blank line is stripped from all lines; any line indented less than the first line is a `ParseError`.
 * The first indented line determines the single indent unit (defaulting to a single tab `\t` if no line is indented). Indentation may increase by at most one level per line.
 * **Block commands** take their optional prelude *after* the colon: `Command: [prelude]`, with children indented on following lines.
-* **Leaf commands** take their optional prelude *before* the colon and their text *after* the colon: `Command [prelude]: text`, and cannot have children.
+* **Leaf commands** take their optional prelude *before* the colon and their text *after* the colon: `Command [prelude]: text`. They may only have indented `Style` children (`Skip` and `Style` cannot have children).
 
 **Block commands:**
 
@@ -105,7 +105,7 @@ Stack:
 | `Start` | | `simple` (default) or `complex` | Optional label text |
 | `End` | | `simple` (default) or `complex` | *(none)* |
 | `Block` | | *(none)* | Space-separated `key=value` pairs (`width`, `up`, `height`, `down`, `needs-space`/`needsSpace`) |
-| `Style` | | *(none)* | CSS string (omitted unless `ALLOW_STYLE` / `allow_style` is enabled; wrapped in `@scope { ... }`) |
+| `Style` | | *(none)* | CSS string, extracted and merged (joined with `\n`) into the enclosing node's `style` before child-count/index checks; omitted when empty or unless `ALLOW_STYLE` / `allow_style` is enabled, and wrapped in `@scope { ... }` |
 
 Example using leaf `href` preludes and extended containers:
 
@@ -144,7 +144,7 @@ stack {
 }
 ```
 
-**Container nodes:**
+**Container nodes** (all also accept an optional `style=<str>` property, placed first when merged with `style` child nodes):
 
 | Node | Aliases | Positional Args | Properties | Children |
 | --- | --- | --- | --- | --- |
@@ -162,7 +162,7 @@ stack {
 | `zero-or-more` | `star` | Optional `"skip"` or `#true`/`#false` | `skip=#true\|#false\|"skip"` | 1 or 2 (`item`, optional `repeat`) |
 | `group` | | Optional label string | `label=<str>` | 1 (or 2 without label: `item`, `label` node) |
 
-**Leaf nodes** (must have no children):
+**Leaf nodes** (all except `skip` and `style` also accept an optional `style=<str>` property and may only have `style` child nodes, with the property placed first; `skip` and `style` must have no children):
 
 | Node | Aliases | Positional Args | Properties |
 | --- | --- | --- | --- |
@@ -173,7 +173,7 @@ stack {
 | `start` | | Optional label string | `type="simple"\|"complex"`, `label=<str>` |
 | `end` | | Optional `"simple"` or `"complex"` | `type="simple"\|"complex"` |
 | `block` | | *(none)* | `width`, `up`, `height`, `down` (numbers), `needs-space` or `needsSpace` (bool) |
-| `style` | | Required CSS string (omitted unless `ALLOW_STYLE` / `allow_style` is enabled; wrapped in `@scope { ... }`) | *(none)* |
+| `style` | | Required CSS string, extracted and merged (joined with `\n`, after any `style=<str>` property) into the enclosing node's `style` before child-count/index checks; omitted when empty or unless `ALLOW_STYLE` / `allow_style` is enabled, and wrapped in `@scope { ... }` | *(none)* |
 
 Unknown properties, conflicting positional + named options (such as `choice 1 default=1`), or specifying both `cls` and `class` raise a `ParseError`.
 

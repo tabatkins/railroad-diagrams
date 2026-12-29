@@ -403,11 +403,14 @@ def _addDebug(el: SvgElement, layout: _LayoutNode, opts: RailroadOptions) -> Non
     el.attrs["data-type"] = _DEBUG_TYPE_NAMES.get(cls_name, cls_name.lower())
 
 
+def _addStyle(el: SvgElement, style: str | None, opts: RailroadOptions) -> None:
+    if opts.ALLOW_STYLE and style:
+        SvgElement._rawStyle(style).addTo(el)
+
+
 def _measureNode(node: ast.DiagramItem, opts: RailroadOptions) -> _LayoutNode:
     ar = opts.AR
     vs = opts.VS
-    if isinstance(node, ast.Style):
-        return _LayoutNode(node=node, width=0, height=0, up=0, down=0, needsSpace=False)
     if isinstance(node, ast.Sequence):
         items = [_measureNode(item, opts) for item in node.items]
         up: float = 0
@@ -632,10 +635,6 @@ def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: f
     node = m.node
     ar = opts.AR
     vs = opts.VS
-    if isinstance(node, ast.Style):
-        if opts.ALLOW_STYLE:
-            SvgElement._rawStyle(node.css).addTo(parent)
-        return
     if isinstance(node, ast.Sequence):
         el = SvgElement("g", {"class": "sequence"})
         _addDebug(el, m, opts)
@@ -653,6 +652,7 @@ def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: f
             if item.needsSpace and i < len(m.items) - 1:
                 Path(x, y, opts).h(10).addTo(el)
                 x += 10
+        _addStyle(el, node.style, opts)
         el.addTo(parent)
         return
     if isinstance(node, ast.Stack):
@@ -688,6 +688,7 @@ def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: f
             Path(x, y, opts).h(ar).addTo(el)
             x += ar
         Path(x, y, opts).h(rightGap).addTo(el)
+        _addStyle(el, node.style, opts)
         el.addTo(parent)
         return
     if isinstance(node, ast.OptionalSequence):
@@ -758,6 +759,7 @@ def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: f
                     .arc("wn")
                     .addTo(el)
                 )
+        _addStyle(el, node.style, opts)
         el.addTo(parent)
         return
     if isinstance(node, ast.AlternatingSequence):
@@ -808,6 +810,7 @@ def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: f
             .arc("se")
             .addTo(el)
         )
+        _addStyle(el, node.style, opts)
         el.addTo(parent)
         return
     if isinstance(node, ast.Choice):
@@ -853,6 +856,7 @@ def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: f
                 .arc("wn")
                 .addTo(el)
             )
+        _addStyle(el, node.style, opts)
         el.addTo(parent)
         return
     if isinstance(node, ast.MultipleChoice):
@@ -935,6 +939,7 @@ def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: f
                 "style": "stroke-width: 1.75",
             },
         ).addTo(text)
+        _addStyle(el, node.style, opts)
         el.addTo(parent)
         return
     if isinstance(node, ast.HorizontalChoice):
@@ -993,6 +998,7 @@ def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: f
                     Path(x, y + item.height, opts).l(ar * 2, m.lowerTrack - item.height).addTo(el)
             else:
                 Path(x, y + item.height, opts).arc("ne").v(m.lowerTrack - item.height - ar * 2).arc("ws").addTo(el)
+        _addStyle(el, node.style, opts)
         el.addTo(parent)
         return
     if isinstance(node, ast.OneOrMore):
@@ -1018,6 +1024,7 @@ def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: f
             .arc("en")
             .addTo(el)
         )
+        _addStyle(el, node.style, opts)
         el.addTo(parent)
         return
     if isinstance(node, ast.Group):
@@ -1043,6 +1050,7 @@ def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: f
         _layoutInto(el, m.item, x, y, m.width, opts)
         if m.label is not None:
             _layoutInto(el, m.label, x, y - (m.boxUp + m.label.down + m.label.height), m.label.width, opts)
+        _addStyle(el, node.style, opts)
         el.addTo(parent)
         return
     if isinstance(node, ast.Start):
@@ -1055,6 +1063,7 @@ def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: f
             path.down(20).m(10, -20).down(20).m(-10, -10).right(m.width).addTo(el)
         if node.label:
             SvgElement("text", {"x": x, "y": y - 15, "style": "text-anchor:start"}, text=node.label).addTo(el)
+        _addStyle(el, node.style, opts)
         el.addTo(parent)
         return
     if isinstance(node, ast.End):
@@ -1066,6 +1075,7 @@ def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: f
             else f"M {formatNum(x)} {formatNum(y)} h 20 m -10 -10 v 20 m 10 -20 v 20"
         )
         SvgElement("path", {"d": d}).addTo(el)
+        _addStyle(el, node.style, opts)
         el.addTo(parent)
         return
     if isinstance(node, ast.Terminal):
@@ -1082,6 +1092,7 @@ def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: f
         _addLeafText(el, text, node.href, opts)
         if node.title is not None:
             SvgElement("title", text=node.title).addTo(el)
+        _addStyle(el, node.style, opts)
         el.addTo(parent)
         return
     if isinstance(node, ast.NonTerminal):
@@ -1096,6 +1107,7 @@ def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: f
         _addLeafText(el, text, node.href, opts)
         if node.title is not None:
             SvgElement("title", text=node.title).addTo(el)
+        _addStyle(el, node.style, opts)
         el.addTo(parent)
         return
     if isinstance(node, ast.Comment):
@@ -1109,6 +1121,7 @@ def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: f
         _addLeafText(el, text, node.href, opts)
         if node.title is not None:
             SvgElement("title", text=node.title).addTo(el)
+        _addStyle(el, node.style, opts)
         el.addTo(parent)
         return
     if isinstance(node, ast.Skip):
@@ -1125,6 +1138,7 @@ def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: f
         Path(x + leftGap + m.width, y, opts).h(rightGap).addTo(el)
         x += leftGap
         SvgElement("rect", {"x": x, "y": y - m.up, "width": m.width, "height": m.up + m.height + m.down}).addTo(el)
+        _addStyle(el, node.style, opts)
         el.addTo(parent)
         return
     raise TypeError(f"Unknown diagram item: {node!r}")
@@ -1145,8 +1159,6 @@ def renderSvg(
     height: float = 0
     width: float = 0
     for item in items:
-        if isinstance(item.node, ast.Style):
-            continue
         width += item.width + (20 if item.needsSpace else 0)
         up = max(up, item.up - height)
         height += item.height
@@ -1162,12 +1174,7 @@ def renderSvg(
     x = pl
     y = paddingTop + up
     g = SvgElement("g", {"transform": "translate(.5 .5)"} if opts.STROKE_ODD_PIXEL_LENGTH else None)
-    styles: list[SvgElement] = []
     for item in items:
-        if isinstance(item.node, ast.Style):
-            if opts.ALLOW_STYLE:
-                styles.append(SvgElement._rawStyle(item.node.css))
-            continue
         if item.needsSpace:
             Path(x, y, opts).h(10).addTo(g)
             x += 10
@@ -1190,6 +1197,5 @@ def renderSvg(
         },
     )
     g.addTo(svg)
-    for styleEl in styles:
-        styleEl.addTo(svg)
+    _addStyle(svg, diagram.style, opts)
     return svg

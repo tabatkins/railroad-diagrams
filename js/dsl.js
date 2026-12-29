@@ -17,7 +17,6 @@ import {
 	Skip,
 	Stack,
 	Start,
-	Style,
 	Terminal,
 	ZeroOrMore,
 } from "./railroad.js";
@@ -226,9 +225,13 @@ function _parseDslBlockAttrs(text, line) {
 	return new Block(opts);
 }
 
+export function _mergeStyles(styles) {
+	return styles.length ? styles.join("\n") : undefined;
+}
+
 // Construct variadic containers from already-validated DiagramItem arrays
 // without spreading them onto the JS call stack.
-export function _makeDiagram(items, complex = false) {
+export function _makeDiagram(items, complex = false, style = undefined) {
 	const diagram = complex ? new ComplexDiagram() : new Diagram();
 	const normalized = items.slice();
 	if (!(normalized[0] instanceof Start)) {
@@ -238,68 +241,76 @@ export function _makeDiagram(items, complex = false) {
 		normalized.push(complex ? new End({ type: "complex" }) : new End());
 	}
 	diagram.items = normalized;
+	diagram.style = style;
 	return diagram;
 }
 
-export function _makeSequence(items) {
+export function _makeSequence(items, style = undefined) {
 	const node = new Sequence();
 	node.items = items;
+	node.style = style;
 	return node;
 }
 
-export function _makeStack(items) {
+export function _makeStack(items, style = undefined) {
 	const node = new Stack(items[0]);
 	node.items = items;
+	node.style = style;
 	return node;
 }
 
-export function _makeOptionalSequence(items) {
+export function _makeOptionalSequence(items, style = undefined) {
 	if (items.length === 1) {
-		return new Sequence(items[0]);
+		return _makeSequence(items, style);
 	}
 	const node = new OptionalSequence(items[0], items[1]);
 	node.items = items;
+	node.style = style;
 	return node;
 }
 
-export function _makeHorizontalChoice(items) {
+export function _makeHorizontalChoice(items, style = undefined) {
 	if (items.length === 1) {
-		return new Sequence(items[0]);
+		return _makeSequence(items, style);
 	}
 	const node = new HorizontalChoice(items[0], items[1]);
 	node.items = items;
+	node.style = style;
 	return node;
 }
 
-export function _makeChoice(normal, items) {
+export function _makeChoice(normal, items, style = undefined) {
 	const node = new Choice(0, items[0]);
 	node.items = items;
 	node.normal = normal;
+	node.style = style;
 	return node;
 }
 
-export function _makeMultipleChoice(normal, type, items) {
+export function _makeMultipleChoice(normal, type, items, style = undefined) {
 	const node = new MultipleChoice(0, type, items[0]);
 	node.items = items;
 	node.normal = normal;
+	node.style = style;
 	return node;
 }
 
 function _buildDslDiagramNode(frame) {
+	const style = _mergeStyles(frame.styles);
 	if (frame.canonical === "ComplexDiagram") {
 		if (frame.prelude) {
 			throw new ParseError(`Line ${frame.line} - ComplexDiagram commands cannot have preludes.`, {
 				line: frame.line,
 			});
 		}
-		return _makeDiagram(frame.children, true);
+		return _makeDiagram(frame.children, true, style);
 	}
 	const diagramType = frame.prelude || "simple";
 	if (diagramType === "simple") {
-		return _makeDiagram(frame.children, false);
+		return _makeDiagram(frame.children, false, style);
 	}
 	if (diagramType === "complex") {
-		return _makeDiagram(frame.children, true);
+		return _makeDiagram(frame.children, true, style);
 	}
 	throw new ParseError(
 		`Line ${frame.line} - Diagram preludes must be nothing, 'simple', or 'complex'. Got:\n${frame.prelude}`,
@@ -351,21 +362,22 @@ function _buildDslLeaf(cmd, prelude, text, line) {
 				throw new ParseError(`Line ${line} - Block commands cannot have preludes.`, { line });
 			}
 			return _parseDslBlockAttrs(text, line);
-		case "Style":
-			if (prelude) {
-				throw new ParseError(`Line ${line} - Style commands cannot have preludes.`, { line });
-			}
-			return new Style(text);
 		default:
 			throw new ParseError(`Line ${line} - Unknown command '${cmd}'.`, { line });
 	}
 }
 
 function _finishDslBlock(frame) {
+	const style = _mergeStyles(frame.styles);
+	if (frame.leaf !== null) {
+		frame.leaf.style = style;
+		return frame.leaf;
+	}
 	const cmd = frame.canonical;
 	const line = frame.line;
 	const prelude = frame.prelude;
 	const children = frame.children;
+	const styleOpts = style === undefined ? undefined : { style };
 
 	switch (cmd) {
 		case "Sequence":
@@ -375,7 +387,7 @@ function _finishDslBlock(frame) {
 			if (!children.length) {
 				throw new ParseError(`Line ${line} - Sequence commands need at least one child.`, { line });
 			}
-			return _makeSequence(children);
+			return _makeSequence(children, style);
 
 		case "Choice": {
 			const def = !prelude ? 0 : _parseDslInt(prelude, "Choice", line);
@@ -388,7 +400,7 @@ function _finishDslBlock(frame) {
 					{ line },
 				);
 			}
-			return _makeChoice(def, children);
+			return _makeChoice(def, children, style);
 		}
 
 		case "Optional":
@@ -400,7 +412,7 @@ function _finishDslBlock(frame) {
 			if (children.length !== 1) {
 				throw new ParseError(`Line ${line} - Optional commands need exactly one child.`, { line });
 			}
-			return new Optional(children[0], prelude === "skip");
+			return new Optional(children[0], prelude === "skip", styleOpts);
 
 		case "Stack":
 			if (prelude) {
@@ -409,7 +421,7 @@ function _finishDslBlock(frame) {
 			if (!children.length) {
 				throw new ParseError(`Line ${line} - Stack commands need at least one child.`, { line });
 			}
-			return _makeStack(children);
+			return _makeStack(children, style);
 
 		case "OneOrMore":
 			if (prelude) {
@@ -418,7 +430,7 @@ function _finishDslBlock(frame) {
 			if (children.length < 1 || children.length > 2) {
 				throw new ParseError(`Line ${line} - OneOrMore commands must have one or two children.`, { line });
 			}
-			return new OneOrMore(children[0], children[1]);
+			return new OneOrMore(children[0], children[1], styleOpts);
 
 		case "ZeroOrMore": {
 			if (prelude !== "" && prelude !== "skip") {
@@ -431,7 +443,7 @@ function _finishDslBlock(frame) {
 				throw new ParseError(`Line ${line} - ZeroOrMore commands must have one or two children.`, { line });
 			}
 			const repeat = children.length === 2 ? children[1] : undefined;
-			return new ZeroOrMore(children[0], repeat, prelude === "skip");
+			return new ZeroOrMore(children[0], repeat, prelude === "skip", styleOpts);
 		}
 
 		case "Group":
@@ -442,12 +454,12 @@ function _finishDslBlock(frame) {
 						{ line },
 					);
 				}
-				return new Group(children[0], prelude);
+				return new Group(children[0], prelude, styleOpts);
 			}
 			if (children.length < 1 || children.length > 2) {
 				throw new ParseError(`Line ${line} - Group commands must have one or two children.`, { line });
 			}
-			return new Group(children[0], children.length === 2 ? children[1] : undefined);
+			return new Group(children[0], children.length === 2 ? children[1] : undefined, styleOpts);
 
 		case "OptionalSequence":
 			if (prelude) {
@@ -456,7 +468,7 @@ function _finishDslBlock(frame) {
 			if (!children.length) {
 				throw new ParseError(`Line ${line} - OptionalSequence commands need at least one child.`, { line });
 			}
-			return _makeOptionalSequence(children);
+			return _makeOptionalSequence(children, style);
 
 		case "AlternatingSequence":
 			if (prelude) {
@@ -467,7 +479,9 @@ function _finishDslBlock(frame) {
 					line,
 				});
 			}
-			return new AlternatingSequence(children[0], children[1]);
+			return styleOpts
+				? new AlternatingSequence(children[0], children[1], styleOpts)
+				: new AlternatingSequence(children[0], children[1]);
 
 		case "HorizontalChoice":
 			if (prelude) {
@@ -476,7 +490,7 @@ function _finishDslBlock(frame) {
 			if (!children.length) {
 				throw new ParseError(`Line ${line} - HorizontalChoice commands need at least one child.`, { line });
 			}
-			return _makeHorizontalChoice(children);
+			return _makeHorizontalChoice(children, style);
 
 		case "MultipleChoice": {
 			const parts = prelude ? prelude.split(/\s+/) : [];
@@ -512,7 +526,7 @@ function _finishDslBlock(frame) {
 					{ line },
 				);
 			}
-			return _makeMultipleChoice(def, mcType, children);
+			return _makeMultipleChoice(def, mcType, children, style);
 		}
 
 		default:
@@ -528,12 +542,12 @@ export function parseDsl(source) {
 	let indentLen = 0;
 	let indentCharCode = -1;
 
-	const root = { canonical: "__root__", rawName: "Diagram", prelude: "", children: [], line: 0 };
+	const root = { canonical: "__root__", rawName: "Diagram", prelude: "", children: [], styles: [], line: 0, leaf: null };
 	const stack = [root];
 	let hasRootDiagram = false;
 	let lastIndent = 0;
-	let prevLeafCanonical = null;
-	let prevLeafLine = 0;
+	let prevChildless = null;
+	let prevChildlessLine = 0;
 
 	let lineStart = 0;
 	let lineNum = 0;
@@ -606,9 +620,9 @@ export function parseDsl(source) {
 				);
 			}
 
-			if (prevLeafCanonical !== null && indent === lastIndent + 1) {
-				throw new ParseError(`Line ${prevLeafLine} - ${prevLeafCanonical} commands cannot have children.`, {
-					line: prevLeafLine,
+			if (prevChildless !== null && indent === lastIndent + 1) {
+				throw new ParseError(`Line ${prevChildlessLine} - ${prevChildless} commands cannot have children.`, {
+					line: prevChildlessLine,
 				});
 			}
 
@@ -687,6 +701,13 @@ export function parseDsl(source) {
 				stack[stack.length - 1].children.push(_finishDslBlock(finished));
 			}
 
+			const parent = stack[stack.length - 1];
+			if (parent.leaf !== null && canonical !== "Style") {
+				throw new ParseError(`Line ${parent.line} - ${parent.canonical} commands can only have Style children.`, {
+					line: parent.line,
+				});
+			}
+
 			lastIndent = indent;
 
 			if (isBlock) {
@@ -703,7 +724,7 @@ export function parseDsl(source) {
 							{ line: lineNum },
 						);
 					}
-					if (root.children.length) {
+					if (root.children.length || root.styles.length) {
 						throw new ParseError(
 							`Line ${lineNum} - ${canonical} must be the sole top-level command.`,
 							{ line: lineNum },
@@ -716,12 +737,23 @@ export function parseDsl(source) {
 						{ line: lineNum },
 					);
 				}
-				stack.push({ canonical, rawName, prelude: afterColon, children: [], line: lineNum });
-				prevLeafCanonical = null;
+				stack.push({ canonical, rawName, prelude: afterColon, children: [], styles: [], line: lineNum, leaf: null });
+				prevChildless = null;
+			} else if (canonical === "Style") {
+				if (beforeColon) {
+					throw new ParseError(`Line ${lineNum} - Style commands cannot have preludes.`, { line: lineNum });
+				}
+				parent.styles.push(afterColon);
+				prevChildless = "Style";
+				prevChildlessLine = lineNum;
+			} else if (canonical === "Skip") {
+				parent.children.push(_buildDslLeaf(canonical, beforeColon, afterColon, lineNum));
+				prevChildless = "Skip";
+				prevChildlessLine = lineNum;
 			} else {
-				stack[stack.length - 1].children.push(_buildDslLeaf(canonical, beforeColon, afterColon, lineNum));
-				prevLeafCanonical = canonical;
-				prevLeafLine = lineNum;
+				const leaf = _buildDslLeaf(canonical, beforeColon, afterColon, lineNum);
+				stack.push({ canonical, rawName, prelude: "", children: [], styles: [], line: lineNum, leaf });
+				prevChildless = null;
 			}
 		}
 
@@ -740,7 +772,7 @@ export function parseDsl(source) {
 					{ line: finished.line },
 				);
 			}
-			if (root.children.length) {
+			if (root.children.length || root.styles.length) {
 				throw new ParseError(
 					`Line ${finished.line} - ${finished.canonical} must be the sole top-level command.`,
 					{ line: finished.line },
@@ -751,5 +783,5 @@ export function parseDsl(source) {
 		stack[stack.length - 1].children.push(_finishDslBlock(finished));
 	}
 
-	return _makeDiagram(root.children, false);
+	return _makeDiagram(root.children, false, _mergeStyles(root.styles));
 }

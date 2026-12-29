@@ -311,9 +311,11 @@ pub struct Options {
     /// schemes omit the `<a>` wrapper and set `data-bad-url` on the `<text>`
     /// element (with XML 1.0-illegal characters replaced by `U+FFFD`).
     pub allowed_schemes: Vec<String>,
-    /// If `true`, emits inline `<style>` elements for [`Style`](crate::Style)
-    /// nodes in SVG output, wrapped in a prelude-less `@scope { ... }` rule
-    /// (default `false`). Does not affect the stylesheet embedded by
+    /// If `true`, emits inline `<style>` elements for non-empty node
+    /// `style` strings (including those parsed from DSL/KDL `Style` nodes and
+    /// KDL `style` properties) in SVG output, wrapped in a prelude-less
+    /// `@scope { ... }` rule (default `false`). Does not affect the stylesheet
+    /// embedded by
     /// [`Diagram::to_standalone`](crate::Diagram::to_standalone) /
     /// [`Diagram::to_standalone_with`](crate::Diagram::to_standalone_with).
     /// Note that `@scope` is not a security boundary: untrusted CSS can close

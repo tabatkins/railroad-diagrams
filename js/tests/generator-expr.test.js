@@ -56,8 +56,8 @@ describe("generator JS expression parser", () => {
 				ZeroOrMore("z2", undefined, false),
 				Group("g", "lbl"),
 				Block({ width: 40.5, up: .5, height: 1e1, down: 2., needsSpace: false }),
-				Style(\`svg { fill: none; }\`),
 				End({ type: "complex" }),
+				{ style: \`svg { fill: none; }\` },
 			)); // trailing comment
 		`;
 		const fullExpected = rr.ComplexDiagram(
@@ -80,14 +80,43 @@ describe("generator JS expression parser", () => {
 			rr.ZeroOrMore("z2", undefined, false),
 			rr.Group("g", "lbl"),
 			rr.Block({ width: 40.5, up: 0.5, height: 10, down: 2, needsSpace: false }),
-			rr.Style("svg { fill: none; }"),
 			rr.End({ type: "complex" }),
+			{ style: "svg { fill: none; }" },
 		);
 		const parsedFull = parseJsExpr(fullSrc, rr);
 		assert.ok(parsedFull instanceof ComplexDiagram);
 		assert.ok(!parsedFull.toString().includes("<style"));
 		assert.equal(parsedFull.toString(), fullExpected.toString());
 		assert.equal(parsedFull.toString({ ALLOW_STYLE: true }), fullExpected.toString({ ALLOW_STYLE: true }));
+	});
+
+	it("supports node { style } options", () => {
+		const src = `Diagram(
+			Terminal("x", { href: "#x", style: "/* t */" }),
+			Block({ style: "/* b */" }),
+			Choice(0, "a", "b", { style: "/* c" + "1 */" }),
+			Group("g", { style: "/* g */" }),
+			Optional("o", { style: "/* o */" }),
+			Sequence("s", { style: undefined }),
+			Stack("t", { style: null }),
+			End({ style: "/* e */" }),
+			{ style: "/* d */" },
+		)`;
+		const expected = rr.Diagram(
+			rr.Terminal("x", { href: "#x", style: "/* t */" }),
+			rr.Block({ style: "/* b */" }),
+			rr.Choice(0, "a", "b", { style: "/* c1 */" }),
+			rr.Group("g", { style: "/* g */" }),
+			rr.Optional("o", { style: "/* o */" }),
+			rr.Sequence("s"),
+			rr.Stack("t"),
+			rr.End({ style: "/* e */" }),
+			{ style: "/* d */" },
+		);
+		const parsed = parseJsExpr(src, rr);
+		assert.equal(parsed.toString(), expected.toString());
+		assert.equal(parsed.toString({ ALLOW_STYLE: true }), expected.toString({ ALLOW_STYLE: true }));
+		assert.equal(parsed.toText(), expected.toText());
 	});
 
 	it("supports string escapes, plain template literals, and string/number concatenation", () => {
@@ -203,6 +232,11 @@ describe("generator JS expression parser", () => {
 			'Diagram({} + "a")',
 			'Diagram(Terminal("a") + "b")',
 			'Diagram(Terminal("a", { href: Terminal("b") }))',
+			'Style("x")',
+			'Diagram(Style("x"))',
+			'Diagram(new Style("x"))',
+			"Diagram({ style: 123 })",
+			'Diagram({ style: Style("x") })',
 			'Diagram("a", , "b")',
 			`${"(".repeat(300)}Diagram("a")${")".repeat(300)}`,
 			`Diagram(${"Sequence(".repeat(300)}"a"${")".repeat(300)})`,
@@ -234,6 +268,8 @@ describe("generator JS expression parser", () => {
 
 	it("still fails cleanly if an options object is passed as a diagram child and filters bad hrefs", () => {
 		assert.throws(() => parseJsExpr('Diagram({ href: "#a" })', rr), TypeError);
+		assert.throws(() => parseJsExpr('Diagram({ style: "x", href: "#a" })', rr), TypeError);
+		assert.throws(() => parseJsExpr('Diagram(Optional({ style: "x" }))', rr), TypeError);
 		const svg = parseJsExpr('Diagram(Terminal("x", { href: "javascript:alert(1)" }))', rr).toString();
 		assert.ok(!svg.includes("<a "));
 		assert.ok(svg.includes('data-bad-url="javascript:alert(1)"'));

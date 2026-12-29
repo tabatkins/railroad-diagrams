@@ -30,7 +30,6 @@ from .diagram import (
     Skip,
     Stack,
     Start,
-    Style,
     Terminal,
     ZeroOrMore,
 )
@@ -170,14 +169,15 @@ _KDL_HAS_ARGS_PROPS = "args" in getattr(kdl.Node, "__dataclass_fields__", ())
 
 _MAX_DEPTH = 64
 
-_PROPS_TYPE = frozenset({"type"})
-_PROPS_LEAF = frozenset({"href", "title", "cls", "class"})
-_PROPS_START = frozenset({"type", "label"})
-_PROPS_BLOCK = frozenset({"width", "up", "height", "down", "needsSpace", "needs-space"})
-_PROPS_CHOICE = frozenset({"default", "normal"})
-_PROPS_MULTI_CHOICE = frozenset({"default", "normal", "type"})
-_PROPS_SKIP = frozenset({"skip"})
-_PROPS_LABEL = frozenset({"label"})
+_PROPS_STYLE = frozenset({"style"})
+_PROPS_TYPE = frozenset({"type", "style"})
+_PROPS_LEAF = frozenset({"href", "title", "cls", "class", "style"})
+_PROPS_START = frozenset({"type", "label", "style"})
+_PROPS_BLOCK = frozenset({"width", "up", "height", "down", "needsSpace", "needs-space", "style"})
+_PROPS_CHOICE = frozenset({"default", "normal", "style"})
+_PROPS_MULTI_CHOICE = frozenset({"default", "normal", "type", "style"})
+_PROPS_SKIP = frozenset({"skip", "style"})
+_PROPS_LABEL = frozenset({"label", "style"})
 
 
 def _normalizeCommand(name: str) -> str:
@@ -227,13 +227,22 @@ def parse(source: str, syntax: Syntax = "auto") -> Diagram:
 # ---------------------------------------------------------------------------
 
 
+type _StyledLeaf = Terminal | NonTerminal | Comment | Start | End | Block
+
+
 @dataclasses.dataclass(slots=True)
 class _BlockFrame:
     canonical: str
     rawName: str
     prelude: str
     children: list[DiagramItem]
+    styles: list[str]
     line: int
+    leaf: _StyledLeaf | None = None
+
+
+def _mergeStyles(styles: list[str]) -> str | None:
+    return "\n".join(styles) if styles else None
 
 
 def _parseDslInt(raw: str, cmd: str, line: int) -> int:
@@ -288,37 +297,32 @@ def _parseDslBlockAttrs(text: str, line: int) -> Block:
 
 
 def _buildDslDiagramNode(frame: _BlockFrame) -> Diagram:
+    style = _mergeStyles(frame.styles)
     if frame.canonical == "ComplexDiagram":
         if frame.prelude:
             raise ParseError(
                 f"Line {frame.line} - ComplexDiagram commands cannot have preludes.",
                 line=frame.line,
             )
-        return ComplexDiagram(*frame.children)
+        return ComplexDiagram(*frame.children, style=style)
     diagramType = frame.prelude or "simple"
     if diagramType == "simple":
-        return Diagram(*frame.children)
+        return Diagram(*frame.children, style=style)
     if diagramType == "complex":
-        return ComplexDiagram(*frame.children)
+        return ComplexDiagram(*frame.children, style=style)
     raise ParseError(
         f"Line {frame.line} - Diagram preludes must be nothing, 'simple', or 'complex'. Got:\n{frame.prelude}",
         line=frame.line,
     )
 
 
-def _buildDslLeaf(cmd: str, prelude: str | None, text: str, line: int) -> DiagramItem:
+def _buildDslLeaf(cmd: str, prelude: str | None, text: str, line: int) -> _StyledLeaf:
     if cmd == "Terminal":
         return Terminal(text, href=prelude)
     if cmd == "NonTerminal":
         return NonTerminal(text, href=prelude)
     if cmd == "Comment":
         return Comment(text, href=prelude)
-    if cmd == "Skip":
-        if prelude:
-            raise ParseError(f"Line {line} - Skip commands cannot have preludes.", line=line)
-        if text:
-            raise ParseError(f"Line {line} - Skip commands cannot have text.", line=line)
-        return Skip()
     if cmd == "Start":
         startType = prelude or "simple"
         if startType not in ("simple", "complex"):
@@ -341,14 +345,14 @@ def _buildDslLeaf(cmd: str, prelude: str | None, text: str, line: int) -> Diagra
         if prelude:
             raise ParseError(f"Line {line} - Block commands cannot have preludes.", line=line)
         return _parseDslBlockAttrs(text, line)
-    if cmd == "Style":
-        if prelude:
-            raise ParseError(f"Line {line} - Style commands cannot have preludes.", line=line)
-        return Style(text)
     raise ParseError(f"Line {line} - Unknown command '{cmd}'.", line=line)
 
 
 def _finishDslBlock(frame: _BlockFrame) -> DiagramItem:
+    style = _mergeStyles(frame.styles)
+    if frame.leaf is not None:
+        frame.leaf.style = style
+        return frame.leaf
     cmd = frame.canonical
     line = frame.line
     prelude = frame.prelude
@@ -359,7 +363,7 @@ def _finishDslBlock(frame: _BlockFrame) -> DiagramItem:
             raise ParseError(f"Line {line} - Sequence commands cannot have preludes.", line=line)
         if not children:
             raise ParseError(f"Line {line} - Sequence commands need at least one child.", line=line)
-        return Sequence(*children)
+        return Sequence(*children, style=style)
 
     if cmd == "Choice":
         default = 0 if not prelude else _parseDslInt(prelude, "Choice", line)
@@ -370,7 +374,7 @@ def _finishDslBlock(frame: _BlockFrame) -> DiagramItem:
                 f"Line {line} - Choice index {default} is out of range for {len(children)} children.",
                 line=line,
             )
-        return Choice(default, *children)
+        return Choice(default, *children, style=style)
 
     if cmd == "Optional":
         if prelude and prelude != "skip":
@@ -380,21 +384,21 @@ def _finishDslBlock(frame: _BlockFrame) -> DiagramItem:
             )
         if len(children) != 1:
             raise ParseError(f"Line {line} - Optional commands need exactly one child.", line=line)
-        return Optional(children[0], skip=(prelude == "skip"))
+        return Optional(children[0], skip=(prelude == "skip"), style=style)
 
     if cmd == "Stack":
         if prelude:
             raise ParseError(f"Line {line} - Stack commands cannot have preludes.", line=line)
         if not children:
             raise ParseError(f"Line {line} - Stack commands need at least one child.", line=line)
-        return Stack(*children)
+        return Stack(*children, style=style)
 
     if cmd == "OneOrMore":
         if prelude:
             raise ParseError(f"Line {line} - OneOrMore commands cannot have preludes.", line=line)
         if not (1 <= len(children) <= 2):
             raise ParseError(f"Line {line} - OneOrMore commands must have one or two children.", line=line)
-        return OneOrMore(*children)
+        return OneOrMore(*children, style=style)
 
     if cmd == "ZeroOrMore":
         if prelude and prelude != "skip":
@@ -405,7 +409,7 @@ def _finishDslBlock(frame: _BlockFrame) -> DiagramItem:
         if not (1 <= len(children) <= 2):
             raise ParseError(f"Line {line} - ZeroOrMore commands must have one or two children.", line=line)
         repeat = children[1] if len(children) == 2 else None
-        return ZeroOrMore(children[0], repeat=repeat, skip=(prelude == "skip"))
+        return ZeroOrMore(children[0], repeat=repeat, skip=(prelude == "skip"), style=style)
 
     if cmd == "Group":
         if prelude:
@@ -414,17 +418,17 @@ def _finishDslBlock(frame: _BlockFrame) -> DiagramItem:
                     f"Line {line} - Group commands with a label prelude need exactly one child.",
                     line=line,
                 )
-            return Group(children[0], prelude)
+            return Group(children[0], prelude, style=style)
         if not (1 <= len(children) <= 2):
             raise ParseError(f"Line {line} - Group commands must have one or two children.", line=line)
-        return Group(children[0], children[1] if len(children) == 2 else None)
+        return Group(children[0], children[1] if len(children) == 2 else None, style=style)
 
     if cmd == "OptionalSequence":
         if prelude:
             raise ParseError(f"Line {line} - OptionalSequence commands cannot have preludes.", line=line)
         if not children:
             raise ParseError(f"Line {line} - OptionalSequence commands need at least one child.", line=line)
-        return OptionalSequence(*children)
+        return OptionalSequence(*children, style=style)
 
     if cmd == "AlternatingSequence":
         if prelude:
@@ -434,14 +438,14 @@ def _finishDslBlock(frame: _BlockFrame) -> DiagramItem:
                 f"Line {line} - AlternatingSequence commands need exactly two children.",
                 line=line,
             )
-        return AlternatingSequence(children[0], children[1])
+        return AlternatingSequence(children[0], children[1], style=style)
 
     if cmd == "HorizontalChoice":
         if prelude:
             raise ParseError(f"Line {line} - HorizontalChoice commands cannot have preludes.", line=line)
         if not children:
             raise ParseError(f"Line {line} - HorizontalChoice commands need at least one child.", line=line)
-        return HorizontalChoice(*children)
+        return HorizontalChoice(*children, style=style)
 
     if cmd == "MultipleChoice":
         parts = prelude.split() if prelude else []
@@ -472,7 +476,7 @@ def _finishDslBlock(frame: _BlockFrame) -> DiagramItem:
                 f"Line {line} - MultipleChoice index {default} is out of range for {len(children)} children.",
                 line=line,
             )
-        return MultipleChoice(default, mcType, *children)
+        return MultipleChoice(default, mcType, *children, style=style)
 
     raise ParseError(f"Line {line} - Unknown command '{frame.rawName}'.", line=line)
 
@@ -486,12 +490,12 @@ def parseDsl(source: str) -> Diagram:
     indentLen = 0
     indentChar = ""
 
-    root = _BlockFrame(canonical="__root__", rawName="Diagram", prelude="", children=[], line=0)
+    root = _BlockFrame(canonical="__root__", rawName="Diagram", prelude="", children=[], styles=[], line=0)
     stack: list[_BlockFrame] = [root]
     hasRootDiagram = False
     lastIndent = 0
-    prevLeafCanonical: str | None = None
-    prevLeafLine = 0
+    prevChildless: str | None = None
+    prevChildlessLine = 0
 
     for lineNum, rawLine in enumerate(rawLines, 1):
         if not rawLine or rawLine.isspace():
@@ -547,10 +551,10 @@ def parseDsl(source: str) -> Diagram:
                 line=lineNum,
             )
 
-        if prevLeafCanonical is not None and indent == lastIndent + 1:
+        if prevChildless is not None and indent == lastIndent + 1:
             raise ParseError(
-                f"Line {prevLeafLine} - {prevLeafCanonical} commands cannot have children.",
-                line=prevLeafLine,
+                f"Line {prevChildlessLine} - {prevChildless} commands cannot have children.",
+                line=prevChildlessLine,
             )
 
         colon = rawLine.find(":", pos)
@@ -599,6 +603,13 @@ def parseDsl(source: str) -> Diagram:
                 )
             stack[-1].children.append(_finishDslBlock(finished))
 
+        if stack[-1].leaf is not None and canonical != "Style":
+            parent = stack[-1]
+            raise ParseError(
+                f"Line {parent.line} - {parent.canonical} commands can only have Style children.",
+                line=parent.line,
+            )
+
         lastIndent = indent
 
         if isBlock:
@@ -613,7 +624,7 @@ def parseDsl(source: str) -> Diagram:
                         f"Line {lineNum} - {canonical} cannot be nested inside another command.",
                         line=lineNum,
                     )
-                if root.children:
+                if root.children or root.styles:
                     raise ParseError(
                         f"Line {lineNum} - {canonical} must be the sole top-level command.",
                         line=lineNum,
@@ -624,12 +635,26 @@ def parseDsl(source: str) -> Diagram:
                     f"Line {lineNum} - Maximum nesting depth of {_MAX_DEPTH} exceeded.",
                     line=lineNum,
                 )
-            stack.append(_BlockFrame(canonical, rawName, afterColon, [], lineNum))
-            prevLeafCanonical = None
+            stack.append(_BlockFrame(canonical, rawName, afterColon, [], [], lineNum))
+            prevChildless = None
+        elif canonical == "Style":
+            if beforeColon:
+                raise ParseError(f"Line {lineNum} - Style commands cannot have preludes.", line=lineNum)
+            stack[-1].styles.append(afterColon)
+            prevChildless = "Style"
+            prevChildlessLine = lineNum
+        elif canonical == "Skip":
+            if beforeColon:
+                raise ParseError(f"Line {lineNum} - Skip commands cannot have preludes.", line=lineNum)
+            if afterColon:
+                raise ParseError(f"Line {lineNum} - Skip commands cannot have text.", line=lineNum)
+            stack[-1].children.append(Skip())
+            prevChildless = "Skip"
+            prevChildlessLine = lineNum
         else:
-            stack[-1].children.append(_buildDslLeaf(canonical, beforeColon, afterColon, lineNum))
-            prevLeafCanonical = canonical
-            prevLeafLine = lineNum
+            leaf = _buildDslLeaf(canonical, beforeColon, afterColon, lineNum)
+            stack.append(_BlockFrame(canonical, rawName, "", [], [], lineNum, leaf))
+            prevChildless = None
 
     while len(stack) > 1:
         finished = stack.pop()
@@ -639,7 +664,7 @@ def parseDsl(source: str) -> Diagram:
                     f"Line {finished.line} - {finished.canonical} cannot be nested inside another command.",
                     line=finished.line,
                 )
-            if root.children:
+            if root.children or root.styles:
                 raise ParseError(
                     f"Line {finished.line} - {finished.canonical} must be the sole top-level command.",
                     line=finished.line,
@@ -647,7 +672,7 @@ def parseDsl(source: str) -> Diagram:
             return _buildDslDiagramNode(finished)
         stack[-1].children.append(_finishDslBlock(finished))
 
-    return Diagram(*root.children)
+    return Diagram(*root.children, style=_mergeStyles(root.styles))
 
 
 # ---------------------------------------------------------------------------
@@ -741,6 +766,30 @@ def _kdlExpectSkip(val: Any, cmd: str) -> bool:
     raise ParseError(f"{cmd} skip option must be a boolean or 'skip', got {val!r}.")
 
 
+def _parseKdlStyle(node: Any) -> str:
+    if node.nodes:
+        raise ParseError("Style nodes cannot have children.")
+    args, props = _kdlNodeParts(node)
+    _kdlRejectProps(props, "Style")
+    if len(args) != 1:
+        raise ParseError("Style requires exactly one CSS string argument.")
+    return _kdlExpectStr(args[0], "Style css")
+
+
+def _splitKdlChildren(rawChildren: list[Any], props: dict[str, Any], cmd: str) -> tuple[list[Any], str | None]:
+    children: list[Any] = []
+    styles: list[str] = []
+    if "style" in props:
+        styles.append(_kdlExpectStr(props["style"], f"{cmd} 'style'"))
+    for child in rawChildren:
+        entry = _lookupCommand(child.name)
+        if entry is not None and entry[0] == "Style":
+            styles.append(_parseKdlStyle(child))
+        else:
+            children.append(child)
+    return children, _mergeStyles(styles)
+
+
 def parseKdl(source: str) -> Diagram:
     """Parse a KDL 2.0 railroad diagram description."""
     try:
@@ -758,23 +807,28 @@ def parseKdl(source: str) -> Diagram:
             return _buildKdlDiagramNode(nodes[0], firstEntry[0])
 
     items: list[DiagramItem] = []
+    styles: list[str] = []
     for node in nodes:
         entry = _lookupCommand(node.name)
         if entry is not None and entry[0] in ("Diagram", "ComplexDiagram"):
             raise ParseError(f"{entry[0]} must be the sole top-level node.")
-        items.append(_buildKdlItem(node, entry))
-    return Diagram(*items)
+        if entry is not None and entry[0] == "Style":
+            styles.append(_parseKdlStyle(node))
+        else:
+            items.append(_buildKdlItem(node, entry))
+    return Diagram(*items, style=_mergeStyles(styles))
 
 
 def _buildKdlDiagramNode(node: Any, canonical: str) -> Diagram:
     args, props = _kdlNodeParts(node)
-    items = [_buildKdlItem(c) for c in node.nodes]
+    children, style = _splitKdlChildren(node.nodes, props, canonical)
+    items = [_buildKdlItem(c) for c in children]
 
     if canonical == "ComplexDiagram":
         if args:
             raise ParseError("ComplexDiagram does not accept positional arguments.")
-        _kdlRejectProps(props, "ComplexDiagram")
-        return ComplexDiagram(*items)
+        _kdlCheckNoExtraProps(props, _PROPS_STYLE, "ComplexDiagram")
+        return ComplexDiagram(*items, style=style)
 
     _kdlCheckNoExtraProps(props, _PROPS_TYPE, "Diagram")
     if len(args) > 1:
@@ -789,9 +843,9 @@ def _buildKdlDiagramNode(node: Any, canonical: str) -> Diagram:
         diagramType = "simple"
 
     if diagramType == "simple":
-        return Diagram(*items)
+        return Diagram(*items, style=style)
     if diagramType == "complex":
-        return ComplexDiagram(*items)
+        return ComplexDiagram(*items, style=style)
     raise ParseError(f"Diagram type must be 'simple' or 'complex', got {diagramType!r}.")
 
 
@@ -801,14 +855,15 @@ def _buildKdlLeaf(
     args: list[Any],
     props: dict[str, Any],
     children: list[Any],
+    style: str | None,
 ) -> DiagramItem:
     if children:
-        raise ParseError(f"{cmd} nodes cannot have children.")
+        raise ParseError(f"{cmd} nodes can only have Style children.")
     if len(args) != 1:
         raise ParseError(f"{cmd} requires exactly one text argument.")
     text = _kdlExpectStr(args[0], f"{cmd} text")
     if not props:
-        return clsFactory(text)
+        return clsFactory(text, style=style)
     _kdlCheckNoExtraProps(props, _PROPS_LEAF, cmd)
     if "cls" in props and "class" in props:
         raise ParseError(f"{cmd} cannot specify both 'cls' and 'class' properties.")
@@ -816,7 +871,7 @@ def _buildKdlLeaf(
     title = _kdlExpectStr(props["title"], f"{cmd} 'title'") if "title" in props else None
     clsRaw = props["cls"] if "cls" in props else props.get("class")
     cls = _kdlExpectStr(clsRaw, f"{cmd} 'cls'") if clsRaw is not None else ""
-    return clsFactory(text, href=href, title=title, cls=cls)
+    return clsFactory(text, href=href, title=title, cls=cls, style=style)
 
 
 def _buildKdlItem(node: Any, entry: tuple[str, bool] | None = None, depth: int = 0) -> DiagramItem:
@@ -825,27 +880,36 @@ def _buildKdlItem(node: Any, entry: tuple[str, bool] | None = None, depth: int =
     if entry is None:
         raise ParseError(f"Unknown node '{node.name}'.")
     cmd, isBlock = entry
+    if cmd in ("Diagram", "ComplexDiagram"):
+        raise ParseError(f"{cmd} cannot be nested inside another node.")
     nextDepth = depth + 1
-    if isBlock and cmd not in ("Diagram", "ComplexDiagram") and nextDepth > _MAX_DEPTH:
+    if isBlock and nextDepth > _MAX_DEPTH:
         raise ParseError(f"Maximum nesting depth of {_MAX_DEPTH} exceeded.")
 
     args, props = _kdlNodeParts(node)
-    children = node.nodes
+    if cmd == "Skip":
+        if args:
+            raise ParseError("Skip does not accept arguments.")
+        _kdlRejectProps(props, "Skip")
+        if node.nodes:
+            raise ParseError("Skip nodes cannot have children.")
+        return Skip()
+    children, style = _splitKdlChildren(node.nodes, props, cmd)
 
     if cmd == "Terminal":
-        return _buildKdlLeaf("Terminal", Terminal, args, props, children)
+        return _buildKdlLeaf("Terminal", Terminal, args, props, children, style)
     if cmd == "NonTerminal":
-        return _buildKdlLeaf("NonTerminal", NonTerminal, args, props, children)
+        return _buildKdlLeaf("NonTerminal", NonTerminal, args, props, children, style)
     if cmd == "Comment":
-        return _buildKdlLeaf("Comment", Comment, args, props, children)
+        return _buildKdlLeaf("Comment", Comment, args, props, children, style)
 
     if cmd == "Sequence":
         if args:
             raise ParseError("Sequence does not accept positional arguments.")
-        _kdlRejectProps(props, "Sequence")
+        _kdlCheckNoExtraProps(props, _PROPS_STYLE, "Sequence")
         if not children:
             raise ParseError("Sequence requires at least one child.")
-        return Sequence(*[_buildKdlItem(c, None, nextDepth) for c in children])
+        return Sequence(*[_buildKdlItem(c, None, nextDepth) for c in children], style=style)
 
     if cmd == "Choice":
         _kdlCheckNoExtraProps(props, _PROPS_CHOICE, "Choice")
@@ -867,7 +931,7 @@ def _buildKdlItem(node: Any, entry: tuple[str, bool] | None = None, depth: int =
             raise ParseError("Choice requires at least one child.")
         if default < 0 or default >= len(children):
             raise ParseError(f"Choice index {default} is out of range for {len(children)} children.")
-        return Choice(default, *[_buildKdlItem(c, None, nextDepth) for c in children])
+        return Choice(default, *[_buildKdlItem(c, None, nextDepth) for c in children], style=style)
 
     if cmd == "Optional":
         _kdlCheckNoExtraProps(props, _PROPS_SKIP, "Optional")
@@ -883,23 +947,23 @@ def _buildKdlItem(node: Any, entry: tuple[str, bool] | None = None, depth: int =
             skip = False
         if len(children) != 1:
             raise ParseError("Optional requires exactly one child.")
-        return Optional(_buildKdlItem(children[0], None, nextDepth), skip=skip)
+        return Optional(_buildKdlItem(children[0], None, nextDepth), skip=skip, style=style)
 
     if cmd == "Stack":
         if args:
             raise ParseError("Stack does not accept positional arguments.")
-        _kdlRejectProps(props, "Stack")
+        _kdlCheckNoExtraProps(props, _PROPS_STYLE, "Stack")
         if not children:
             raise ParseError("Stack requires at least one child.")
-        return Stack(*[_buildKdlItem(c, None, nextDepth) for c in children])
+        return Stack(*[_buildKdlItem(c, None, nextDepth) for c in children], style=style)
 
     if cmd == "OneOrMore":
         if args:
             raise ParseError("OneOrMore does not accept positional arguments.")
-        _kdlRejectProps(props, "OneOrMore")
+        _kdlCheckNoExtraProps(props, _PROPS_STYLE, "OneOrMore")
         if not (1 <= len(children) <= 2):
             raise ParseError("OneOrMore requires one or two children.")
-        return OneOrMore(*[_buildKdlItem(c, None, nextDepth) for c in children])
+        return OneOrMore(*[_buildKdlItem(c, None, nextDepth) for c in children], style=style)
 
     if cmd == "ZeroOrMore":
         _kdlCheckNoExtraProps(props, _PROPS_SKIP, "ZeroOrMore")
@@ -917,15 +981,7 @@ def _buildKdlItem(node: Any, entry: tuple[str, bool] | None = None, depth: int =
             raise ParseError("ZeroOrMore requires one or two children.")
         built = [_buildKdlItem(c, None, nextDepth) for c in children]
         repeat = built[1] if len(built) == 2 else None
-        return ZeroOrMore(built[0], repeat=repeat, skip=skip)
-
-    if cmd == "Skip":
-        if args:
-            raise ParseError("Skip does not accept arguments.")
-        _kdlRejectProps(props, "Skip")
-        if children:
-            raise ParseError("Skip nodes cannot have children.")
-        return Skip()
+        return ZeroOrMore(built[0], repeat=repeat, skip=skip, style=style)
 
     if cmd == "Group":
         _kdlCheckNoExtraProps(props, _PROPS_LABEL, "Group")
@@ -942,18 +998,15 @@ def _buildKdlItem(node: Any, entry: tuple[str, bool] | None = None, depth: int =
         if groupLabel is not None:
             if len(children) != 1:
                 raise ParseError("Group with a label argument/property requires exactly one child.")
-            return Group(_buildKdlItem(children[0], None, nextDepth), groupLabel)
+            return Group(_buildKdlItem(children[0], None, nextDepth), groupLabel, style=style)
         if not (1 <= len(children) <= 2):
             raise ParseError("Group requires one or two children.")
         built = [_buildKdlItem(c, None, nextDepth) for c in children]
-        return Group(built[0], built[1] if len(built) == 2 else None)
-
-    if cmd in ("Diagram", "ComplexDiagram"):
-        raise ParseError(f"{cmd} cannot be nested inside another node.")
+        return Group(built[0], built[1] if len(built) == 2 else None, style=style)
 
     if cmd == "Start":
         if children:
-            raise ParseError("Start nodes cannot have children.")
+            raise ParseError("Start nodes can only have Style children.")
         _kdlCheckNoExtraProps(props, _PROPS_START, "Start")
         if len(args) > 1:
             raise ParseError("Start accepts at most one positional argument (label).")
@@ -968,11 +1021,11 @@ def _buildKdlItem(node: Any, entry: tuple[str, bool] | None = None, depth: int =
             label = _kdlExpectStr(props["label"], "Start 'label'")
         else:
             label = None
-        return Start(type=startType, label=label or None)
+        return Start(type=startType, label=label or None, style=style)
 
     if cmd == "End":
         if children:
-            raise ParseError("End nodes cannot have children.")
+            raise ParseError("End nodes can only have Style children.")
         _kdlCheckNoExtraProps(props, _PROPS_TYPE, "End")
         if len(args) > 1:
             raise ParseError("End accepts at most one positional argument ('simple' or 'complex').")
@@ -986,11 +1039,11 @@ def _buildKdlItem(node: Any, entry: tuple[str, bool] | None = None, depth: int =
             endType = "simple"
         if endType not in ("simple", "complex"):
             raise ParseError(f"End type must be 'simple' or 'complex', got {endType!r}.")
-        return End(type=endType)
+        return End(type=endType, style=style)
 
     if cmd == "Block":
         if children:
-            raise ParseError("Block nodes cannot have children.")
+            raise ParseError("Block nodes can only have Style children.")
         if args:
             raise ParseError("Block does not accept positional arguments.")
         _kdlCheckNoExtraProps(props, _PROPS_BLOCK, "Block")
@@ -1004,42 +1057,35 @@ def _buildKdlItem(node: Any, entry: tuple[str, bool] | None = None, depth: int =
             kwargs["needsSpace"] = _kdlExpectBool(props["needsSpace"], "Block 'needsSpace'")
         elif "needs-space" in props:
             kwargs["needsSpace"] = _kdlExpectBool(props["needs-space"], "Block 'needs-space'")
-        return Block(**kwargs)
-
-    if cmd == "Style":
-        if children:
-            raise ParseError("Style nodes cannot have children.")
-        _kdlRejectProps(props, "Style")
-        if len(args) != 1:
-            raise ParseError("Style requires exactly one CSS string argument.")
-        return Style(_kdlExpectStr(args[0], "Style css"))
+        return Block(**kwargs, style=style)
 
     if cmd == "OptionalSequence":
         if args:
             raise ParseError("OptionalSequence does not accept positional arguments.")
-        _kdlRejectProps(props, "OptionalSequence")
+        _kdlCheckNoExtraProps(props, _PROPS_STYLE, "OptionalSequence")
         if not children:
             raise ParseError("OptionalSequence requires at least one child.")
-        return OptionalSequence(*[_buildKdlItem(c, None, nextDepth) for c in children])
+        return OptionalSequence(*[_buildKdlItem(c, None, nextDepth) for c in children], style=style)
 
     if cmd == "AlternatingSequence":
         if args:
             raise ParseError("AlternatingSequence does not accept positional arguments.")
-        _kdlRejectProps(props, "AlternatingSequence")
+        _kdlCheckNoExtraProps(props, _PROPS_STYLE, "AlternatingSequence")
         if len(children) != 2:
             raise ParseError("AlternatingSequence requires exactly two children.")
         return AlternatingSequence(
             _buildKdlItem(children[0], None, nextDepth),
             _buildKdlItem(children[1], None, nextDepth),
+            style=style,
         )
 
     if cmd == "HorizontalChoice":
         if args:
             raise ParseError("HorizontalChoice does not accept positional arguments.")
-        _kdlRejectProps(props, "HorizontalChoice")
+        _kdlCheckNoExtraProps(props, _PROPS_STYLE, "HorizontalChoice")
         if not children:
             raise ParseError("HorizontalChoice requires at least one child.")
-        return HorizontalChoice(*[_buildKdlItem(c, None, nextDepth) for c in children])
+        return HorizontalChoice(*[_buildKdlItem(c, None, nextDepth) for c in children], style=style)
 
     if cmd == "MultipleChoice":
         _kdlCheckNoExtraProps(props, _PROPS_MULTI_CHOICE, "MultipleChoice")
@@ -1087,6 +1133,6 @@ def _buildKdlItem(node: Any, entry: tuple[str, bool] | None = None, depth: int =
             raise ParseError("MultipleChoice requires at least one child.")
         if default < 0 or default >= len(children):
             raise ParseError(f"MultipleChoice index {default} is out of range for {len(children)} children.")
-        return MultipleChoice(default, mcType, *[_buildKdlItem(c, None, nextDepth) for c in children])
+        return MultipleChoice(default, mcType, *[_buildKdlItem(c, None, nextDepth) for c in children], style=style)
 
     raise ParseError(f"Unknown node '{node.name}'.")

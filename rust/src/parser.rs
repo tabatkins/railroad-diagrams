@@ -5,7 +5,7 @@ use std::str::FromStr;
 
 use crate::ast::{
     AlternatingSequence, Block, Choice, Comment, Diagram, End, Group, HorizontalChoice,
-    MultipleChoice, Node, NonTerminal, OneOrMore, OptionalSequence, Sequence, Stack, Start, Style,
+    MultipleChoice, Node, NonTerminal, OneOrMore, OptionalSequence, Sequence, Stack, Start,
     Terminal, optional_with_skip, zero_or_more_with,
 };
 use crate::options::{DiagramType, MultipleChoiceType};
@@ -398,7 +398,13 @@ struct BlockFrame {
     raw_name: String,
     prelude: String,
     children: Vec<Node>,
+    styles: Vec<String>,
     line: usize,
+    leaf: Option<Node>,
+}
+
+fn merge_styles(styles: &[String]) -> Option<String> {
+    (!styles.is_empty()).then(|| styles.join("\n"))
 }
 
 fn parse_dsl_int(raw: &str, cmd: &str, line: usize) -> Result<isize, ParseError> {
@@ -464,7 +470,8 @@ fn parse_dsl_block_attrs(text: &str, line: usize) -> Result<Block, ParseError> {
 }
 
 fn build_dsl_diagram_node(frame: BlockFrame) -> Result<Diagram, ParseError> {
-    if frame.cmd == Some(Cmd::ComplexDiagram) {
+    let style = merge_styles(&frame.styles);
+    let mut diagram = if frame.cmd == Some(Cmd::ComplexDiagram) {
         if !frame.prelude.is_empty() {
             return Err(ParseError::with_line(
                 format!(
@@ -474,19 +481,24 @@ fn build_dsl_diagram_node(frame: BlockFrame) -> Result<Diagram, ParseError> {
                 frame.line,
             ));
         }
-        return Ok(Diagram::complex(frame.children));
-    }
-    match frame.prelude.as_str() {
-        "" | "simple" => Ok(Diagram::new(frame.children)),
-        "complex" => Ok(Diagram::complex(frame.children)),
-        other => Err(ParseError::with_line(
-            format!(
-                "Line {} - Diagram preludes must be nothing, 'simple', or 'complex'. Got:\n{other}",
-                frame.line
-            ),
-            frame.line,
-        )),
-    }
+        Diagram::complex(frame.children)
+    } else {
+        match frame.prelude.as_str() {
+            "" | "simple" => Diagram::new(frame.children),
+            "complex" => Diagram::complex(frame.children),
+            other => {
+                return Err(ParseError::with_line(
+                    format!(
+                        "Line {} - Diagram preludes must be nothing, 'simple', or 'complex'. Got:\n{other}",
+                        frame.line
+                    ),
+                    frame.line,
+                ));
+            }
+        }
+    };
+    diagram.style = style;
+    Ok(diagram)
 }
 
 fn build_dsl_leaf(
@@ -581,15 +593,6 @@ fn build_dsl_leaf(
             }
             Ok(parse_dsl_block_attrs(text, line)?.into())
         }
-        Cmd::Style => {
-            if prelude.is_some() {
-                return Err(ParseError::with_line(
-                    format!("Line {line} - Style commands cannot have preludes."),
-                    line,
-                ));
-            }
-            Ok(Style::new(text).into())
-        }
         _ => Err(ParseError::with_line(
             format!("Line {line} - Unknown command '{}'.", cmd.canonical_name()),
             line,
@@ -598,11 +601,18 @@ fn build_dsl_leaf(
 }
 
 fn finish_dsl_block(frame: BlockFrame) -> Result<Node, ParseError> {
+    let style = merge_styles(&frame.styles);
+    if let Some(mut leaf) = frame.leaf {
+        if let Some(css) = style {
+            leaf.set_style(css);
+        }
+        return Ok(leaf);
+    }
     let line = frame.line;
     let prelude = frame.prelude;
     let children = frame.children;
 
-    match frame.cmd {
+    let mut node = match frame.cmd {
         Some(Cmd::Sequence) => {
             if !prelude.is_empty() {
                 return Err(ParseError::with_line(
@@ -723,21 +733,22 @@ fn finish_dsl_block(frame: BlockFrame) -> Result<Node, ParseError> {
                     ));
                 }
                 let item = children.into_iter().next().unwrap();
-                return Ok(Group::new(item).label(prelude).into());
+                Ok(Group::new(item).label(prelude).into())
+            } else {
+                if !(1..=2).contains(&children.len()) {
+                    return Err(ParseError::with_line(
+                        format!("Line {line} - Group commands must have one or two children."),
+                        line,
+                    ));
+                }
+                let mut iter = children.into_iter();
+                let item = iter.next().unwrap();
+                let mut g = Group::new(item);
+                if let Some(label_node) = iter.next() {
+                    g = g.label(label_node);
+                }
+                Ok(g.into())
             }
-            if !(1..=2).contains(&children.len()) {
-                return Err(ParseError::with_line(
-                    format!("Line {line} - Group commands must have one or two children."),
-                    line,
-                ));
-            }
-            let mut iter = children.into_iter();
-            let item = iter.next().unwrap();
-            let mut g = Group::new(item);
-            if let Some(label_node) = iter.next() {
-                g = g.label(label_node);
-            }
-            Ok(g.into())
         }
         Some(Cmd::OptionalSequence) => {
             if !prelude.is_empty() {
@@ -845,7 +856,11 @@ fn finish_dsl_block(frame: BlockFrame) -> Result<Node, ParseError> {
             format!("Line {line} - Unknown command '{}'.", frame.raw_name),
             line,
         )),
+    }?;
+    if let Some(css) = style {
+        node.set_style(css);
     }
+    Ok(node)
 }
 
 /// Parses Bikeshed's significant-whitespace railroad diagram indentation DSL.
@@ -858,11 +873,13 @@ pub fn parse_dsl(source: &str) -> Result<Diagram, ParseError> {
         raw_name: "Diagram".to_string(),
         prelude: String::new(),
         children: Vec::new(),
+        styles: Vec::new(),
         line: 0,
+        leaf: None,
     }];
     let mut has_root_diagram = false;
     let mut last_indent = 0usize;
-    let mut prev_leaf: Option<(Cmd, usize)> = None;
+    let mut prev_childless: Option<(Cmd, usize)> = None;
 
     for (idx, raw_line) in source.lines().enumerate() {
         let line_num = idx + 1;
@@ -921,7 +938,7 @@ pub fn parse_dsl(source: &str) -> Result<Diagram, ParseError> {
             ));
         }
 
-        if let Some((leaf_cmd, leaf_line)) = prev_leaf
+        if let Some((leaf_cmd, leaf_line)) = prev_childless
             && indent == last_indent + 1
         {
             return Err(ParseError::with_line(
@@ -1006,6 +1023,20 @@ pub fn parse_dsl(source: &str) -> Result<Diagram, ParseError> {
             stack.last_mut().unwrap().children.push(built);
         }
 
+        if let Some(parent) = stack.last()
+            && parent.leaf.is_some()
+            && cmd != Cmd::Style
+        {
+            return Err(ParseError::with_line(
+                format!(
+                    "Line {} - {} commands can only have Style children.",
+                    parent.line,
+                    parent.cmd.unwrap().canonical_name()
+                ),
+                parent.line,
+            ));
+        }
+
         last_indent = indent;
 
         if cmd.is_block() {
@@ -1028,7 +1059,7 @@ pub fn parse_dsl(source: &str) -> Result<Diagram, ParseError> {
                         line_num,
                     ));
                 }
-                if !stack[0].children.is_empty() {
+                if !stack[0].children.is_empty() || !stack[0].styles.is_empty() {
                     return Err(ParseError::with_line(
                         format!("Line {line_num} - {cname} must be the sole top-level command."),
                         line_num,
@@ -1046,13 +1077,40 @@ pub fn parse_dsl(source: &str) -> Result<Diagram, ParseError> {
                 raw_name: raw_name.to_string(),
                 prelude: after_colon.to_string(),
                 children: Vec::new(),
+                styles: Vec::new(),
                 line: line_num,
+                leaf: None,
             });
-            prev_leaf = None;
-        } else {
+            prev_childless = None;
+        } else if cmd == Cmd::Style {
+            if before_colon.is_some() {
+                return Err(ParseError::with_line(
+                    format!("Line {line_num} - Style commands cannot have preludes."),
+                    line_num,
+                ));
+            }
+            stack
+                .last_mut()
+                .unwrap()
+                .styles
+                .push(after_colon.to_string());
+            prev_childless = Some((cmd, line_num));
+        } else if cmd == Cmd::Skip {
             let leaf = build_dsl_leaf(cmd, before_colon, after_colon, line_num)?;
             stack.last_mut().unwrap().children.push(leaf);
-            prev_leaf = Some((cmd, line_num));
+            prev_childless = Some((cmd, line_num));
+        } else {
+            let leaf = build_dsl_leaf(cmd, before_colon, after_colon, line_num)?;
+            stack.push(BlockFrame {
+                cmd: Some(cmd),
+                raw_name: raw_name.to_string(),
+                prelude: String::new(),
+                children: Vec::new(),
+                styles: Vec::new(),
+                line: line_num,
+                leaf: Some(leaf),
+            });
+            prev_childless = None;
         }
     }
 
@@ -1069,7 +1127,7 @@ pub fn parse_dsl(source: &str) -> Result<Diagram, ParseError> {
                     finished.line,
                 ));
             }
-            if !stack[0].children.is_empty() {
+            if !stack[0].children.is_empty() || !stack[0].styles.is_empty() {
                 return Err(ParseError::with_line(
                     format!(
                         "Line {} - {cname} must be the sole top-level command.",
@@ -1084,7 +1142,11 @@ pub fn parse_dsl(source: &str) -> Result<Diagram, ParseError> {
         stack.last_mut().unwrap().children.push(built);
     }
 
-    Ok(Diagram::new(stack.pop().unwrap().children))
+    let root = stack.pop().unwrap();
+    let style = merge_styles(&root.styles);
+    let mut diagram = Diagram::new(root.children);
+    diagram.style = style;
+    Ok(diagram)
 }
 
 // ---------------------------------------------------------------------------
@@ -1095,11 +1157,11 @@ pub fn parse_dsl(source: &str) -> Result<Diagram, ParseError> {
 mod kdl_impl {
     use kdl::{KdlDocument, KdlNode, KdlValue};
 
-    use super::{Cmd, MAX_DEPTH, ParseError, lookup_command};
+    use super::{Cmd, MAX_DEPTH, ParseError, lookup_command, merge_styles};
     use crate::ast::{
         AlternatingSequence, Block, Choice, Comment, Diagram, End, Group, HorizontalChoice,
         MultipleChoice, Node, NonTerminal, OneOrMore, OptionalSequence, Sequence, Stack, Start,
-        Style, Terminal, optional_with_skip, zero_or_more_with,
+        Terminal, optional_with_skip, zero_or_more_with,
     };
     use crate::options::{DiagramType, MultipleChoiceType};
 
@@ -1254,7 +1316,41 @@ mod kdl_impl {
         Ok(())
     }
 
-    fn build_children(children: &[KdlNode], depth: usize) -> Result<Vec<Node>, ParseError> {
+    fn parse_kdl_style(node: &KdlNode) -> Result<String, ParseError> {
+        if node.children().is_some_and(|c| !c.nodes().is_empty()) {
+            return Err(ParseError::new("Style nodes cannot have children."));
+        }
+        let (args, props) = node_parts(node);
+        props.reject_all("Style")?;
+        if args.len() != 1 {
+            return Err(ParseError::new(
+                "Style requires exactly one CSS string argument.",
+            ));
+        }
+        Ok(expect_str(args[0], "Style css")?.to_string())
+    }
+
+    fn split_kdl_children<'a>(
+        raw_children: &'a [KdlNode],
+        props: &Props<'_>,
+        cmd_name: &str,
+    ) -> Result<(Vec<&'a KdlNode>, Option<String>), ParseError> {
+        let mut children = Vec::with_capacity(raw_children.len());
+        let mut styles = Vec::new();
+        if let Some(v) = props.get("style") {
+            styles.push(expect_str(v, &format!("{cmd_name} 'style'"))?.to_string());
+        }
+        for child in raw_children {
+            if lookup_command(child.name().value()) == Some(Cmd::Style) {
+                styles.push(parse_kdl_style(child)?);
+            } else {
+                children.push(child);
+            }
+        }
+        Ok((children, merge_styles(&styles)))
+    }
+
+    fn build_children(children: &[&KdlNode], depth: usize) -> Result<Vec<Node>, ParseError> {
         children
             .iter()
             .map(|c| build_item(c, None, depth))
@@ -1263,57 +1359,62 @@ mod kdl_impl {
 
     fn build_diagram_node(node: &KdlNode, cmd: Cmd) -> Result<Diagram, ParseError> {
         let (args, props) = node_parts(node);
-        let children = node.children().map_or(&[][..], KdlDocument::nodes);
-        let items = build_children(children, 0)?;
+        let raw_children = node.children().map_or(&[][..], KdlDocument::nodes);
+        let (children, style) = split_kdl_children(raw_children, &props, cmd.canonical_name())?;
+        let items = build_children(&children, 0)?;
 
-        if cmd == Cmd::ComplexDiagram {
+        let mut diagram = if cmd == Cmd::ComplexDiagram {
             if !args.is_empty() {
                 return Err(ParseError::new(
                     "ComplexDiagram does not accept positional arguments.",
                 ));
             }
-            props.reject_all("ComplexDiagram")?;
-            return Ok(Diagram::complex(items));
-        }
-
-        props.check_allowed(&["type"], "Diagram")?;
-        if args.len() > 1 {
-            return Err(ParseError::new(
-                "Diagram accepts at most one positional argument ('simple' or 'complex').",
-            ));
-        }
-        if !args.is_empty() && props.contains("type") {
-            return Err(ParseError::new(
-                "Diagram cannot specify both a positional type argument and a 'type' property.",
-            ));
-        }
-        let diagram_type = if !args.is_empty() {
-            expect_str(args[0], "Diagram type")?
-        } else if let Some(ty) = props.get("type") {
-            expect_str(ty, "Diagram 'type'")?
+            props.check_allowed(&["style"], "ComplexDiagram")?;
+            Diagram::complex(items)
         } else {
-            "simple"
-        };
+            props.check_allowed(&["type", "style"], "Diagram")?;
+            if args.len() > 1 {
+                return Err(ParseError::new(
+                    "Diagram accepts at most one positional argument ('simple' or 'complex').",
+                ));
+            }
+            if !args.is_empty() && props.contains("type") {
+                return Err(ParseError::new(
+                    "Diagram cannot specify both a positional type argument and a 'type' property.",
+                ));
+            }
+            let diagram_type = if !args.is_empty() {
+                expect_str(args[0], "Diagram type")?
+            } else if let Some(ty) = props.get("type") {
+                expect_str(ty, "Diagram 'type'")?
+            } else {
+                "simple"
+            };
 
-        match diagram_type {
-            "simple" => Ok(Diagram::new(items)),
-            "complex" => Ok(Diagram::complex(items)),
-            other => Err(ParseError::new(format!(
-                "Diagram type must be 'simple' or 'complex', got {other:?}."
-            ))),
-        }
+            match diagram_type {
+                "simple" => Diagram::new(items),
+                "complex" => Diagram::complex(items),
+                other => {
+                    return Err(ParseError::new(format!(
+                        "Diagram type must be 'simple' or 'complex', got {other:?}."
+                    )));
+                }
+            }
+        };
+        diagram.style = style;
+        Ok(diagram)
     }
 
     fn build_leaf(
         cmd_name: &str,
         args: &[&KdlValue],
         props: &Props<'_>,
-        children: &[KdlNode],
+        children: &[&KdlNode],
         make: impl FnOnce(&str, Option<&str>, Option<&str>, &str) -> Node,
     ) -> Result<Node, ParseError> {
         if !children.is_empty() {
             return Err(ParseError::new(format!(
-                "{cmd_name} nodes cannot have children."
+                "{cmd_name} nodes can only have Style children."
             )));
         }
         if args.len() != 1 {
@@ -1325,7 +1426,7 @@ mod kdl_impl {
         if props.is_empty() {
             return Ok(make(text, None, None, ""));
         }
-        props.check_allowed(&["href", "title", "cls", "class"], cmd_name)?;
+        props.check_allowed(&["href", "title", "cls", "class", "style"], cmd_name)?;
         if props.contains("cls") && props.contains("class") {
             return Err(ParseError::new(format!(
                 "{cmd_name} cannot specify both 'cls' and 'class' properties."
@@ -1351,25 +1452,39 @@ mod kdl_impl {
         let Some(cmd) = pre_cmd.or_else(|| lookup_command(name)) else {
             return Err(ParseError::new(format!("Unknown node '{name}'.")));
         };
+        if matches!(cmd, Cmd::Diagram | Cmd::ComplexDiagram) {
+            return Err(ParseError::new(format!(
+                "{} cannot be nested inside another node.",
+                cmd.canonical_name()
+            )));
+        }
         let next_depth = depth + 1;
-        if cmd.is_block()
-            && !matches!(cmd, Cmd::Diagram | Cmd::ComplexDiagram)
-            && next_depth > MAX_DEPTH
-        {
+        if cmd.is_block() && next_depth > MAX_DEPTH {
             return Err(ParseError::new(format!(
                 "Maximum nesting depth of {MAX_DEPTH} exceeded."
             )));
         }
 
         let (args, props) = node_parts(node);
-        let children = node.children().map_or(&[][..], KdlDocument::nodes);
+        let raw_children = node.children().map_or(&[][..], KdlDocument::nodes);
+        if cmd == Cmd::Skip {
+            if !args.is_empty() {
+                return Err(ParseError::new("Skip does not accept arguments."));
+            }
+            props.reject_all("Skip")?;
+            if !raw_children.is_empty() {
+                return Err(ParseError::new("Skip nodes cannot have children."));
+            }
+            return Ok(Node::Skip);
+        }
+        let (children, style) = split_kdl_children(raw_children, &props, cmd.canonical_name())?;
 
-        match cmd {
+        let mut built = match cmd {
             Cmd::Terminal => build_leaf(
                 "Terminal",
                 &args,
                 &props,
-                children,
+                &children,
                 |text, href, title, cls| {
                     let mut t = Terminal::new(text);
                     if let Some(h) = href {
@@ -1388,7 +1503,7 @@ mod kdl_impl {
                 "NonTerminal",
                 &args,
                 &props,
-                children,
+                &children,
                 |text, href, title, cls| {
                     let mut nt = NonTerminal::new(text);
                     if let Some(h) = href {
@@ -1407,7 +1522,7 @@ mod kdl_impl {
                 "Comment",
                 &args,
                 &props,
-                children,
+                &children,
                 |text, href, title, cls| {
                     let mut c = Comment::new(text);
                     if let Some(h) = href {
@@ -1428,14 +1543,14 @@ mod kdl_impl {
                         "Sequence does not accept positional arguments.",
                     ));
                 }
-                props.reject_all("Sequence")?;
+                props.check_allowed(&["style"], "Sequence")?;
                 if children.is_empty() {
                     return Err(ParseError::new("Sequence requires at least one child."));
                 }
-                Ok(Sequence::new(build_children(children, next_depth)?).into())
+                Ok(Sequence::new(build_children(&children, next_depth)?).into())
             }
             Cmd::Choice => {
-                props.check_allowed(&["default", "normal"], "Choice")?;
+                props.check_allowed(&["default", "normal", "style"], "Choice")?;
                 if props.contains("default") && props.contains("normal") {
                     return Err(ParseError::new(
                         "Choice cannot specify both 'default' and 'normal'.",
@@ -1469,10 +1584,10 @@ mod kdl_impl {
                         children.len()
                     )));
                 }
-                Ok(Choice::new(default as usize, build_children(children, next_depth)?).into())
+                Ok(Choice::new(default as usize, build_children(&children, next_depth)?).into())
             }
             Cmd::Optional => {
-                props.check_allowed(&["skip"], "Optional")?;
+                props.check_allowed(&["skip", "style"], "Optional")?;
                 if args.len() > 1 {
                     return Err(ParseError::new(
                         "Optional accepts at most one positional argument ('skip' or boolean).",
@@ -1493,7 +1608,7 @@ mod kdl_impl {
                 if children.len() != 1 {
                     return Err(ParseError::new("Optional requires exactly one child."));
                 }
-                Ok(optional_with_skip(build_item(&children[0], None, next_depth)?, skip).into())
+                Ok(optional_with_skip(build_item(children[0], None, next_depth)?, skip).into())
             }
             Cmd::Stack => {
                 if !args.is_empty() {
@@ -1501,11 +1616,11 @@ mod kdl_impl {
                         "Stack does not accept positional arguments.",
                     ));
                 }
-                props.reject_all("Stack")?;
+                props.check_allowed(&["style"], "Stack")?;
                 if children.is_empty() {
                     return Err(ParseError::new("Stack requires at least one child."));
                 }
-                Ok(Stack::new(build_children(children, next_depth)?).into())
+                Ok(Stack::new(build_children(&children, next_depth)?).into())
             }
             Cmd::OneOrMore => {
                 if !args.is_empty() {
@@ -1513,17 +1628,17 @@ mod kdl_impl {
                         "OneOrMore does not accept positional arguments.",
                     ));
                 }
-                props.reject_all("OneOrMore")?;
+                props.check_allowed(&["style"], "OneOrMore")?;
                 if !(1..=2).contains(&children.len()) {
                     return Err(ParseError::new("OneOrMore requires one or two children."));
                 }
-                let mut built = build_children(children, next_depth)?.into_iter();
+                let mut built = build_children(&children, next_depth)?.into_iter();
                 let item = built.next().unwrap();
                 let repeat = built.next();
                 Ok(OneOrMore::with_repeat(item, repeat).into())
             }
             Cmd::ZeroOrMore => {
-                props.check_allowed(&["skip"], "ZeroOrMore")?;
+                props.check_allowed(&["skip", "style"], "ZeroOrMore")?;
                 if args.len() > 1 {
                     return Err(ParseError::new(
                         "ZeroOrMore accepts at most one positional argument ('skip' or boolean).",
@@ -1544,23 +1659,14 @@ mod kdl_impl {
                 if !(1..=2).contains(&children.len()) {
                     return Err(ParseError::new("ZeroOrMore requires one or two children."));
                 }
-                let mut built = build_children(children, next_depth)?.into_iter();
+                let mut built = build_children(&children, next_depth)?.into_iter();
                 let item = built.next().unwrap();
                 let repeat = built.next();
                 Ok(zero_or_more_with(item, repeat, skip).into())
             }
-            Cmd::Skip => {
-                if !args.is_empty() {
-                    return Err(ParseError::new("Skip does not accept arguments."));
-                }
-                props.reject_all("Skip")?;
-                if !children.is_empty() {
-                    return Err(ParseError::new("Skip nodes cannot have children."));
-                }
-                Ok(Node::Skip)
-            }
+            Cmd::Skip => unreachable!("Skip handled above"),
             Cmd::Group => {
-                props.check_allowed(&["label"], "Group")?;
+                props.check_allowed(&["label", "style"], "Group")?;
                 if args.len() > 1 {
                     return Err(ParseError::new(
                         "Group accepts at most one positional argument (label).",
@@ -1584,30 +1690,30 @@ mod kdl_impl {
                             "Group with a label argument/property requires exactly one child.",
                         ));
                     }
-                    return Ok(Group::new(build_item(&children[0], None, next_depth)?)
+                    Ok(Group::new(build_item(children[0], None, next_depth)?)
                         .label(lbl)
-                        .into());
+                        .into())
+                } else {
+                    if !(1..=2).contains(&children.len()) {
+                        return Err(ParseError::new("Group requires one or two children."));
+                    }
+                    let mut built = build_children(&children, next_depth)?.into_iter();
+                    let item = built.next().unwrap();
+                    let mut g = Group::new(item);
+                    if let Some(lbl_node) = built.next() {
+                        g = g.label(lbl_node);
+                    }
+                    Ok(g.into())
                 }
-                if !(1..=2).contains(&children.len()) {
-                    return Err(ParseError::new("Group requires one or two children."));
-                }
-                let mut built = build_children(children, next_depth)?.into_iter();
-                let item = built.next().unwrap();
-                let mut g = Group::new(item);
-                if let Some(lbl_node) = built.next() {
-                    g = g.label(lbl_node);
-                }
-                Ok(g.into())
             }
-            Cmd::Diagram | Cmd::ComplexDiagram => Err(ParseError::new(format!(
-                "{} cannot be nested inside another node.",
-                cmd.canonical_name()
-            ))),
+            Cmd::Diagram | Cmd::ComplexDiagram => {
+                unreachable!("nested Diagram rejected above")
+            }
             Cmd::Start => {
                 if !children.is_empty() {
-                    return Err(ParseError::new("Start nodes cannot have children."));
+                    return Err(ParseError::new("Start nodes can only have Style children."));
                 }
-                props.check_allowed(&["type", "label"], "Start")?;
+                props.check_allowed(&["type", "label", "style"], "Start")?;
                 if args.len() > 1 {
                     return Err(ParseError::new(
                         "Start accepts at most one positional argument (label).",
@@ -1646,9 +1752,9 @@ mod kdl_impl {
             }
             Cmd::End => {
                 if !children.is_empty() {
-                    return Err(ParseError::new("End nodes cannot have children."));
+                    return Err(ParseError::new("End nodes can only have Style children."));
                 }
-                props.check_allowed(&["type"], "End")?;
+                props.check_allowed(&["type", "style"], "End")?;
                 if args.len() > 1 {
                     return Err(ParseError::new(
                         "End accepts at most one positional argument ('simple' or 'complex').",
@@ -1679,7 +1785,7 @@ mod kdl_impl {
             }
             Cmd::Block => {
                 if !children.is_empty() {
-                    return Err(ParseError::new("Block nodes cannot have children."));
+                    return Err(ParseError::new("Block nodes can only have Style children."));
                 }
                 if !args.is_empty() {
                     return Err(ParseError::new(
@@ -1687,7 +1793,15 @@ mod kdl_impl {
                     ));
                 }
                 props.check_allowed(
-                    &["width", "up", "height", "down", "needsSpace", "needs-space"],
+                    &[
+                        "width",
+                        "up",
+                        "height",
+                        "down",
+                        "needsSpace",
+                        "needs-space",
+                        "style",
+                    ],
                     "Block",
                 )?;
                 if props.contains("needsSpace") && props.contains("needs-space") {
@@ -1715,31 +1829,22 @@ mod kdl_impl {
                 }
                 Ok(block.into())
             }
-            Cmd::Style => {
-                if !children.is_empty() {
-                    return Err(ParseError::new("Style nodes cannot have children."));
-                }
-                props.reject_all("Style")?;
-                if args.len() != 1 {
-                    return Err(ParseError::new(
-                        "Style requires exactly one CSS string argument.",
-                    ));
-                }
-                Ok(Style::new(expect_str(args[0], "Style css")?).into())
-            }
+            Cmd::Style => unreachable!("Style nodes are extracted by the enclosing node"),
             Cmd::OptionalSequence => {
                 if !args.is_empty() {
                     return Err(ParseError::new(
                         "OptionalSequence does not accept positional arguments.",
                     ));
                 }
-                props.reject_all("OptionalSequence")?;
+                props.check_allowed(&["style"], "OptionalSequence")?;
                 if children.is_empty() {
                     return Err(ParseError::new(
                         "OptionalSequence requires at least one child.",
                     ));
                 }
-                Ok(OptionalSequence::new(build_children(children, next_depth)?))
+                Ok(OptionalSequence::new(build_children(
+                    &children, next_depth,
+                )?))
             }
             Cmd::AlternatingSequence => {
                 if !args.is_empty() {
@@ -1747,15 +1852,15 @@ mod kdl_impl {
                         "AlternatingSequence does not accept positional arguments.",
                     ));
                 }
-                props.reject_all("AlternatingSequence")?;
+                props.check_allowed(&["style"], "AlternatingSequence")?;
                 if children.len() != 2 {
                     return Err(ParseError::new(
                         "AlternatingSequence requires exactly two children.",
                     ));
                 }
                 Ok(AlternatingSequence::new(
-                    build_item(&children[0], None, next_depth)?,
-                    build_item(&children[1], None, next_depth)?,
+                    build_item(children[0], None, next_depth)?,
+                    build_item(children[1], None, next_depth)?,
                 )
                 .into())
             }
@@ -1765,16 +1870,18 @@ mod kdl_impl {
                         "HorizontalChoice does not accept positional arguments.",
                     ));
                 }
-                props.reject_all("HorizontalChoice")?;
+                props.check_allowed(&["style"], "HorizontalChoice")?;
                 if children.is_empty() {
                     return Err(ParseError::new(
                         "HorizontalChoice requires at least one child.",
                     ));
                 }
-                Ok(HorizontalChoice::new(build_children(children, next_depth)?))
+                Ok(HorizontalChoice::new(build_children(
+                    &children, next_depth,
+                )?))
             }
             Cmd::MultipleChoice => {
-                props.check_allowed(&["default", "normal", "type"], "MultipleChoice")?;
+                props.check_allowed(&["default", "normal", "type", "style"], "MultipleChoice")?;
                 if props.contains("default") && props.contains("normal") {
                     return Err(ParseError::new(
                         "MultipleChoice cannot specify both 'default' and 'normal'.",
@@ -1854,11 +1961,15 @@ mod kdl_impl {
                 Ok(MultipleChoice::new(
                     default as usize,
                     mc_type,
-                    build_children(children, next_depth)?,
+                    build_children(&children, next_depth)?,
                 )
                 .into())
             }
+        }?;
+        if let Some(css) = style {
+            built.set_style(css);
         }
+        Ok(built)
     }
 
     pub(super) fn parse_kdl_inner(source: &str) -> Result<Diagram, ParseError> {
@@ -1887,6 +1998,7 @@ mod kdl_impl {
         }
 
         let mut items = Vec::with_capacity(nodes.len());
+        let mut styles = Vec::new();
         for node in nodes {
             let cmd = lookup_command(node.name().value());
             if let Some(c @ (Cmd::Diagram | Cmd::ComplexDiagram)) = cmd {
@@ -1895,9 +2007,15 @@ mod kdl_impl {
                     c.canonical_name()
                 )));
             }
-            items.push(build_item(node, cmd, 0)?);
+            if cmd == Some(Cmd::Style) {
+                styles.push(parse_kdl_style(node)?);
+            } else {
+                items.push(build_item(node, cmd, 0)?);
+            }
         }
-        Ok(Diagram::new(items))
+        let mut diagram = Diagram::new(items);
+        diagram.style = merge_styles(&styles);
+        Ok(diagram)
     }
 }
 

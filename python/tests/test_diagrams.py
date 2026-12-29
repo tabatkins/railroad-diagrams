@@ -37,7 +37,6 @@ from railroad import (
     Skip,
     Stack,
     Start,
-    Style,
     SvgElement,
     Terminal,
     TextDiagram,
@@ -531,17 +530,23 @@ class TestSvgRendering(OptionsResetTestCase):
         allow_style = RailroadOptions(ALLOW_STYLE=True)
         for css, expected_body in cases:
             with self.subTest(css=css):
-                node = Style(css)
-                self.assertEqual(node.css, css)
+                d = Diagram("foo", style=css)
+                self.assertEqual(d.style, css)
                 expected_scoped = f"@scope {{\n{expected_body}\n}}"
                 expected_block = f"<style>/* <![CDATA[ */\n{expected_scoped}\n/* ]]> */\n</style>\n"
                 self.assertNotIn("]]>", expected_body)
                 self.assertNotIn("</", expected_body)
-                self.assertNotIn("<style", Diagram("foo", node).toSvg())
+                self.assertNotIn("<style", d.toSvg())
 
-                outputs = [Diagram("foo", node).toSvg(options=allow_style)]
-                if css:
-                    outputs.append(Diagram("foo").toStandalone(css=css))
+                if not css:
+                    self.assertNotIn("<style", d.toSvg(options=allow_style))
+                    self.assertNotIn("<style", Diagram("foo").toStandalone(css=css))
+                    continue
+
+                outputs = [
+                    d.toSvg(options=allow_style),
+                    Diagram("foo").toStandalone(css=css),
+                ]
 
                 for svg in outputs:
                     self.assertIn(expected_block, svg)
@@ -929,11 +934,15 @@ class TestSvgRendering(OptionsResetTestCase):
         c.writeText(buf.write)
         self.assertEqual(buf.getvalue(), c.toText())
 
-        # Style is omitted by default, and when ALLOW_STYLE=True is wrapped in @scope
-        # without affecting layout or text output.
+        # Container style is omitted by default (and when empty), and when ALLOW_STYLE=True
+        # is wrapped in @scope without affecting layout, walk(), or text output.
+        self.assertFalse(hasattr(railroad, "Style"))
+        self.assertNotIn("Style", railroad.__all__)
         self.assertFalse(Options.ALLOW_STYLE)
         allow_style = RailroadOptions(ALLOW_STYLE=True)
-        d = Diagram("foo", Style(":scope { background: white; }"))
+        self.assertIsNone(Diagram("foo").style)
+        d = Diagram("foo", style=":scope { background: white; }")
+        self.assertEqual(d.style, ":scope { background: white; }")
         self.assertEqual(d.toSvg(), Diagram("foo").toSvg())
         self.assertEqual(d.toStandalone(), Diagram("foo").toStandalone())
         self.assertEqual(
@@ -952,19 +961,68 @@ class TestSvgRendering(OptionsResetTestCase):
         self.assertIn(":scope { background: white; }", standalone_root[2].text or "")
         self.assertEqual(d.toText(), Diagram("foo").toText())
 
+        cd = ComplexDiagram("foo", style=":scope { color: teal; }")
+        self.assertEqual(cd.style, ":scope { color: teal; }")
+        self.assertIn("@scope {\n:scope { color: teal; }\n}", cd.toSvg(options=allow_style))
+        self.assertNotIn(
+            "<style",
+            Diagram(Sequence("a", style=""), Terminal("b", style=""), style="").toSvg(options=allow_style),
+        )
         plain_end = ET.fromstring(Diagram("foo").toSvg()).find(".//g[@class='end']")
         assert plain_end is not None
         self.assertEqual([child.tag for child in plain_end], ["path"])
 
-        # Nested Style nodes are omitted by default and stay inside their container <g> when allowed.
+        # Nested node styles are omitted by default and sit inside their node <g> when allowed.
         nested = Diagram(
-            Sequence("a", Style("path { stroke: red; }"), "b"),
-            Choice(0, "c", Style("rect { fill: pink; }")),
-            Group("d", Style("text { fill: green; }")),
-            Style(":scope { background: ivory; }"),
+            Start(label="s", style="/* start */"),
+            Terminal("t", style="/* term */"),
+            NonTerminal("nt", style="/* nt */"),
+            Comment("cm", style="/* comment */"),
+            Skip(),
+            Block(style="/* block */"),
+            Sequence("a", "b", style="path { stroke: red; }"),
+            Stack("s1", "s2", style="/* stack */"),
+            OptionalSequence("o1", "o2", style="/* optseq */"),
+            AlternatingSequence("x", "y", style="/* altseq */"),
+            Choice(0, "c", style="rect { fill: pink; }"),
+            MultipleChoice(0, "any", "m1", "m2", style="/* mchoice */"),
+            HorizontalChoice("h1", "h2", style="/* hchoice */"),
+            Optional("opt", style="/* opt */"),
+            OneOrMore("p", ",", style="/* plus */"),
+            ZeroOrMore("z", ",", skip=True, style="/* star */"),
+            Group("d", "lbl", style="text { fill: green; }"),
+            End(style="/* end */"),
+            style=":scope { background: ivory; }",
+        )
+        unstyled = Diagram(
+            Start(label="s"),
+            Terminal("t"),
+            NonTerminal("nt"),
+            Comment("cm"),
+            Skip(),
+            Block(),
+            Sequence("a", "b"),
+            Stack("s1", "s2"),
+            OptionalSequence("o1", "o2"),
+            AlternatingSequence("x", "y"),
+            Choice(0, "c"),
+            MultipleChoice(0, "any", "m1", "m2"),
+            HorizontalChoice("h1", "h2"),
+            Optional("opt"),
+            OneOrMore("p", ","),
+            ZeroOrMore("z", ",", skip=True),
+            Group("d", "lbl"),
+            End(),
         )
         nested_default = nested.toSvg()
+        self.assertEqual(nested_default, unstyled.toSvg())
         self.assertNotIn("<style", nested_default)
+        self.assertEqual(nested.toText(), unstyled.toText())
+        nested_types: list[type[DiagramItem]] = []
+        unstyled_types: list[type[DiagramItem]] = []
+        nested.walk(lambda n: nested_types.append(type(n)))
+        unstyled.walk(lambda n: unstyled_types.append(type(n)))
+        self.assertEqual(nested_types, unstyled_types)
         ET.fromstring(nested_default)
         nested_standalone_default = ET.fromstring(nested.toStandalone())
         self.assertEqual(len(nested_standalone_default.findall(f".//{ns}style")), 1)
@@ -972,9 +1030,65 @@ class TestSvgRendering(OptionsResetTestCase):
         nested_root = ET.fromstring(nested.toSvg(options=allow_style))
         self.assertEqual([child.tag for child in nested_root], ["g", "style"])
         self.assertIn(":scope { background: ivory; }", nested_root[1].text or "")
-        self.assertEqual(len(nested_root[0].findall(".//g[@class='sequence']/style")), 1)
-        self.assertEqual(len(nested_root[0].findall(".//g[@class='choice']/style")), 1)
-        self.assertEqual(len(nested_root[0].findall(".//g[@class='group']/style")), 1)
+        for cls, count in (
+            ("start", 1),
+            ("end", 1),
+            ("terminal", 1),
+            ("non-terminal", 1),
+            ("comment", 1),
+            ("skip", 0),
+            ("block", 1),
+            ("sequence", 1),
+            ("stack", 1),
+            ("optional-sequence", 1),
+            ("alternating-sequence", 1),
+            ("choice", 3),
+            ("multiple-choice", 1),
+            ("horizontal-choice", 1),
+            ("one-or-more", 1),
+            ("group", 1),
+        ):
+            self.assertEqual(len(nested_root[0].findall(f".//g[@class='{cls}']/style")), count, cls)
+
+        # Single-item fallbacks preserve style on the returned Sequence.
+        for fallback_cls in (OptionalSequence, HorizontalChoice, AlternatingSequence):
+            single = fallback_cls("a", style="/* one */")
+            self.assertIsInstance(single, Sequence)
+            self.assertEqual(single.style, "/* one */")
+            self.assertIn("@scope {\n/* one */\n}", Diagram(single).toSvg(options=allow_style))
+
+        # repr includes style only when set, and style must be a keyword-only str | None.
+        self.assertEqual(repr(Sequence()), "Sequence()")
+        self.assertEqual(repr(Sequence(style="a")), "Sequence(style='a')")
+        self.assertEqual(repr(ComplexDiagram(style="")), "ComplexDiagram(style='')")
+        self.assertEqual(repr(Diagram(style="a")), "Diagram(style='a')")
+        self.assertEqual(repr(Skip()), "Skip()")
+        self.assertFalse(hasattr(Skip(), "style"))
+        self.assertIn("style='a'", repr(Terminal("x", style="a")))
+        self.assertNotIn("style=", repr(Terminal("x")))
+        self.assertIn("style='a'", repr(Group("x", style="a")))
+        self.assertNotIn("style=", repr(Group("x")))
+        for bad_call in (
+            lambda: Diagram("a", style=123),  # type: ignore[arg-type]
+            lambda: Sequence("a", style=["x"]),  # type: ignore[arg-type]
+            lambda: Optional("a", style=123),  # type: ignore[arg-type]
+            lambda: OneOrMore("a", style=["x"]),  # type: ignore[arg-type]
+            lambda: ZeroOrMore("a", style=False),  # type: ignore[arg-type]
+            lambda: Group("a", style=True),  # type: ignore[arg-type]
+            lambda: OptionalSequence("a", style=1),  # type: ignore[arg-type]
+            lambda: Terminal("a", style=123),  # type: ignore[arg-type]
+            lambda: NonTerminal("a", style=123),  # type: ignore[arg-type]
+            lambda: Comment("a", style=123),  # type: ignore[arg-type]
+            lambda: Block(style=123),  # type: ignore[arg-type]
+            lambda: Start(style=123),  # type: ignore[arg-type]
+            lambda: End(style=123),  # type: ignore[arg-type]
+            lambda: Skip(style="a"),  # type: ignore[call-arg]
+            lambda: End("simple", "css"),  # type: ignore[call-arg]
+            lambda: Group("a", "lbl", "css"),  # type: ignore[call-arg]
+            lambda: Optional("a", False, "css"),  # type: ignore[call-arg]
+        ):
+            with self.assertRaises(TypeError):
+                bad_call()
 
 
 if __name__ == "__main__":

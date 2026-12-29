@@ -27,7 +27,6 @@ const ALLOWED_CALLS = new Set([
 	"Comment",
 	"Skip",
 	"Block",
-	"Style",
 ]);
 
 const OPTION_TYPES = Object.assign(Object.create(null), {
@@ -36,6 +35,7 @@ const OPTION_TYPES = Object.assign(Object.create(null), {
 	cls: "string",
 	type: "string",
 	label: "string",
+	style: "string",
 	width: "number",
 	up: "number",
 	height: "number",
@@ -43,7 +43,7 @@ const OPTION_TYPES = Object.assign(Object.create(null), {
 	needsSpace: "boolean",
 });
 
-const NULLABLE_OPTIONS = new Set(["href", "title", "label"]);
+const NULLABLE_OPTIONS = new Set(["href", "title", "label", "style"]);
 
 const MAX_DEPTH = 256;
 const MAX_ARGS = 1000;

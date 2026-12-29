@@ -515,7 +515,6 @@ fn node_needs_space(node: &Node) -> bool {
         Node::Skip
         | Node::Start(_)
         | Node::End(_)
-        | Node::Style(_)
         | Node::OptionalSequence(_)
         | Node::AlternatingSequence(_)
         | Node::Choice(_)
@@ -528,9 +527,6 @@ pub(crate) fn diagram_to_text_diagram(diagram: &Diagram, opts: &Options) -> Text
     let items = diagram.items();
     let mut diagram_td = node_to_text_diagram(&items[0], opts);
     for item in &items[1..] {
-        if matches!(item, Node::Style(_)) {
-            continue;
-        }
         let mut item_td = node_to_text_diagram(item, opts);
         if node_needs_space(item) {
             item_td = item_td.expand(1, 1, 0, 0, opts);
@@ -643,7 +639,6 @@ pub(crate) fn node_to_text_diagram(node: &Node, opts: &Options) -> TextDiagram {
         Node::Comment(c) => TextDiagram::new(0, 0, vec![c.text.clone()]),
         Node::Skip => TextDiagram::new(0, 0, vec![p.line.to_string()]),
         Node::Block(_) => TextDiagram::rect("", false, opts),
-        Node::Style(_) => TextDiagram::new(0, 0, Vec::new()),
 
         Node::Start(s) => {
             let mut start = match s.diagram_type {

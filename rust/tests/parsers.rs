@@ -189,9 +189,9 @@ fn dsl_all_components_and_aliases() {
             .down(10.0)
             .needs_space(false)
             .into(),
-        style("svg { fill: none; }").into(),
         End::complex().into(),
-    ]);
+    ])
+    .style("svg { fill: none; }");
     let parsed = parse_dsl(dsl).unwrap();
     assert!(!parsed.to_svg().contains("<style"));
     assert_eq!(parsed.to_svg(), expected.to_svg());
@@ -298,9 +298,9 @@ fn kdl_all_components_and_props() {
             .down(10.0)
             .needs_space(false)
             .into(),
-        style("svg { fill: none; }").into(),
         End::complex().into(),
-    ]);
+    ])
+    .style("svg { fill: none; }");
     let parsed = parse_kdl(kdl_src).unwrap();
     assert!(!parsed.to_svg().contains("<style"));
     assert_eq!(parsed.to_svg(), expected.to_svg());
@@ -371,6 +371,29 @@ fn dsl_errors() {
         "MultipleChoice: 0 invalid\n\tT: a",
         "Block: width=abc",
         "Block: unknown=1",
+        "Seq:\n\tStyle: x",
+        "Stack:\n\tStyle: x",
+        "Choice: 0\n\tStyle: x",
+        "Opt:\n\tStyle: x",
+        "Plus:\n\tStyle: x",
+        "Star:\n\tStyle: x",
+        "Group:\n\tStyle: x",
+        "Group: lbl\n\tStyle: x",
+        "OptSeq:\n\tStyle: x",
+        "HChoice:\n\tStyle: x",
+        "AltSeq:\n\tT: a\n\tStyle: x",
+        "MultipleChoice: 0\n\tStyle: x",
+        "Choice: 1\n\tStyle: x\n\tT: a",
+        "MultipleChoice: 1\n\tStyle: x\n\tT: a",
+        "T: a\n\tStyle: x\n\tT: b",
+        "T: a\n\tStyle: x\n\t\tStyle: y",
+        "T: a\n\tSeq:\n\t\tT: b",
+        "S:\n\tStyle: x",
+        "Block: style=x",
+        "Style: x\n\tT: a",
+        "Style pre: x",
+        "Style: x\nDiagram:\n\tT: a",
+        "Diagram:\n\tT: a\nStyle: x",
     ];
     for case in bad_cases {
         let err = parse_dsl(case).expect_err(&format!("expected DSL ParseError for {case:?}"));
@@ -411,6 +434,38 @@ fn kdl_errors() {
         "Block width=#inf",
         "Block width=#true",
         "Block needsSpace=#true needs-space=#false",
+        r#"Seq { style "x" }"#,
+        r#"Stack { style "x" }"#,
+        r#"Choice 0 { style "x" }"#,
+        r#"Optional { style "x" }"#,
+        r#"OneOrMore { style "x" }"#,
+        r#"ZeroOrMore { style "x" }"#,
+        r#"Group { style "x" }"#,
+        r#"Group "lbl" { style "x" }"#,
+        r#"OptSeq { style "x" }"#,
+        r#"HChoice { style "x" }"#,
+        r#"AltSeq { T a; style "x" }"#,
+        r#"MultipleChoice 0 { style "x" }"#,
+        r#"Choice 1 { style "x"; T a }"#,
+        r#"MultipleChoice 1 { style "x"; T a }"#,
+        r#"T "a" { style "x"; T "b" }"#,
+        r#"Skip { style "x" }"#,
+        r#"T "a" { style "x" { style "y" } }"#,
+        r#"style "x" { T a }"#,
+        "style",
+        r#"style "a" "b""#,
+        "style 123",
+        r#"style "x" foo="bar""#,
+        "style \"x\"\nDiagram { T a }",
+        "Diagram { T a }\nstyle \"x\"",
+        "Seq style=123 { T a }",
+        "Seq style=#null { T a }",
+        "Diagram style=123 { T a }",
+        r#"Seq style="x" { }"#,
+        r#"T "a" style=123"#,
+        r#"Skip style="x""#,
+        "End style=123",
+        r#"style "x" style="y""#,
     ];
     for case in bad_cases {
         assert!(
@@ -448,6 +503,7 @@ fn kdl_style_escaping() {
     let allow_style = Options::default().with_allow_style(true);
     for src in [
         r##"style #"]]></style><script>alert(1)</script>"#"##,
+        r##"diagram style=#"]]></style><script>alert(1)</script>"#"##,
         r#"style "]]\u{3e}\u{3c}/style><script>alert(1)</script>""#,
     ] {
         let d = parse_kdl(src).unwrap();
@@ -459,6 +515,253 @@ fn kdl_style_escaping() {
         assert!(svg.contains(expected), "unexpected SVG for {src:?}");
         assert_eq!(svg.matches("]]>").count(), 1);
         assert_eq!(svg.to_ascii_lowercase().matches("</style").count(), 1);
+    }
+}
+
+#[test]
+fn style_extraction_and_merging() {
+    let dsl = "
+        Style: :scope { background: ivory; }
+        Start simple: rule
+            Style: /* start */
+        T #t: leaf
+            Style: /* t1 */
+            Style: /* t2 */
+        N: nt
+            Style: /* nt */
+        C: cm
+            Style: /* cm */
+        S:
+        Block: width=30
+            Style: /* block */
+        Seq:
+            Style: /* seq 1 */
+            T: a
+            Style: /* seq 2 */
+            T: b
+            Style: /* seq 3 */
+        Stack:
+            Style: /* stack */
+            T: s1
+            T: s2
+        OptSeq:
+            Style: /* os2 */
+            T: o1
+            T: o2
+        OptSeq:
+            Style: /* os1 */
+            T: o0
+        AltSeq:
+            Style: /* as 1 */
+            T: x
+            Style: /* as 2 */
+            T: y
+        Choice: 0
+            Style: /* ch0 */
+            T: c0
+            T: c1
+        Choice: 1
+            T: d0
+            Style: /* ch1 */
+            T: d1
+        MultipleChoice: 1 all
+            Style: /* mc */
+            T: m0
+            T: m1
+        HChoice:
+            Style: /* hc2 */
+            T: h1
+            T: h2
+        HChoice:
+            Style: /* hc1 */
+            T: h0
+        Opt:
+            Style: /* opt */
+            T: opt
+        Plus:
+            T: p
+            Style: /* plus */
+            C: ,
+        Star: skip
+            Style: /* star */
+            T: z
+            C: sep
+        Group: lbl
+            Style: /* g1 */
+            T: g1
+        Group:
+            T: g2
+            Style: /* g2 */
+            C: child-lbl
+                Style: /* clbl */
+        Group:
+            T: g3
+            Style: /* g3 */
+        End simple:
+            Style: /* end */
+        Style: text { fill: navy; }
+        ";
+    let expected = diagram(nodes![
+        Start::simple().label("rule").style("/* start */"),
+        terminal("leaf").href("#t").style("/* t1 */\n/* t2 */"),
+        non_terminal("nt").style("/* nt */"),
+        comment("cm").style("/* cm */"),
+        skip(),
+        block().width(30.0).style("/* block */"),
+        sequence(["a", "b"]).style("/* seq 1 */\n/* seq 2 */\n/* seq 3 */"),
+        stack(["s1", "s2"]).style("/* stack */"),
+        optional_sequence(["o1", "o2"]).style("/* os2 */"),
+        optional_sequence(["o0"]).style("/* os1 */"),
+        alternating_sequence("x", "y").style("/* as 1 */\n/* as 2 */"),
+        choice(0, ["c0", "c1"]).style("/* ch0 */"),
+        choice(1, ["d0", "d1"]).style("/* ch1 */"),
+        multiple_choice(1, MultipleChoiceType::All, ["m0", "m1"]).style("/* mc */"),
+        horizontal_choice(["h1", "h2"]).style("/* hc2 */"),
+        horizontal_choice(["h0"]).style("/* hc1 */"),
+        optional("opt").style("/* opt */"),
+        one_or_more("p").repeat(comment(",")).style("/* plus */"),
+        zero_or_more_with("z", Some(comment("sep").into()), true).style("/* star */"),
+        group("g1").label("lbl").style("/* g1 */"),
+        group("g2")
+            .label(comment("child-lbl").style("/* clbl */"))
+            .style("/* g2 */"),
+        group("g3").style("/* g3 */"),
+        End::simple().style("/* end */"),
+    ])
+    .style(":scope { background: ivory; }\ntext { fill: navy; }");
+
+    let allow_style = Options::default().with_allow_style(true);
+    let check = |parsed: Diagram| {
+        assert_eq!(parsed, expected);
+        assert_eq!(parsed.to_svg(), expected.to_svg());
+        assert_eq!(
+            parsed.to_svg_with(&allow_style, Padding::default()),
+            expected.to_svg_with(&allow_style, Padding::default()),
+        );
+        assert_eq!(parsed.to_text(), expected.to_text());
+    };
+    check(parse_dsl(dsl).unwrap());
+
+    let explicit_dsl = parse_dsl("Diagram:\n\tStyle: /* a */\n\tT: x\n\tStyle: /* b */").unwrap();
+    assert_eq!(explicit_dsl, diagram(["x"]).style("/* a */\n/* b */"));
+    let empty_dsl = parse_dsl("Style:").unwrap();
+    assert_eq!(empty_dsl.style.as_deref(), Some(""));
+    assert_eq!(
+        empty_dsl.to_svg_with(&allow_style, Padding::default()),
+        diagram(nodes![]).to_svg(),
+    );
+
+    #[cfg(feature = "kdl")]
+    {
+        let kdl_src = r##"
+        style ":scope { background: ivory; }"
+        start "rule" { style "/* start */" }
+        t "leaf" href="#t" { style "/* t1 */"; style "/* t2 */" }
+        n "nt" { style "/* nt */" }
+        c "cm" { style "/* cm */" }
+        skip
+        block width=30 { style "/* block */" }
+        seq { style "/* seq 1 */"; t a; style "/* seq 2 */"; t b; style "/* seq 3 */" }
+        stack { style "/* stack */"; t s1; t s2 }
+        opt-seq { style "/* os2 */"; t o1; t o2 }
+        opt-seq { style "/* os1 */"; t o0 }
+        alt-seq { style "/* as 1 */"; t x; style "/* as 2 */"; t y }
+        choice 0 { style "/* ch0 */"; t c0; t c1 }
+        choice 1 { t d0; style "/* ch1 */"; t d1 }
+        mchoice 1 all { style "/* mc */"; t m0; t m1 }
+        h-choice { style "/* hc2 */"; t h1; t h2 }
+        h-choice { style "/* hc1 */"; t h0 }
+        opt { style "/* opt */"; t opt }
+        plus { t p; style "/* plus */"; c "," }
+        star skip { style "/* star */"; t z; c sep }
+        group "lbl" { style "/* g1 */"; t g1 }
+        group { t g2; style "/* g2 */"; c "child-lbl" { style "/* clbl */" } }
+        group { t g3; style "/* g3 */" }
+        end simple { style "/* end */" }
+        style "text { fill: navy; }"
+        "##;
+        check(parse_kdl(kdl_src).unwrap());
+
+        let explicit_kdl =
+            parse_kdl(r#"diagram { style "/* a */"; t x; style "/* b */" }"#).unwrap();
+        assert_eq!(explicit_kdl, diagram(["x"]).style("/* a */\n/* b */"));
+        for empty_src in [r#"style """#, r#"diagram style="""#] {
+            let empty_kdl = parse_kdl(empty_src).unwrap();
+            assert_eq!(empty_kdl.style.as_deref(), Some(""));
+            assert_eq!(
+                empty_kdl.to_svg_with(&allow_style, Padding::default()),
+                diagram(nodes![]).to_svg(),
+            );
+        }
+
+        let kdl_props = parse_kdl(
+            r#"
+            complex-diagram style="/* d0 */" {
+                style "/* d1 */"
+                start type=complex style="/* st0 */" { style "/* st1 */" }
+                t "leaf" style="/* t0 */" { style "/* t1 */" }
+                n "nt" style="/* nt */"
+                c "cm" style="/* cm */"
+                block width=30 style="/* blk */"
+                seq style="/* s0 */" { style "/* s1 */"; t a; style "/* s2 */" }
+                seq style="" { style "/* after-empty */"; t e }
+                stack style="/* st */" { t s1; t s2 }
+                opt-seq style="/* os2 */" { t o1; t o2 }
+                opt-seq style="/* os1 */" { t o0 }
+                alt-seq style="/* as */" { t x; t y }
+                choice default=1 style="/* ch0 */" { style "/* ch1 */"; t c0; t c1 }
+                mchoice 0 type=all style="/* mc */" { t m0; t m1 }
+                h-choice style="/* hc2 */" { t h1; t h2 }
+                h-choice style="/* hc1 */" { t h0 }
+                opt skip=#true style="/* opt */" { t opt }
+                plus style="/* plus */" { t p; c "," }
+                star skip=#true style="/* star */" { t z; c sep }
+                group label="lbl" style="/* g0 */" { style "/* g1 */"; t g1 }
+                group style="/* g2 */" { t g2; c "clbl" }
+                end complex style="/* e0 */" { style "/* e1 */" }
+                style "/* d2 */"
+            }
+            "#,
+        )
+        .unwrap();
+        let expected_props = complex_diagram(nodes![
+            Start::complex().style("/* st0 */\n/* st1 */"),
+            terminal("leaf").style("/* t0 */\n/* t1 */"),
+            non_terminal("nt").style("/* nt */"),
+            comment("cm").style("/* cm */"),
+            block().width(30.0).style("/* blk */"),
+            sequence(["a"]).style("/* s0 */\n/* s1 */\n/* s2 */"),
+            sequence(["e"]).style("\n/* after-empty */"),
+            stack(["s1", "s2"]).style("/* st */"),
+            optional_sequence(["o1", "o2"]).style("/* os2 */"),
+            optional_sequence(["o0"]).style("/* os1 */"),
+            alternating_sequence("x", "y").style("/* as */"),
+            choice(1, ["c0", "c1"]).style("/* ch0 */\n/* ch1 */"),
+            multiple_choice(0, MultipleChoiceType::All, ["m0", "m1"]).style("/* mc */"),
+            horizontal_choice(["h1", "h2"]).style("/* hc2 */"),
+            horizontal_choice(["h0"]).style("/* hc1 */"),
+            optional_skip("opt").style("/* opt */"),
+            one_or_more("p").repeat(comment(",")).style("/* plus */"),
+            zero_or_more_with("z", Some(comment("sep").into()), true).style("/* star */"),
+            group("g1").label("lbl").style("/* g0 */\n/* g1 */"),
+            group("g2").label(comment("clbl")).style("/* g2 */"),
+            End::complex().style("/* e0 */\n/* e1 */"),
+        ])
+        .style("/* d0 */\n/* d1 */\n/* d2 */");
+        assert_eq!(kdl_props, expected_props);
+        assert_eq!(kdl_props.to_svg(), expected_props.to_svg());
+        assert_eq!(
+            kdl_props.to_svg_with(&allow_style, Padding::default()),
+            expected_props.to_svg_with(&allow_style, Padding::default()),
+        );
+        assert_eq!(kdl_props.to_text(), expected_props.to_text());
+        assert_eq!(
+            parse_kdl(r#"diagram type=simple style="/* p */" { style "/* c */"; t x }"#)
+                .unwrap()
+                .style
+                .as_deref(),
+            Some("/* p */\n/* c */"),
+        );
     }
 }
 
@@ -540,6 +843,16 @@ fn dsl_nesting_depth_limit() {
                     .to_svg()
                     .starts_with("<svg ")
             );
+            assert!(
+                parse_dsl(&format!(
+                    "{}{}Style: /* leaf */\n",
+                    make_dsl("Seq", 64, false),
+                    " ".repeat(65)
+                ))
+                .unwrap()
+                .to_svg()
+                .starts_with("<svg ")
+            );
             let star = parse_dsl(&make_dsl("Star", 64, false)).unwrap();
             assert!(star.to_svg().starts_with("<svg "));
             assert!(star.to_text().contains('a'));
@@ -572,6 +885,11 @@ fn kdl_nesting_depth_limit() {
         .spawn(|| {
             for ok_src in [
                 format!("{}t a{}", "seq { ".repeat(64), " }".repeat(64)),
+                format!(
+                    "{}t a {{ style \"/* leaf */\" }}{}",
+                    "seq { ".repeat(64),
+                    " }".repeat(64)
+                ),
                 format!(
                     "diagram {{ {}t a{} }}",
                     "seq { ".repeat(64),

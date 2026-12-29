@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+import * as indexMod from "../index.js";
 import rr, {
 	AlternatingSequence,
 	Block,
@@ -24,7 +25,6 @@ import rr, {
 	Skip,
 	Stack,
 	Start,
-	Style,
 	Terminal,
 	TextDiagram,
 	ZeroOrMore,
@@ -185,8 +185,8 @@ describe("DSL and KDL 2.0 parsers", () => {
 			new ZeroOrMore(new Terminal("z"), new Comment("sep"), true),
 			new Group(new Stack(new Terminal("top"), new Terminal("bot")), "grp"),
 			new Block({ width: 40, up: 10, height: 20, down: 10, needsSpace: false }),
-			new Style("svg { fill: none; }"),
 			new End({ type: "complex" }),
+			{ style: "svg { fill: none; }" },
 		);
 		const parsed = parseDsl(dsl);
 		assert.ok(!parsed.toString().includes("<style"));
@@ -259,8 +259,8 @@ describe("DSL and KDL 2.0 parsers", () => {
 			new Group(new Stack(new Terminal("top"), new Terminal("bot")), "grp"),
 			new Group(new Terminal("only"), new Comment("node-label")),
 			new Block({ width: 40, up: 10, height: 20, down: 10, needsSpace: false }),
-			new Style("svg { fill: none; }"),
 			new End({ type: "complex" }),
+			{ style: "svg { fill: none; }" },
 		);
 		const parsed = parseKdl(kdlSrc);
 		assert.ok(!parsed.toString().includes("<style"));
@@ -305,6 +305,7 @@ describe("DSL and KDL 2.0 parsers", () => {
 		const diagrams = [
 			parseDsl("Style: ]]></style><script>alert(1)</script>"),
 			parseKdl('style #"]]></style><script>alert(1)</script>"#'),
+			parseKdl('diagram style=#"]]></style><script>alert(1)</script>"#'),
 			parseKdl(String.raw`style "]]\u{3e}\u{3c}/style><script>alert(1)</script>"`),
 		];
 		for (const d of diagrams) {
@@ -314,6 +315,227 @@ describe("DSL and KDL 2.0 parsers", () => {
 			assert.equal(svg.split("]]>").length - 1, 1);
 			assert.equal(svg.match(/<\/style/gi)?.length, 1);
 		}
+	});
+
+	it("extracts and merges Style nodes into container style options", () => {
+		assert.equal("Style" in indexMod, false);
+		const dsl = `
+		Style: :scope { background: ivory; }
+		Start simple: rule
+			Style: /* start */
+		T #t: leaf
+			Style: /* t1 */
+			Style: /* t2 */
+		N: nt
+			Style: /* nt */
+		C: cm
+			Style: /* cm */
+		S:
+		Block: width=30
+			Style: /* block */
+		Seq:
+			Style: /* seq 1 */
+			T: a
+			Style: /* seq 2 */
+			T: b
+			Style: /* seq 3 */
+		Stack:
+			Style: /* stack */
+			T: s1
+			T: s2
+		OptSeq:
+			Style: /* os2 */
+			T: o1
+			T: o2
+		OptSeq:
+			Style: /* os1 */
+			T: o0
+		AltSeq:
+			Style: /* as 1 */
+			T: x
+			Style: /* as 2 */
+			T: y
+		Choice: 0
+			Style: /* ch0 */
+			T: c0
+			T: c1
+		Choice: 1
+			T: d0
+			Style: /* ch1 */
+			T: d1
+		MultipleChoice: 1 all
+			Style: /* mc */
+			T: m0
+			T: m1
+		HChoice:
+			Style: /* hc2 */
+			T: h1
+			T: h2
+		HChoice:
+			Style: /* hc1 */
+			T: h0
+		Opt:
+			Style: /* opt */
+			T: opt
+		Plus:
+			T: p
+			Style: /* plus */
+			C: ,
+		Star: skip
+			Style: /* star */
+			T: z
+			C: sep
+		Group: lbl
+			Style: /* g1 */
+			T: g1
+		Group:
+			T: g2
+			Style: /* g2 */
+			C: child-lbl
+				Style: /* clbl */
+		Group:
+			T: g3
+			Style: /* g3 */
+		End simple:
+			Style: /* end */
+		Style: text { fill: navy; }
+		`;
+		const kdlSrc = `
+		style ":scope { background: ivory; }"
+		start "rule" { style "/* start */" }
+		t "leaf" href="#t" { style "/* t1 */"; style "/* t2 */" }
+		n "nt" { style "/* nt */" }
+		c "cm" { style "/* cm */" }
+		skip
+		block width=30 { style "/* block */" }
+		seq { style "/* seq 1 */"; t a; style "/* seq 2 */"; t b; style "/* seq 3 */" }
+		stack { style "/* stack */"; t s1; t s2 }
+		opt-seq { style "/* os2 */"; t o1; t o2 }
+		opt-seq { style "/* os1 */"; t o0 }
+		alt-seq { style "/* as 1 */"; t x; style "/* as 2 */"; t y }
+		choice 0 { style "/* ch0 */"; t c0; t c1 }
+		choice 1 { t d0; style "/* ch1 */"; t d1 }
+		mchoice 1 all { style "/* mc */"; t m0; t m1 }
+		h-choice { style "/* hc2 */"; t h1; t h2 }
+		h-choice { style "/* hc1 */"; t h0 }
+		opt { style "/* opt */"; t opt }
+		plus { t p; style "/* plus */"; c "," }
+		star skip { style "/* star */"; t z; c sep }
+		group "lbl" { style "/* g1 */"; t g1 }
+		group { t g2; style "/* g2 */"; c "child-lbl" { style "/* clbl */" } }
+		group { t g3; style "/* g3 */" }
+		end simple { style "/* end */" }
+		style "text { fill: navy; }"
+		`;
+		const expected = new Diagram(
+			new Start({ type: "simple", label: "rule", style: "/* start */" }),
+			new Terminal("leaf", { href: "#t", style: "/* t1 */\n/* t2 */" }),
+			new NonTerminal("nt", { style: "/* nt */" }),
+			new Comment("cm", { style: "/* cm */" }),
+			new Skip(),
+			new Block({ width: 30, style: "/* block */" }),
+			new Sequence("a", "b", { style: "/* seq 1 */\n/* seq 2 */\n/* seq 3 */" }),
+			new Stack("s1", "s2", { style: "/* stack */" }),
+			new OptionalSequence("o1", "o2", { style: "/* os2 */" }),
+			new OptionalSequence("o0", { style: "/* os1 */" }),
+			new AlternatingSequence("x", "y", { style: "/* as 1 */\n/* as 2 */" }),
+			new Choice(0, "c0", "c1", { style: "/* ch0 */" }),
+			new Choice(1, "d0", "d1", { style: "/* ch1 */" }),
+			new MultipleChoice(1, "all", "m0", "m1", { style: "/* mc */" }),
+			new HorizontalChoice("h1", "h2", { style: "/* hc2 */" }),
+			new HorizontalChoice("h0", { style: "/* hc1 */" }),
+			new Optional("opt", { style: "/* opt */" }),
+			new OneOrMore("p", new Comment(","), { style: "/* plus */" }),
+			new ZeroOrMore("z", new Comment("sep"), true, { style: "/* star */" }),
+			new Group("g1", "lbl", { style: "/* g1 */" }),
+			new Group("g2", new Comment("child-lbl", { style: "/* clbl */" }), { style: "/* g2 */" }),
+			new Group("g3", { style: "/* g3 */" }),
+			new End({ type: "simple", style: "/* end */" }),
+			{ style: ":scope { background: ivory; }\ntext { fill: navy; }" },
+		);
+		for (const parsed of [parseDsl(dsl), parseKdl(kdlSrc)]) {
+			assert.equal(parsed.style, expected.style);
+			assert.equal(parsed.items.length, expected.items.length);
+			assert.equal(parsed.toString(), expected.toString());
+			assert.equal(parsed.toString({ ALLOW_STYLE: true }), expected.toString({ ALLOW_STYLE: true }));
+			assert.equal(parsed.toText(), expected.toText());
+		}
+
+		for (const explicit of [
+			parseDsl("Diagram:\n\tStyle: /* a */\n\tT: x\n\tStyle: /* b */"),
+			parseKdl('diagram { style "/* a */"; t x; style "/* b */" }'),
+		]) {
+			assert.equal(explicit.style, "/* a */\n/* b */");
+			assert.equal(
+				explicit.toString({ ALLOW_STYLE: true }),
+				new Diagram("x", { style: "/* a */\n/* b */" }).toString({ ALLOW_STYLE: true }),
+			);
+		}
+
+		for (const emptyStyle of [parseDsl("Style:"), parseKdl('style ""'), parseKdl('diagram style=""')]) {
+			assert.equal(emptyStyle.style, "");
+			assert.equal(emptyStyle.toString({ ALLOW_STYLE: true }), new Diagram().toString());
+		}
+
+		const kdlProps = parseKdl(`
+			complex-diagram style="/* d0 */" {
+				style "/* d1 */"
+				start type=complex style="/* st0 */" { style "/* st1 */" }
+				t "leaf" style="/* t0 */" { style "/* t1 */" }
+				n "nt" style="/* nt */"
+				c "cm" style="/* cm */"
+				block width=30 style="/* blk */"
+				seq style="/* s0 */" { style "/* s1 */"; t a; style "/* s2 */" }
+				seq style="" { style "/* after-empty */"; t e }
+				stack style="/* st */" { t s1; t s2 }
+				opt-seq style="/* os2 */" { t o1; t o2 }
+				opt-seq style="/* os1 */" { t o0 }
+				alt-seq style="/* as */" { t x; t y }
+				choice default=1 style="/* ch0 */" { style "/* ch1 */"; t c0; t c1 }
+				mchoice 0 type=all style="/* mc */" { t m0; t m1 }
+				h-choice style="/* hc2 */" { t h1; t h2 }
+				h-choice style="/* hc1 */" { t h0 }
+				opt skip=#true style="/* opt */" { t opt }
+				plus style="/* plus */" { t p; c "," }
+				star skip=#true style="/* star */" { t z; c sep }
+				group label="lbl" style="/* g0 */" { style "/* g1 */"; t g1 }
+				group style="/* g2 */" { t g2; c "clbl" }
+				end complex style="/* e0 */" { style "/* e1 */" }
+				style "/* d2 */"
+			}
+		`);
+		const expectedProps = new ComplexDiagram(
+			new Start({ type: "complex", style: "/* st0 */\n/* st1 */" }),
+			new Terminal("leaf", { style: "/* t0 */\n/* t1 */" }),
+			new NonTerminal("nt", { style: "/* nt */" }),
+			new Comment("cm", { style: "/* cm */" }),
+			new Block({ width: 30, style: "/* blk */" }),
+			new Sequence("a", { style: "/* s0 */\n/* s1 */\n/* s2 */" }),
+			new Sequence("e", { style: "\n/* after-empty */" }),
+			new Stack("s1", "s2", { style: "/* st */" }),
+			new OptionalSequence("o1", "o2", { style: "/* os2 */" }),
+			new OptionalSequence("o0", { style: "/* os1 */" }),
+			new AlternatingSequence("x", "y", { style: "/* as */" }),
+			new Choice(1, "c0", "c1", { style: "/* ch0 */\n/* ch1 */" }),
+			new MultipleChoice(0, "all", "m0", "m1", { style: "/* mc */" }),
+			new HorizontalChoice("h1", "h2", { style: "/* hc2 */" }),
+			new HorizontalChoice("h0", { style: "/* hc1 */" }),
+			new Optional("opt", true, { style: "/* opt */" }),
+			new OneOrMore("p", new Comment(","), { style: "/* plus */" }),
+			new ZeroOrMore("z", new Comment("sep"), true, { style: "/* star */" }),
+			new Group("g1", "lbl", { style: "/* g0 */\n/* g1 */" }),
+			new Group("g2", new Comment("clbl"), { style: "/* g2 */" }),
+			new End({ type: "complex", style: "/* e0 */\n/* e1 */" }),
+			{ style: "/* d0 */\n/* d1 */\n/* d2 */" },
+		);
+		assert.equal(kdlProps.style, expectedProps.style);
+		assert.equal(kdlProps.toString(), expectedProps.toString());
+		assert.equal(kdlProps.toString({ ALLOW_STYLE: true }), expectedProps.toString({ ALLOW_STYLE: true }));
+		assert.equal(kdlProps.toText(), expectedProps.toText());
+		assert.equal(
+			parseKdl('diagram type=simple style="/* p */" { style "/* c */"; t x }').style,
+			"/* p */\n/* c */",
+		);
 	});
 
 	it("filters disallowed hrefs from DSL and KDL", () => {
@@ -368,6 +590,29 @@ describe("DSL and KDL 2.0 parsers", () => {
 			"MultipleChoice: 0 invalid\n\tT: a",
 			"Block: width=abc",
 			"Block: unknown=1",
+			"Seq:\n\tStyle: x",
+			"Stack:\n\tStyle: x",
+			"Choice: 0\n\tStyle: x",
+			"Opt:\n\tStyle: x",
+			"Plus:\n\tStyle: x",
+			"Star:\n\tStyle: x",
+			"Group:\n\tStyle: x",
+			"Group: lbl\n\tStyle: x",
+			"OptSeq:\n\tStyle: x",
+			"HChoice:\n\tStyle: x",
+			"AltSeq:\n\tT: a\n\tStyle: x",
+			"MultipleChoice: 0\n\tStyle: x",
+			"Choice: 1\n\tStyle: x\n\tT: a",
+			"MultipleChoice: 1\n\tStyle: x\n\tT: a",
+			"T: a\n\tStyle: x\n\tT: b",
+			"T: a\n\tStyle: x\n\t\tStyle: y",
+			"T: a\n\tSeq:\n\t\tT: b",
+			"S:\n\tStyle: x",
+			"Block: style=x",
+			"Style: x\n\tT: a",
+			"Style pre: x",
+			"Style: x\nDiagram:\n\tT: a",
+			"Diagram:\n\tT: a\nStyle: x",
 		];
 		for (const src of badCases) {
 			assert.throws(() => parseDsl(src), ParseError, `Expected ParseError for DSL:\n${src}`);
@@ -405,6 +650,38 @@ describe("DSL and KDL 2.0 parsers", () => {
 			"Block width=#inf",
 			"Block width=#true",
 			"Block needsSpace=#true needs-space=#false",
+			'Seq { style "x" }',
+			'Stack { style "x" }',
+			'Choice 0 { style "x" }',
+			'Optional { style "x" }',
+			'OneOrMore { style "x" }',
+			'ZeroOrMore { style "x" }',
+			'Group { style "x" }',
+			'Group "lbl" { style "x" }',
+			'OptSeq { style "x" }',
+			'HChoice { style "x" }',
+			'AltSeq { T a; style "x" }',
+			'MultipleChoice 0 { style "x" }',
+			'Choice 1 { style "x"; T a }',
+			'MultipleChoice 1 { style "x"; T a }',
+			'T "a" { style "x"; T "b" }',
+			'Skip { style "x" }',
+			'T "a" { style "x" { style "y" } }',
+			'style "x" { T a }',
+			"style",
+			'style "a" "b"',
+			"style 123",
+			'style "x" foo="bar"',
+			'style "x"\nDiagram { T a }',
+			'Diagram { T a }\nstyle "x"',
+			"Seq style=123 { T a }",
+			"Seq style=#null { T a }",
+			"Diagram style=123 { T a }",
+			'Seq style="x" { }',
+			'T "a" style=123',
+			'Skip style="x"',
+			"End style=123",
+			'style "x" style="y"',
 		];
 		for (const src of badCases) {
 			assert.throws(() => parseKdl(src), ParseError, `Expected ParseError for KDL:\n${src}`);
@@ -423,6 +700,7 @@ describe("DSL and KDL 2.0 parsers", () => {
 		};
 
 		assert.match(parseDsl(makeDsl("Seq", 64)).toString(), /^<svg /);
+		assert.match(parseDsl(makeDsl("Seq", 64) + " ".repeat(65) + "Style: /* leaf */\n").toString(), /^<svg /);
 		assert.match(parseDsl(makeDsl("Seq", 64, true)).toString(), /^<svg /);
 		const starDsl = parseDsl(makeDsl("Star", 64));
 		assert.match(starDsl.toString(), /^<svg /);
@@ -442,6 +720,7 @@ describe("DSL and KDL 2.0 parsers", () => {
 		);
 
 		assert.match(parseKdl("seq { ".repeat(64) + "t a" + " }".repeat(64)).toString(), /^<svg /);
+		assert.match(parseKdl("seq { ".repeat(64) + 't a { style "/* leaf */" }' + " }".repeat(64)).toString(), /^<svg /);
 		assert.match(parseKdl("diagram { " + "seq { ".repeat(64) + "t a" + " }".repeat(64) + " }").toString(), /^<svg /);
 		assert.match(parseKdl("star { ".repeat(64) + "t a" + " }".repeat(64)).toString(), /^<svg /);
 

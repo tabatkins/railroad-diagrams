@@ -66,10 +66,10 @@ mod text;
 pub use crate::ast::{
     AlternatingSequence, Block, Choice, Comment, Diagram, DiagramError, End, Group,
     HorizontalChoice, IntoGroupLabel, MultipleChoice, Node, NonTerminal, OneOrMore,
-    OptionalSequence, Sequence, Skip, Stack, Start, Style, Terminal, alternating_sequence, block,
-    choice, comment, complex_diagram, diagram, end, group, horizontal_choice, multiple_choice,
+    OptionalSequence, Sequence, Skip, Stack, Start, Terminal, alternating_sequence, block, choice,
+    comment, complex_diagram, diagram, end, group, horizontal_choice, multiple_choice,
     non_terminal, one_or_more, optional, optional_sequence, optional_skip, optional_with_skip,
-    sequence, skip, stack, start, style, terminal, zero_or_more, zero_or_more_with,
+    sequence, skip, stack, start, terminal, zero_or_more, zero_or_more_with,
 };
 pub use crate::options::{Alignment, DiagramType, MultipleChoiceType, Options, Padding, TextParts};
 #[cfg(feature = "kdl")]

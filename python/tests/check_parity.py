@@ -136,6 +136,142 @@ PARSER_PARITY_CASES: list[dict[str, str]] = [
         "source": 't "foo"\nstyle "]]\\u{3e}\\u{3c}/style><script>alert(1)</script>"\n',
     },
     {
+        "name": "dsl-style-merging",
+        "syntax": "dsl",
+        "source": (
+            "Style: :scope { background: ivory; }\n"
+            "Start simple: rule\n"
+            "  Style: /* start */\n"
+            "T #t: leaf\n"
+            "  Style: /* t1 */\n"
+            "  Style: /* t2 */\n"
+            "N: nt\n"
+            "  Style: /* nt */\n"
+            "C: cm\n"
+            "  Style: /* cm */\n"
+            "S:\n"
+            "Block: width=30\n"
+            "  Style: /* block */\n"
+            "Seq:\n"
+            "  Style: /* s1 */\n"
+            "  T: a\n"
+            "  Style: /* s2 */\n"
+            "  T: b\n"
+            "Stack:\n"
+            "  Style: /* st */\n"
+            "  T: s1\n"
+            "  T: s2\n"
+            "OptSeq:\n"
+            "  Style: /* os2 */\n"
+            "  T: o1\n"
+            "  T: o2\n"
+            "OptSeq:\n"
+            "  Style: /* os1 */\n"
+            "  T: o0\n"
+            "AltSeq:\n"
+            "  T: x\n"
+            "  Style: /* as */\n"
+            "  T: y\n"
+            "Choice: 0\n"
+            "  Style: /* ch */\n"
+            "  T: c0\n"
+            "  T: c1\n"
+            "MChoice: 1 all\n"
+            "  Style: /* mc */\n"
+            "  T: m0\n"
+            "  T: m1\n"
+            "HChoice:\n"
+            "  Style: /* hc2 */\n"
+            "  T: h1\n"
+            "  T: h2\n"
+            "HChoice:\n"
+            "  Style: /* hc1 */\n"
+            "  T: h0\n"
+            "Opt:\n"
+            "  Style: /* opt */\n"
+            "  T: opt\n"
+            "Plus:\n"
+            "  T: p\n"
+            "  Style: /* plus */\n"
+            "  C: ,\n"
+            "Star: skip\n"
+            "  Style: /* star */\n"
+            "  T: z\n"
+            "  C: sep\n"
+            "Group: lbl\n"
+            "  Style: /* g1 */\n"
+            "  T: g1\n"
+            "Group:\n"
+            "  T: g2\n"
+            "  Style: /* g2 */\n"
+            "  C: clbl\n"
+            "    Style: /* clbl */\n"
+            "End simple:\n"
+            "  Style: /* end */\n"
+            "Style: text { fill: navy; }\n"
+        ),
+    },
+    {
+        "name": "kdl-style-merging",
+        "syntax": "kdl",
+        "source": (
+            'style ":scope { background: ivory; }"\n'
+            'start "rule" { style "/* start */" }\n'
+            't "leaf" href="#t" { style "/* t1 */"; style "/* t2 */" }\n'
+            'n "nt" { style "/* nt */" }\n'
+            'c "cm" { style "/* cm */" }\n'
+            "skip\n"
+            'block width=30 { style "/* block */" }\n'
+            'seq { style "/* s1 */"; t a; style "/* s2 */"; t b }\n'
+            'stack { style "/* st */"; t s1; t s2 }\n'
+            'opt-seq { style "/* os2 */"; t o1; t o2 }\n'
+            'opt-seq { style "/* os1 */"; t o0 }\n'
+            'alt-seq { t x; style "/* as */"; t y }\n'
+            'choice 0 { style "/* ch */"; t c0; t c1 }\n'
+            'mchoice 1 all { style "/* mc */"; t m0; t m1 }\n'
+            'h-choice { style "/* hc2 */"; t h1; t h2 }\n'
+            'h-choice { style "/* hc1 */"; t h0 }\n'
+            'opt { style "/* opt */"; t opt }\n'
+            'plus { t p; style "/* plus */"; c "," }\n'
+            'star skip { style "/* star */"; t z; c sep }\n'
+            'group "lbl" { style "/* g1 */"; t g1 }\n'
+            'group { t g2; style "/* g2 */"; c "clbl" { style "/* clbl */" } }\n'
+            'end simple { style "/* end */" }\n'
+            'style "text { fill: navy; }"\n'
+        ),
+    },
+    {
+        "name": "kdl-style-prop-merging",
+        "syntax": "kdl",
+        "source": (
+            'complex-diagram style="/* d0 */" {\n'
+            '  style "/* d1 */"\n'
+            '  start type=complex style="/* st0 */" { style "/* st1 */" }\n'
+            '  t "leaf" style="/* t0 */" { style "/* t1 */" }\n'
+            '  n "nt" style="/* nt */"\n'
+            '  c "cm" style="/* cm */"\n'
+            '  block width=30 style="/* blk */"\n'
+            '  seq style="/* s0 */" { style "/* s1 */"; t a; style "/* s2 */" }\n'
+            '  seq style="" { style "/* after-empty */"; t e }\n'
+            '  stack style="/* st */" { t s1; t s2 }\n'
+            '  opt-seq style="/* os2 */" { t o1; t o2 }\n'
+            '  opt-seq style="/* os1 */" { t o0 }\n'
+            '  alt-seq style="/* as */" { t x; t y }\n'
+            '  choice default=1 style="/* ch0 */" { style "/* ch1 */"; t c0; t c1 }\n'
+            '  mchoice 0 type=all style="/* mc */" { t m0; t m1 }\n'
+            '  h-choice style="/* hc2 */" { t h1; t h2 }\n'
+            '  h-choice style="/* hc1 */" { t h0 }\n'
+            '  opt skip=#true style="/* opt */" { t opt }\n'
+            '  plus style="/* plus */" { t p; c "," }\n'
+            '  star skip=#true style="/* star */" { t z; c sep }\n'
+            '  group label="lbl" style="/* g0 */" { style "/* g1 */"; t g1 }\n'
+            '  group style="/* g2 */" { t g2; c "clbl" }\n'
+            '  end complex style="/* e0 */" { style "/* e1 */" }\n'
+            '  style "/* d2 */"\n'
+            "}\n"
+        ),
+    },
+    {
         "name": "dsl-href-filtering",
         "syntax": "dsl",
         "source": "T #ok: a\nT rel/page: b\nT //evil.example/x: c\nN /\\evil.example/y: d\nC //evil.example/z: e\n",
@@ -187,30 +323,72 @@ PARITY_CASES: list[dict[str, Any]] = [
     {"name": "labeled-start-long", "spec": ["Diagram", ["Start", "simple", "Labeled Start"], "foo"]},
     {"name": "labeled-start-short", "spec": ["Diagram", ["Start", "complex", "x"], "foo"]},
     {"name": "block", "spec": ["Diagram", ["Block", 40, 10, 20, 10, True]]},
-    {"name": "inline-style", "spec": ["Diagram", "foo", ["Style", ":scope { fill: none; }"]]},
+    {"name": "inline-style", "spec": ["Diagram", "foo", {"style": ":scope { fill: none; }"}]},
     {
         "name": "inline-style-allowed",
         "allow_style": True,
-        "spec": ["Diagram", "foo", ["Style", ":scope { fill: none; }"]],
+        "spec": ["Diagram", "foo", {"style": ":scope { fill: none; }"}],
     },
-    {"name": "inline-style-empty", "allow_style": True, "spec": ["Diagram", "foo", ["Style", ""]]},
+    {
+        "name": "inline-style-empty",
+        "allow_style": True,
+        "spec": ["Diagram", ["Sequence", "foo", {"style": ""}], {"style": ""}],
+    },
     {
         "name": "inline-style-nested",
         "spec": [
-            "Diagram",
-            ["Style", ":scope { background: ivory; }"],
-            ["Sequence", "a", ["Style", "path { stroke: red; }"], "b"],
-            ["Style", "text { fill: navy; }"],
+            "ComplexDiagram",
+            ["Start", "complex", "s", {"style": "/* start */"}],
+            ["Terminal", "t", "#t", "tip", "hi", {"style": "/* term */"}],
+            ["NonTerminal", "nt", {"style": "/* nt */"}],
+            ["Comment", "cm", {"style": "/* cm */"}],
+            ["Skip"],
+            ["Block", 30, 10, 20, 10, True, {"style": "/* block */"}],
+            ["Sequence", "a", "b", {"style": "path { stroke: red; }"}],
+            ["Stack", "s1", "s2", {"style": "/* stack */"}],
+            ["OptionalSequence", "o1", "o2", {"style": "/* optseq */"}],
+            ["OptionalSequence", "o0", {"style": "/* optseq1 */"}],
+            ["AlternatingSequence", "x", "y", {"style": "/* altseq */"}],
+            ["AlternatingSequence", "x0", {"style": "/* altseq1 */"}],
+            ["Choice", 0, "c0", "c1", {"style": "/* choice */"}],
+            ["MultipleChoice", 1, "all", "m0", "m1", {"style": "/* mchoice */"}],
+            ["HorizontalChoice", "h1", "h2", {"style": "/* hchoice */"}],
+            ["HorizontalChoice", "h0", {"style": "/* hchoice1 */"}],
+            ["Optional", "opt", {"style": "/* opt */"}],
+            ["OneOrMore", "p", ["Comment", ","], {"style": "/* plus */"}],
+            ["ZeroOrMore", "z", ["Comment", "sep"], True, {"style": "/* star */"}],
+            ["Group", "g", "lbl", {"style": "/* group */"}],
+            ["End", "complex", {"style": "/* end */"}],
+            {"style": ":scope { background: ivory; }\ntext { fill: navy; }"},
         ],
     },
     {
         "name": "inline-style-nested-allowed",
         "allow_style": True,
         "spec": [
-            "Diagram",
-            ["Style", ":scope { background: ivory; }"],
-            ["Sequence", "a", ["Style", "path { stroke: red; }"], "b"],
-            ["Style", "text { fill: navy; }"],
+            "ComplexDiagram",
+            ["Start", "complex", "s", {"style": "/* start */"}],
+            ["Terminal", "t", "#t", "tip", "hi", {"style": "/* term */"}],
+            ["NonTerminal", "nt", {"style": "/* nt */"}],
+            ["Comment", "cm", {"style": "/* cm */"}],
+            ["Skip"],
+            ["Block", 30, 10, 20, 10, True, {"style": "/* block */"}],
+            ["Sequence", "a", "b", {"style": "path { stroke: red; }"}],
+            ["Stack", "s1", "s2", {"style": "/* stack */"}],
+            ["OptionalSequence", "o1", "o2", {"style": "/* optseq */"}],
+            ["OptionalSequence", "o0", {"style": "/* optseq1 */"}],
+            ["AlternatingSequence", "x", "y", {"style": "/* altseq */"}],
+            ["AlternatingSequence", "x0", {"style": "/* altseq1 */"}],
+            ["Choice", 0, "c0", "c1", {"style": "/* choice */"}],
+            ["MultipleChoice", 1, "all", "m0", "m1", {"style": "/* mchoice */"}],
+            ["HorizontalChoice", "h1", "h2", {"style": "/* hchoice */"}],
+            ["HorizontalChoice", "h0", {"style": "/* hchoice1 */"}],
+            ["Optional", "opt", {"style": "/* opt */"}],
+            ["OneOrMore", "p", ["Comment", ","], {"style": "/* plus */"}],
+            ["ZeroOrMore", "z", ["Comment", "sep"], True, {"style": "/* star */"}],
+            ["Group", "g", "lbl", {"style": "/* group */"}],
+            ["End", "complex", {"style": "/* end */"}],
+            {"style": ":scope { background: ivory; }\ntext { fill: navy; }"},
         ],
     },
     {
@@ -219,11 +397,12 @@ PARITY_CASES: list[dict[str, Any]] = [
         "spec": [
             "Diagram",
             "foo",
-            [
-                "Style",
-                "svg > path { fill: red; } @media (width < 600px) { g { & rect { fill: blue; } } }\n"
-                r'/* ]]]]> */</style></STYLE ></StYlE/x><script>1</script> "\</style> \]]>"',
-            ],
+            {
+                "style": (
+                    "svg > path { fill: red; } @media (width < 600px) { g { & rect { fill: blue; } } }\n"
+                    r'/* ]]]]> */</style></STYLE ></StYlE/x><script>1</script> "\</style> \]]>"'
+                ),
+            },
         ],
     },
     {
@@ -318,49 +497,52 @@ def build_python_node(spec: Any) -> Any:
     if isinstance(spec, str):
         return spec
     kind, *args = spec
+    style: str | None = None
+    if args and isinstance(args[-1], dict):
+        style = args.pop()["style"]
     if kind == "Diagram":
-        return railroad.Diagram(*(build_python_node(a) for a in args))
+        return railroad.Diagram(*(build_python_node(a) for a in args), style=style)
     if kind == "ComplexDiagram":
-        return railroad.ComplexDiagram(*(build_python_node(a) for a in args))
+        return railroad.ComplexDiagram(*(build_python_node(a) for a in args), style=style)
     if kind == "Sequence":
-        return railroad.Sequence(*(build_python_node(a) for a in args))
+        return railroad.Sequence(*(build_python_node(a) for a in args), style=style)
     if kind == "Stack":
-        return railroad.Stack(*(build_python_node(a) for a in args))
+        return railroad.Stack(*(build_python_node(a) for a in args), style=style)
     if kind == "OptionalSequence":
-        return railroad.OptionalSequence(*(build_python_node(a) for a in args))
+        return railroad.OptionalSequence(*(build_python_node(a) for a in args), style=style)
     if kind == "AlternatingSequence":
-        return railroad.AlternatingSequence(*(build_python_node(a) for a in args))
+        return railroad.AlternatingSequence(*(build_python_node(a) for a in args), style=style)
     if kind == "Choice":
-        return railroad.Choice(args[0], *(build_python_node(a) for a in args[1:]))
+        return railroad.Choice(args[0], *(build_python_node(a) for a in args[1:]), style=style)
     if kind == "MultipleChoice":
-        return railroad.MultipleChoice(args[0], args[1], *(build_python_node(a) for a in args[2:]))
+        return railroad.MultipleChoice(args[0], args[1], *(build_python_node(a) for a in args[2:]), style=style)
     if kind == "HorizontalChoice":
-        return railroad.HorizontalChoice(*(build_python_node(a) for a in args))
+        return railroad.HorizontalChoice(*(build_python_node(a) for a in args), style=style)
     if kind == "Optional":
-        return railroad.Optional(build_python_node(args[0]), *(args[1:]))
+        return railroad.Optional(build_python_node(args[0]), *(args[1:]), style=style)
     if kind == "OneOrMore":
-        return railroad.OneOrMore(*(build_python_node(a) for a in args))
+        return railroad.OneOrMore(*(build_python_node(a) for a in args), style=style)
     if kind == "ZeroOrMore":
         item = build_python_node(args[0])
         rep = build_python_node(args[1]) if len(args) > 1 and args[1] is not None else None
         skip = args[2] if len(args) > 2 else False
-        return railroad.ZeroOrMore(item, rep, skip)
+        return railroad.ZeroOrMore(item, rep, skip, style=style)
     if kind == "Group":
-        return railroad.Group(*(build_python_node(a) for a in args))
+        return railroad.Group(*(build_python_node(a) for a in args), style=style)
     if kind == "Start":
-        return railroad.Start(type=args[0], label=args[1])
+        return railroad.Start(type=args[0], label=args[1], style=style)
+    if kind == "End":
+        return railroad.End(type=args[0], style=style)
     if kind == "Terminal":
-        return railroad.Terminal(*args)
+        return railroad.Terminal(*args, style=style)
     if kind == "NonTerminal":
-        return railroad.NonTerminal(*args)
+        return railroad.NonTerminal(*args, style=style)
     if kind == "Comment":
-        return railroad.Comment(*args)
+        return railroad.Comment(*args, style=style)
     if kind == "Skip":
         return railroad.Skip()
     if kind == "Block":
-        return railroad.Block(*args)
-    if kind == "Style":
-        return railroad.Style(args[0])
+        return railroad.Block(*args, style=style)
     raise ValueError(f"Unknown spec kind: {kind!r}")
 
 
@@ -435,27 +617,30 @@ function buildLeafOpts(args) {
 function buildNode(spec) {
   if (typeof spec === "string") return spec;
   const [kind, ...args] = spec;
+  const last = args[args.length - 1];
+  const tail = last && typeof last === "object" && !Array.isArray(last) ? [args.pop()] : [];
+  const styleOpt = tail[0] ?? {};
   switch (kind) {
-    case "Diagram": return rr.Diagram(...args.map(buildNode));
-    case "ComplexDiagram": return rr.ComplexDiagram(...args.map(buildNode));
-    case "Sequence": return rr.Sequence(...args.map(buildNode));
-    case "Stack": return rr.Stack(...args.map(buildNode));
-    case "OptionalSequence": return rr.OptionalSequence(...args.map(buildNode));
-    case "AlternatingSequence": return rr.AlternatingSequence(...args.map(buildNode));
-    case "Choice": return rr.Choice(args[0], ...args.slice(1).map(buildNode));
-    case "MultipleChoice": return rr.MultipleChoice(args[0], args[1], ...args.slice(2).map(buildNode));
-    case "HorizontalChoice": return rr.HorizontalChoice(...args.map(buildNode));
-    case "Optional": return rr.Optional(buildNode(args[0]), args[1]);
-    case "OneOrMore": return rr.OneOrMore(...args.map(buildNode));
-    case "ZeroOrMore": return rr.ZeroOrMore(buildNode(args[0]), args[1] != null ? buildNode(args[1]) : undefined, args[2]);
-    case "Group": return rr.Group(...args.map(buildNode));
-    case "Start": return rr.Start({ type: args[0], label: args[1] });
-    case "Terminal": return rr.Terminal(args[0], buildLeafOpts(args));
-    case "NonTerminal": return rr.NonTerminal(args[0], buildLeafOpts(args));
-    case "Comment": return rr.Comment(args[0], buildLeafOpts(args));
+    case "Diagram": return rr.Diagram(...args.map(buildNode), ...tail);
+    case "ComplexDiagram": return rr.ComplexDiagram(...args.map(buildNode), ...tail);
+    case "Sequence": return rr.Sequence(...args.map(buildNode), ...tail);
+    case "Stack": return rr.Stack(...args.map(buildNode), ...tail);
+    case "OptionalSequence": return rr.OptionalSequence(...args.map(buildNode), ...tail);
+    case "AlternatingSequence": return rr.AlternatingSequence(...args.map(buildNode), ...tail);
+    case "Choice": return rr.Choice(args[0], ...args.slice(1).map(buildNode), ...tail);
+    case "MultipleChoice": return rr.MultipleChoice(args[0], args[1], ...args.slice(2).map(buildNode), ...tail);
+    case "HorizontalChoice": return rr.HorizontalChoice(...args.map(buildNode), ...tail);
+    case "Optional": return rr.Optional(buildNode(args[0]), args[1], ...tail);
+    case "OneOrMore": return rr.OneOrMore(...args.map(buildNode), ...tail);
+    case "ZeroOrMore": return rr.ZeroOrMore(buildNode(args[0]), args[1] != null ? buildNode(args[1]) : undefined, args[2], ...tail);
+    case "Group": return rr.Group(...args.map(buildNode), ...tail);
+    case "Start": return rr.Start({ type: args[0], label: args[1], ...styleOpt });
+    case "End": return rr.End({ type: args[0], ...styleOpt });
+    case "Terminal": return rr.Terminal(args[0], { ...buildLeafOpts(args), ...styleOpt });
+    case "NonTerminal": return rr.NonTerminal(args[0], { ...buildLeafOpts(args), ...styleOpt });
+    case "Comment": return rr.Comment(args[0], { ...buildLeafOpts(args), ...styleOpt });
     case "Skip": return rr.Skip();
-    case "Block": return rr.Block({ width: args[0], up: args[1], height: args[2], down: args[3], needsSpace: args[4] });
-    case "Style": return rr.Style(args[0]);
+    case "Block": return rr.Block({ width: args[0], up: args[1], height: args[2], down: args[3], needsSpace: args[4], ...styleOpt });
     default: throw new Error(`Unknown spec kind: ${kind}`);
   }
 }

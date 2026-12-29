@@ -334,7 +334,6 @@ impl PathBuilder {
 // ---------------------------------------------------------------------------
 
 enum SvgNode {
-    Empty,
     Element(SvgElement),
     Text(String),
     Style(String),
@@ -366,9 +365,7 @@ impl SvgElement {
     }
 
     fn push(&mut self, child: SvgNode) -> &mut Self {
-        if !matches!(child, SvgNode::Empty) {
-            self.children.push(child);
-        }
+        self.children.push(child);
         self
     }
 
@@ -398,7 +395,6 @@ impl SvgElement {
         }
         for child in &self.children {
             match child {
-                SvgNode::Empty => {}
                 SvgNode::Element(el) => el.write_svg(out)?,
                 SvgNode::Text(text) => write_escaped_html(text, out)?,
                 SvgNode::Style(css) => {
@@ -541,15 +537,6 @@ impl<'a> LayoutNode<'a> {
                 height: 0.0,
                 up: 10.0,
                 down: 10.0,
-                needs_space: false,
-                detail: LayoutDetail::Leaf,
-            },
-            Node::Style(_) => Self {
-                node,
-                width: 0.0,
-                height: 0.0,
-                up: 0.0,
-                down: 0.0,
                 needs_space: false,
                 detail: LayoutDetail::Leaf,
             },
@@ -908,25 +895,24 @@ impl<'a> LayoutNode<'a> {
         }
     }
 
-    fn debug_type_name(&self) -> Option<&'static str> {
+    fn debug_type_name(&self) -> &'static str {
         match self.node {
-            Node::Terminal(_) => Some("terminal"),
-            Node::NonTerminal(_) => Some("nonterminal"),
-            Node::Comment(_) => Some("comment"),
-            Node::Skip => Some("skip"),
-            Node::Block(_) => Some("block"),
-            Node::Start(_) => Some("start"),
-            Node::End(_) => Some("end"),
-            Node::Style(_) => None,
-            Node::Sequence(_) => Some("sequence"),
-            Node::Stack(_) => Some("stack"),
-            Node::OptionalSequence(_) => Some("optseq"),
-            Node::AlternatingSequence(_) => Some("altseq"),
-            Node::Choice(_) => Some("choice"),
-            Node::MultipleChoice(_) => Some("multiplechoice"),
-            Node::HorizontalChoice(_) => Some("horizontalchoice"),
-            Node::OneOrMore(_) => Some("oneormore"),
-            Node::Group(_) => Some("group"),
+            Node::Terminal(_) => "terminal",
+            Node::NonTerminal(_) => "nonterminal",
+            Node::Comment(_) => "comment",
+            Node::Skip => "skip",
+            Node::Block(_) => "block",
+            Node::Start(_) => "start",
+            Node::End(_) => "end",
+            Node::Sequence(_) => "sequence",
+            Node::Stack(_) => "stack",
+            Node::OptionalSequence(_) => "optseq",
+            Node::AlternatingSequence(_) => "altseq",
+            Node::Choice(_) => "choice",
+            Node::MultipleChoice(_) => "multiplechoice",
+            Node::HorizontalChoice(_) => "horizontalchoice",
+            Node::OneOrMore(_) => "oneormore",
+            Node::Group(_) => "group",
         }
     }
 
@@ -934,18 +920,16 @@ impl<'a> LayoutNode<'a> {
         if !opts.debug {
             return;
         }
-        if let Some(ty) = self.debug_type_name() {
-            el.attr(
-                "data-updown",
-                format!(
-                    "{} {} {}",
-                    format_num(self.up),
-                    format_num(self.height),
-                    format_num(self.down)
-                ),
-            );
-            el.attr("data-type", ty);
-        }
+        el.attr(
+            "data-updown",
+            format!(
+                "{} {} {}",
+                format_num(self.up),
+                format_num(self.height),
+                format_num(self.down)
+            ),
+        );
+        el.attr("data-type", self.debug_type_name());
     }
 
     fn layout(&self, mut x: f64, mut y: f64, width: f64, opts: &Options) -> SvgNode {
@@ -953,15 +937,7 @@ impl<'a> LayoutNode<'a> {
         let vs = opts.vs;
         let align = opts.internal_alignment;
 
-        match (self.node, &self.detail) {
-            (Node::Style(s), _) => {
-                if opts.allow_style {
-                    SvgNode::Style(s.css.clone())
-                } else {
-                    SvgNode::Empty
-                }
-            }
-
+        let mut out = match (self.node, &self.detail) {
             (Node::Terminal(t), _) => {
                 let mut g = SvgElement::new("g");
                 let class = format!("terminal {}", t.class).trim().to_string();
@@ -1833,7 +1809,15 @@ impl<'a> LayoutNode<'a> {
             }
 
             _ => unreachable!("LayoutNode detail always matches Node variant"),
+        };
+        if opts.allow_style
+            && let Some(css) = self.node.node_style()
+            && !css.is_empty()
+            && let SvgNode::Element(ref mut el) = out
+        {
+            el.push(SvgNode::Style(css.to_string()));
         }
+        out
     }
 }
 
@@ -1857,9 +1841,6 @@ pub(crate) fn write_diagram_svg(
     let mut down: f64 = 0.0;
 
     for item in &items {
-        if matches!(item.node, Node::Style(_)) {
-            continue;
-        }
         width += item.width + if item.needs_space { 20.0 } else { 0.0 };
         up = up.max(item.up - height);
         height += item.height;
@@ -1883,14 +1864,7 @@ pub(crate) fn write_diagram_svg(
         g.attr("transform", "translate(.5 .5)");
     }
 
-    let mut styles = Vec::new();
     for item in &items {
-        if let Node::Style(s) = item.node {
-            if opts.allow_style {
-                styles.push(SvgNode::Style(s.css.clone()));
-            }
-            continue;
-        }
         if item.needs_space {
             g.push(PathBuilder::new(x, y).h(10.0).into_element());
             x += 10.0;
@@ -1921,8 +1895,11 @@ pub(crate) fn write_diagram_svg(
         }
     }
     svg.push(SvgNode::Element(g));
-    for style_node in styles {
-        svg.push(style_node);
+    if opts.allow_style
+        && let Some(style_css) = diagram.style.as_deref()
+        && !style_css.is_empty()
+    {
+        svg.push(SvgNode::Style(style_css.to_string()));
     }
 
     svg.write_svg(out)

@@ -338,10 +338,9 @@ fn subcomponent_text_and_inline_style() {
 
     assert!(!Options::default().allow_style);
     let allow_style = Options::default().with_allow_style(true);
-    let d = diagram([
-        Node::from("foo"),
-        style(":scope { background: white; }").into(),
-    ]);
+    assert_eq!(diagram(["foo"]).style, None);
+    let d = diagram(["foo"]).style(":scope { background: white; }");
+    assert_eq!(d.style.as_deref(), Some(":scope { background: white; }"));
     assert_eq!(d.to_svg(), diagram(["foo"]).to_svg());
     assert_eq!(d.to_standalone(), diagram(["foo"]).to_standalone());
     assert_eq!(
@@ -371,35 +370,133 @@ fn subcomponent_text_and_inline_style() {
     assert!(standalone.ends_with(&format!("</g>\n{style_block}</svg>\n")));
     assert_eq!(d.to_text(), diagram(["foo"]).to_text());
 
+    let cd = complex_diagram(["foo"]).style(":scope { color: teal; }");
+    assert_eq!(cd.style.as_deref(), Some(":scope { color: teal; }"));
+    assert!(
+        cd.to_svg_with(&allow_style, Padding::default())
+            .contains("@scope {\n:scope { color: teal; }\n}")
+    );
+    assert!(
+        !diagram(nodes![sequence(["a"]).style(""), terminal("b").style("")])
+            .style("")
+            .to_svg_with(&allow_style, Padding::default())
+            .contains("<style")
+    );
     assert!(
         diagram(["foo"])
             .to_svg()
             .contains("<g class=\"end\">\n<path d=\"")
     );
 
-    let nested = diagram([
-        sequence([
-            Node::from("a"),
-            style("path { stroke: red; }").into(),
-            Node::from("b"),
-        ])
-        .into(),
-        choice(0, [Node::from("c"), style("rect { fill: pink; }").into()]).into(),
-        group("d")
-            .label(Node::from(style("text { fill: green; }")))
-            .into(),
-        Node::from(style(":scope { background: ivory; }")),
+    let nested = diagram(nodes![
+        start().label("s").style("/* start */"),
+        terminal("t").style("/* term */"),
+        non_terminal("nt").style("/* nt */"),
+        comment("cm").style("/* comment */"),
+        skip(),
+        block().style("/* block */"),
+        sequence(["a", "b"]).style("path { stroke: red; }"),
+        stack(["s1", "s2"]).style("/* stack */"),
+        optional_sequence(["o1", "o2"]).style("/* optseq */"),
+        alternating_sequence("x", "y").style("/* altseq */"),
+        choice(0, ["c"]).style("rect { fill: pink; }"),
+        multiple_choice(0, MultipleChoiceType::Any, ["m1", "m2"]).style("/* mchoice */"),
+        horizontal_choice(["h1", "h2"]).style("/* hchoice */"),
+        optional("opt").style("/* opt */"),
+        one_or_more("p").repeat(",").style("/* plus */"),
+        zero_or_more_with("z", Some(",".into()), true).style("/* star */"),
+        group("d").label("lbl").style("text { fill: green; }"),
+        end().style("/* end */"),
+    ])
+    .style(":scope { background: ivory; }");
+    let unstyled = diagram(nodes![
+        start().label("s"),
+        terminal("t"),
+        non_terminal("nt"),
+        comment("cm"),
+        skip(),
+        block(),
+        sequence(["a", "b"]),
+        stack(["s1", "s2"]),
+        optional_sequence(["o1", "o2"]),
+        alternating_sequence("x", "y"),
+        choice(0, ["c"]),
+        multiple_choice(0, MultipleChoiceType::Any, ["m1", "m2"]),
+        horizontal_choice(["h1", "h2"]),
+        optional("opt"),
+        one_or_more("p").repeat(","),
+        zero_or_more_with("z", Some(",".into()), true),
+        group("d").label("lbl"),
+        end(),
     ]);
+    assert_eq!(nested.to_svg(), unstyled.to_svg());
     assert!(!nested.to_svg().contains("<style"));
+    assert_eq!(nested.to_text(), unstyled.to_text());
+    let mut nested_kinds = Vec::new();
+    let mut unstyled_kinds = Vec::new();
+    nested.walk(|n| nested_kinds.push(std::mem::discriminant(n)));
+    unstyled.walk(|n| unstyled_kinds.push(std::mem::discriminant(n)));
+    assert_eq!(nested_kinds, unstyled_kinds);
     assert_eq!(nested.to_standalone().matches("<style>").count(), 1);
     let nested_svg = nested.to_svg_with(&allow_style, Padding::default());
-    assert_eq!(nested_svg.matches("<style>").count(), 4);
-    assert!(nested_svg.contains("@scope {\npath { stroke: red; }\n}"));
-    assert!(nested_svg.contains("@scope {\nrect { fill: pink; }\n}"));
-    assert!(nested_svg.contains("@scope {\ntext { fill: green; }\n}"));
+    assert_eq!(nested_svg.matches("<style>").count(), 18);
+    for css in [
+        "/* start */",
+        "/* term */",
+        "/* nt */",
+        "/* comment */",
+        "/* block */",
+        "/* end */",
+        "path { stroke: red; }",
+        "/* stack */",
+        "/* optseq */",
+        "/* altseq */",
+        "rect { fill: pink; }",
+        "/* mchoice */",
+        "/* hchoice */",
+        "/* opt */",
+        "/* plus */",
+        "/* star */",
+        "text { fill: green; }",
+    ] {
+        assert!(
+            nested_svg.contains(&format!("@scope {{\n{css}\n}}")),
+            "{css}"
+        );
+    }
     assert!(nested_svg.ends_with(
         "</g>\n<style>/* <![CDATA[ */\n@scope {\n:scope { background: ivory; }\n}\n/* ]]> */\n</style>\n</svg>\n"
     ));
+
+    // Node::style works on single-item Sequence fallbacks and AlternatingSequence,
+    // and is a no-op on Node::Skip (which stays a Copy unit struct).
+    for single in [
+        optional_sequence(["a"]).style("/* one */"),
+        horizontal_choice(["a"]).style("/* one */"),
+        AlternatingSequence::try_from_items(["a"])
+            .unwrap()
+            .style("/* one */"),
+    ] {
+        match &single {
+            Node::Sequence(s) => assert_eq!(s.style.as_deref(), Some("/* one */")),
+            other => panic!("expected Sequence fallback, got {other:?}"),
+        }
+        assert!(
+            diagram([single])
+                .to_svg_with(&allow_style, Padding::default())
+                .contains("@scope {\n/* one */\n}")
+        );
+    }
+    match AlternatingSequence::try_from_items(["a", "b"])
+        .unwrap()
+        .style("/* two */")
+    {
+        Node::AlternatingSequence(s) => assert_eq!(s.style.as_deref(), Some("/* two */")),
+        other => panic!("expected AlternatingSequence, got {other:?}"),
+    }
+    assert_eq!(skip().style("/* sk */"), Node::Skip);
+    let s = Skip;
+    assert_eq!(Node::from(s), Node::from(s));
 }
 
 #[test]
@@ -441,24 +538,31 @@ fn style_escaping_prevents_markup_injection() {
 
     let allow_style = Options::default().with_allow_style(true);
     for (css, expected_body) in cases {
-        let node = style(css);
-        assert_eq!(node.css, css);
+        let d = diagram(["foo"]).style(css);
+        assert_eq!(d.style.as_deref(), Some(css));
         assert!(!expected_body.contains("]]>"));
         assert!(!expected_body.contains("</"));
+        assert!(!d.to_svg().contains("<style"));
+        if css.is_empty() {
+            assert!(
+                !d.to_svg_with(&allow_style, Padding::default())
+                    .contains("<style")
+            );
+            assert!(
+                !diagram(["foo"])
+                    .to_standalone_with(Some(css), &Options::default(), Padding::default())
+                    .contains("<style")
+            );
+            continue;
+        }
         let expected_block = format!(
             "<style>/* <![CDATA[ */\n@scope {{\n{expected_body}\n}}\n/* ]]> */\n</style>\n"
         );
 
-        let d = diagram([Node::from("foo"), node.into()]);
-        assert!(!d.to_svg().contains("<style"));
-        let mut outputs = vec![d.to_svg_with(&allow_style, Padding::default())];
-        if !css.is_empty() {
-            outputs.push(diagram(["foo"]).to_standalone_with(
-                Some(css),
-                &Options::default(),
-                Padding::default(),
-            ));
-        }
+        let outputs = [
+            d.to_svg_with(&allow_style, Padding::default()),
+            diagram(["foo"]).to_standalone_with(Some(css), &Options::default(), Padding::default()),
+        ];
         for svg in outputs {
             assert!(
                 svg.contains(&expected_block),

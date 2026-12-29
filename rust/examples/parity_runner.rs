@@ -242,14 +242,26 @@ fn encode_json_str(s: &str, out: &mut String) {
     out.push('"');
 }
 
+fn split_style(args: &[Json]) -> (&[Json], Option<&str>) {
+    if let Some((Json::Obj(obj), rest)) = args.split_last() {
+        (rest, Some(obj["style"].as_str()))
+    } else {
+        (args, None)
+    }
+}
+
 fn build_diagram(spec: &Json) -> Diagram {
     let arr = spec.as_arr();
     let kind = arr[0].as_str();
-    let args = &arr[1..];
-    match kind {
+    let (args, css) = split_style(&arr[1..]);
+    let d = match kind {
         "Diagram" => Diagram::new(args.iter().map(build_node)),
         "ComplexDiagram" => Diagram::complex(args.iter().map(build_node)),
         other => panic!("expected top-level Diagram, got {other}"),
+    };
+    match css {
+        Some(s) => d.style(s),
+        None => d,
     }
 }
 
@@ -259,13 +271,13 @@ fn build_node(spec: &Json) -> Node {
     }
     let arr = spec.as_arr();
     let kind = arr[0].as_str();
-    let args = &arr[1..];
-    match kind {
+    let (args, css) = split_style(&arr[1..]);
+    let node = match kind {
         "Sequence" => sequence(args.iter().map(build_node)).into(),
         "Stack" => stack(args.iter().map(build_node)).into(),
         "OptionalSequence" => optional_sequence(args.iter().map(build_node)),
         "AlternatingSequence" => {
-            alternating_sequence(build_node(&args[0]), build_node(&args[1])).into()
+            AlternatingSequence::try_from_items(args.iter().map(build_node)).unwrap()
         }
         "Choice" => choice(args[0].as_usize(), args[1..].iter().map(build_node)).into(),
         "MultipleChoice" => {
@@ -323,6 +335,14 @@ fn build_node(spec: &Json) -> Node {
                 s = s.label(lbl.as_str());
             }
             s.into()
+        }
+        "End" => {
+            let ty = match args[0].as_str() {
+                "simple" => DiagramType::Simple,
+                "complex" => DiagramType::Complex,
+                other => panic!("unknown End type: {other}"),
+            };
+            End::with_type(ty).into()
         }
         "Terminal" => {
             let mut t = terminal(args[0].as_str());
@@ -389,8 +409,11 @@ fn build_node(spec: &Json) -> Node {
             .down(args[3].as_f64())
             .needs_space(args[4].as_bool())
             .into(),
-        "Style" => style(args[0].as_str()).into(),
         other => panic!("unknown spec kind: {other}"),
+    };
+    match css {
+        Some(s) => node.style(s),
+        None => node,
     }
 }
 

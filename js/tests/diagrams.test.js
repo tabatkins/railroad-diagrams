@@ -4,13 +4,13 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import * as rrMod from "../railroad.js";
 import rr, {
 	Options,
 	RailroadOptions,
 	DEFAULT_STYLE,
 	DiagramItem,
 	SvgElement,
-	Style,
 	Diagram,
 	ComplexDiagram,
 	Sequence,
@@ -376,7 +376,7 @@ describe("SVG rendering and components", () => {
 		assert.notEqual(svgLeft, svgRight);
 	});
 
-	it("exposes aligned APIs (SvgElement separation, DEFAULT_STYLE, Style, Choice.default, CLI)", () => {
+	it("exposes aligned APIs (SvgElement separation, DEFAULT_STYLE, container style, Choice.default, CLI)", () => {
 		const sample = rr.Diagram("a");
 		assert.equal("attrs" in sample, false);
 		assert.equal("children" in sample, false);
@@ -392,8 +392,14 @@ describe("SVG rendering and components", () => {
 		assert.equal(mc.normal, 0);
 		assert.equal(mc.default, 0);
 
+		assert.equal("Style" in rr, false);
+		assert.equal("Style" in rrMod, false);
 		assert.equal(Options.ALLOW_STYLE, false);
-		const d = rr.Diagram("foo", new Style(":scope { background: white; }"));
+		assert.equal(rr.Diagram("foo").style, undefined);
+		assert.equal(rr.Diagram("foo", {}).style, undefined);
+		assert.equal(rr.Diagram("foo", { style: null }).style, undefined);
+		const d = rr.Diagram("foo", { style: ":scope { background: white; }" });
+		assert.equal(d.style, ":scope { background: white; }");
 		assert.equal(d.toString(), rr.Diagram("foo").toString());
 		assert.equal(d.toStandalone(), rr.Diagram("foo").toStandalone());
 		assert.equal(d.toStandalone("path { stroke: blue; }"), rr.Diagram("foo").toStandalone("path { stroke: blue; }"));
@@ -405,25 +411,163 @@ describe("SVG rendering and components", () => {
 		assert.ok(styledStandalone.endsWith(`</g>\n${styleBlock}</svg>\n`));
 		assert.equal(d.toText(), rr.Diagram("foo").toText());
 
+		const cd = rr.ComplexDiagram("foo", { style: ":scope { color: teal; }" });
+		assert.equal(cd.style, ":scope { color: teal; }");
+		assert.ok(cd.toString({ ALLOW_STYLE: true }).includes("@scope {\n:scope { color: teal; }\n}"));
+		assert.ok(
+			!rr.Diagram(rr.Sequence("a", { style: "" }), rr.Terminal("b", { style: "" }), { style: "" })
+				.toString({ ALLOW_STYLE: true })
+				.includes("<style"),
+		);
 		const plainEnd = rr.Diagram("foo").format().children[0].children.find(el => el.attrs?.class === "end");
 		assert.equal(plainEnd.tagName, "g");
 		assert.deepEqual(plainEnd.children.map(el => el.tagName), ["path"]);
 
 		const nested = rr.Diagram(
-			rr.Sequence("a", new Style("path { stroke: red; }"), "b"),
-			rr.Choice(0, "c", new Style("rect { fill: pink; }")),
-			rr.Group("d", new Style("text { fill: green; }")),
-			new Style(":scope { background: ivory; }"),
+			rr.Start({ label: "s", style: "/* start */" }),
+			rr.Terminal("t", { style: "/* term */" }),
+			rr.NonTerminal("nt", { style: "/* nt */" }),
+			rr.Comment("cm", { style: "/* comment */" }),
+			rr.Skip(),
+			rr.Block({ style: "/* block */" }),
+			rr.Sequence("a", "b", { style: "path { stroke: red; }" }),
+			rr.Stack("s1", "s2", { style: "/* stack */" }),
+			rr.OptionalSequence("o1", "o2", { style: "/* optseq */" }),
+			rr.AlternatingSequence("x", "y", { style: "/* altseq */" }),
+			rr.Choice(0, "c", { style: "rect { fill: pink; }" }),
+			rr.MultipleChoice(0, "any", "m1", "m2", { style: "/* mchoice */" }),
+			rr.HorizontalChoice("h1", "h2", { style: "/* hchoice */" }),
+			rr.Optional("opt", { style: "/* opt */" }),
+			rr.OneOrMore("p", ",", { style: "/* plus */" }),
+			rr.ZeroOrMore("z", ",", "skip", { style: "/* star */" }),
+			rr.Group("d", "lbl", { style: "text { fill: green; }" }),
+			rr.End({ style: "/* end */" }),
+			{ style: ":scope { background: ivory; }" },
 		);
+		const unstyled = rr.Diagram(
+			rr.Start({ label: "s" }),
+			rr.Terminal("t"),
+			rr.NonTerminal("nt"),
+			rr.Comment("cm"),
+			rr.Skip(),
+			rr.Block(),
+			rr.Sequence("a", "b"),
+			rr.Stack("s1", "s2"),
+			rr.OptionalSequence("o1", "o2"),
+			rr.AlternatingSequence("x", "y"),
+			rr.Choice(0, "c"),
+			rr.MultipleChoice(0, "any", "m1", "m2"),
+			rr.HorizontalChoice("h1", "h2"),
+			rr.Optional("opt"),
+			rr.OneOrMore("p", ","),
+			rr.ZeroOrMore("z", ",", "skip"),
+			rr.Group("d", "lbl"),
+			rr.End(),
+		);
+		assert.equal(nested.toString(), unstyled.toString());
 		assert.ok(!nested.toString().includes("<style"));
+		assert.equal(nested.toText(), unstyled.toText());
+		const nestedTypes = [];
+		const unstyledTypes = [];
+		nested.walk(n => nestedTypes.push(n.constructor.name));
+		unstyled.walk(n => unstyledTypes.push(n.constructor.name));
+		assert.deepEqual(nestedTypes, unstyledTypes);
 		assert.equal(nested.toStandalone().split("<style>").length - 1, 1);
 		const nestedEl = nested.format(undefined, undefined, undefined, undefined, { ALLOW_STYLE: true });
 		assert.deepEqual(nestedEl.children.map(el => el.tagName), ["g", "style"]);
 		assert.equal(nestedEl.children[1].children, "@scope {\n:scope { background: ivory; }\n}");
-		const findChildGroup = cls => nestedEl.children[0].children.find(el => el.tagName === "g" && el.attrs.class === cls);
-		assert.ok(findChildGroup("sequence").children.some(el => el.tagName === "style"));
-		assert.ok(findChildGroup("choice").children.some(el => el.tagName === "style"));
-		assert.ok(findChildGroup("group").children.some(el => el.tagName === "style"));
+		const childGroups = cls => nestedEl.children[0].children.filter(el => el.tagName === "g" && el.attrs.class === cls);
+		for (const [cls, count] of [
+			["start", 1],
+			["end", 1],
+			["terminal", 1],
+			["non-terminal", 1],
+			["comment", 1],
+			["block", 1],
+			["sequence", 1],
+			["stack", 1],
+			["optional-sequence", 1],
+			["alternating-sequence", 1],
+			["choice", 3],
+			["multiple-choice", 1],
+			["horizontal-choice", 1],
+			["one-or-more", 1],
+			["group", 1],
+		]) {
+			const groups = childGroups(cls);
+			assert.equal(groups.length, count, cls);
+			for (const g of groups) {
+				assert.equal(g.children.at(-1).tagName, "style", cls);
+			}
+		}
+		assert.equal(nested.toString({ ALLOW_STYLE: true }).split("<style>").length - 1, 18);
+		assert.equal(rr.Skip().style, undefined);
+		assert.equal(rr.Skip({ style: "x" }).style, undefined);
+
+		// Single-item fallbacks preserve style on the returned Sequence.
+		for (const Ctor of [OptionalSequence, HorizontalChoice, AlternatingSequence]) {
+			const single = new Ctor("a", { style: "/* one */" });
+			assert.ok(single instanceof Sequence);
+			assert.equal(single.style, "/* one */");
+			assert.ok(rr.Diagram(single).toString({ ALLOW_STYLE: true }).includes("@scope {\n/* one */\n}"));
+		}
+
+		// Fixed-slot containers accept { style } with omitted middle optional args.
+		const optNoSkip = rr.Optional("a", { style: "/* o1 */" });
+		assert.equal(optNoSkip.normal, 1);
+		assert.equal(optNoSkip.style, "/* o1 */");
+		const optSkip = rr.Optional("a", "skip", { style: "/* o2 */" });
+		assert.equal(optSkip.normal, 0);
+		assert.equal(optSkip.style, "/* o2 */");
+		const oomNoRep = rr.OneOrMore("a", { style: "/* p */" });
+		assert.ok(oomNoRep.rep instanceof Skip);
+		assert.equal(oomNoRep.style, "/* p */");
+		const zomNoRep = rr.ZeroOrMore("a", { style: "/* z1 */" });
+		assert.equal(zomNoRep.normal, 1);
+		assert.equal(zomNoRep.style, "/* z1 */");
+		assert.equal(zomNoRep.items[1].style, undefined);
+		assert.ok(zomNoRep.items[1].rep instanceof Skip);
+		const zomWithRep = rr.ZeroOrMore("a", ",", { style: "/* z2 */" });
+		assert.equal(zomWithRep.normal, 1);
+		assert.equal(zomWithRep.style, "/* z2 */");
+		assert.equal(zomWithRep.items[1].rep.text, ",");
+		const grpNoLabel = rr.Group("a", { style: "/* g */" });
+		assert.equal(grpNoLabel.label, undefined);
+		assert.equal(grpNoLabel.style, "/* g */");
+		const optObjItem = rr.Optional({ style: "x" }, "skip");
+		assert.equal(optObjItem.items.length, 2);
+		assert.equal(optObjItem.style, undefined);
+		const zomObjRep = rr.ZeroOrMore("a", { style: "x" }, "skip");
+		assert.equal(zomObjRep.items[1].style, undefined);
+
+		// Invalid container options throw TypeError; options-only non-empty containers throw RangeError.
+		for (const bad of [
+			() => rr.Diagram("a", { style: 123 }),
+			() => rr.Sequence("a", { style: ["x"] }),
+			() => rr.Group("a", { style: true }),
+			() => rr.Terminal("a", { style: 123 }),
+			() => rr.NonTerminal("a", { style: 123 }),
+			() => rr.Comment("a", { style: 123 }),
+			() => rr.Block({ style: 123 }),
+			() => rr.Start({ style: 123 }),
+			() => rr.End({ style: 123 }),
+			() => rr.Diagram({ href: "#a" }),
+			() => rr.Diagram("a", { style: "x", extra: 1 }),
+			() => rr.Group("a", "lbl", "css"),
+			() => rr.Optional("a", false, "css"),
+		]) {
+			assert.throws(bad, TypeError);
+		}
+		for (const empty of [
+			() => rr.Stack({ style: "x" }),
+			() => rr.Choice(0, { style: "x" }),
+			() => rr.MultipleChoice(0, "any", { style: "x" }),
+			() => rr.OptionalSequence({ style: "x" }),
+			() => rr.HorizontalChoice({ style: "x" }),
+			() => rr.AlternatingSequence({ style: "x" }),
+		]) {
+			assert.throws(empty, RangeError);
+		}
 
 		const cliPath = fileURLToPath(new URL("../cli.js", import.meta.url));
 		for (const mode of ["svg", "standalone", "unicode", "ascii"]) {
@@ -498,17 +642,19 @@ describe("SVG rendering and components", () => {
 		];
 
 		for (const [css, expectedBody] of cases) {
-			const node = new Style(css);
-			assert.equal(node.css, css);
+			const d = rr.Diagram("foo", { style: css });
+			assert.equal(d.style, css);
 			assert.ok(!expectedBody.includes("]]>"));
 			assert.ok(!expectedBody.includes("</"));
-			assert.ok(!rr.Diagram("foo", node).toString().includes("<style"));
+			assert.ok(!d.toString().includes("<style"));
+			if (!css) {
+				assert.ok(!d.toString({ ALLOW_STYLE: true }).includes("<style"));
+				assert.ok(!rr.Diagram("foo").toStandalone(css).includes("<style"));
+				continue;
+			}
 			const expectedBlock = `<style>/* <![CDATA[ */\n@scope {\n${expectedBody}\n}\n/* ]]> */\n</style>\n`;
 
-			const outputs = [rr.Diagram("foo", node).toString({ ALLOW_STYLE: true })];
-			if (css) {
-				outputs.push(rr.Diagram("foo").toStandalone(css));
-			}
+			const outputs = [d.toString({ ALLOW_STYLE: true }), rr.Diagram("foo").toStandalone(css)];
 			for (const svg of outputs) {
 				assert.ok(svg.includes(expectedBlock), `missing expected block for ${JSON.stringify(css)}`);
 				assert.equal(svg.split("]]>").length - 1, 1);
@@ -533,11 +679,11 @@ describe("SVG rendering and components", () => {
 			},
 		};
 		try {
-			const defaultSvgEl = rr.Diagram("foo", new Style(hostile)).toSVG();
+			const defaultSvgEl = rr.Diagram("foo", { style: hostile }).toSVG();
 			assert.deepEqual(defaultSvgEl.children.map(el => el.tagName), ["g"]);
 			assert.equal(defaultSvgEl.children[0].children.find(el => el.tagName === "style"), undefined);
 
-			const svgEl = rr.Diagram("foo", new Style(hostile)).toSVG({ ALLOW_STYLE: true });
+			const svgEl = rr.Diagram("foo", { style: hostile }).toSVG({ ALLOW_STYLE: true });
 			assert.deepEqual(svgEl.children.map(el => el.tagName), ["g", "style"]);
 			assert.equal(svgEl.children[0].children.find(el => el.tagName === "style"), undefined);
 			const styleEl = svgEl.children[1];

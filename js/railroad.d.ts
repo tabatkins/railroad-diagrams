@@ -22,22 +22,28 @@ export declare class RailroadOptions {
 	constructor(options?: Partial<RailroadOptions>);
 }
 
-export interface LeafOptions {
+export interface StyleOptions {
+	style?: string;
+}
+
+export type ContainerArgs = DiagramNode[] | [...DiagramNode[], StyleOptions];
+
+export interface LeafOptions extends StyleOptions {
 	href?: string;
 	title?: string;
 	cls?: string;
 }
 
-export interface StartOptions {
+export interface StartOptions extends StyleOptions {
 	type?: DiagramType;
 	label?: string;
 }
 
-export interface EndOptions {
+export interface EndOptions extends StyleOptions {
 	type?: DiagramType;
 }
 
-export interface BlockOptions {
+export interface BlockOptions extends StyleOptions {
 	width?: number;
 	up?: number;
 	height?: number;
@@ -76,11 +82,6 @@ export declare class DiagramItem {
 	walk(cb: (node: DiagramItem) => void): void;
 }
 
-export declare class Style extends DiagramItem {
-	css: string;
-	constructor(css: string);
-}
-
 export declare class Path {
 	attrs: Record<string, string | number>;
 	constructor(x: number, y: number, options?: Partial<RailroadOptions>);
@@ -103,11 +104,12 @@ export declare class Path {
 
 export declare class DiagramMultiContainer extends DiagramItem {
 	items: DiagramItem[];
-	constructor(items: DiagramNode[]);
+	style?: string;
+	constructor(items: DiagramNode[], options?: StyleOptions);
 }
 
 export declare class Diagram extends DiagramMultiContainer {
-	constructor(...items: DiagramNode[]);
+	constructor(...items: ContainerArgs);
 	format(
 		paddingTop?: number,
 		paddingRight?: number,
@@ -122,70 +124,79 @@ export declare class Diagram extends DiagramMultiContainer {
 }
 
 export declare class ComplexDiagram extends Diagram {
-	constructor(...items: DiagramNode[]);
+	constructor(...items: ContainerArgs);
 }
 
 export declare class Sequence extends DiagramMultiContainer {
-	constructor(...items: DiagramNode[]);
+	constructor(...items: ContainerArgs);
 }
 
 export declare class Stack extends DiagramMultiContainer {
-	constructor(...items: DiagramNode[]);
+	constructor(...items: ContainerArgs);
 }
 
 export declare class OptionalSequence extends DiagramMultiContainer {
-	constructor(...items: DiagramNode[]);
+	constructor(...items: ContainerArgs);
 }
 
 export declare class AlternatingSequence extends DiagramMultiContainer {
-	constructor(...items: DiagramNode[]);
+	constructor(...items: ContainerArgs);
 }
 
 export declare class Choice extends DiagramMultiContainer {
 	normal: number;
 	default: number;
-	constructor(normal: number, ...items: DiagramNode[]);
+	constructor(normal: number, ...items: ContainerArgs);
 }
 
 export declare class HorizontalChoice extends DiagramMultiContainer {
-	constructor(...items: DiagramNode[]);
+	constructor(...items: ContainerArgs);
 }
 
 export declare class MultipleChoice extends DiagramMultiContainer {
 	normal: number;
 	default: number;
 	type: MultipleChoiceType;
-	constructor(normal: number, type: MultipleChoiceType, ...items: DiagramNode[]);
+	constructor(normal: number, type: MultipleChoiceType, ...items: ContainerArgs);
 }
 
 export declare class Optional extends Choice {
-	constructor(item: DiagramNode, skip?: SkipOption);
+	constructor(item: DiagramNode, skip?: SkipOption, options?: StyleOptions);
+	constructor(item: DiagramNode, options?: StyleOptions);
 }
 
 export declare class OneOrMore extends DiagramItem {
 	item: DiagramItem;
 	rep: DiagramItem;
-	constructor(item: DiagramNode, rep?: DiagramNode);
+	style?: string;
+	constructor(item: DiagramNode, rep?: DiagramNode, options?: StyleOptions);
+	constructor(item: DiagramNode, options?: StyleOptions);
 }
 
 export declare class ZeroOrMore extends Choice {
-	constructor(item: DiagramNode, rep?: DiagramNode, skip?: SkipOption);
+	constructor(item: DiagramNode, rep?: DiagramNode, skip?: SkipOption, options?: StyleOptions);
+	constructor(item: DiagramNode, rep: DiagramNode | undefined, options?: StyleOptions);
+	constructor(item: DiagramNode, options?: StyleOptions);
 }
 
 export declare class Group extends DiagramItem {
 	item: DiagramItem;
 	label: DiagramItem | undefined;
-	constructor(item: DiagramNode, label?: DiagramNode);
+	style?: string;
+	constructor(item: DiagramNode, label?: DiagramNode, options?: StyleOptions);
+	constructor(item: DiagramNode, options?: StyleOptions);
 }
 
 export declare class Start extends DiagramItem {
 	type: DiagramType;
 	label?: string;
+	style?: string;
 	constructor(options?: StartOptions);
 }
 
 export declare class End extends DiagramItem {
 	type: DiagramType;
+	style?: string;
 	constructor(options?: EndOptions);
 }
 
@@ -194,6 +205,7 @@ export declare class Terminal extends DiagramItem {
 	href?: string;
 	title?: string;
 	cls: string;
+	style?: string;
 	constructor(text: string, options?: LeafOptions);
 }
 
@@ -202,6 +214,7 @@ export declare class NonTerminal extends DiagramItem {
 	href?: string;
 	title?: string;
 	cls: string;
+	style?: string;
 	constructor(text: string, options?: LeafOptions);
 }
 
@@ -210,6 +223,7 @@ export declare class Comment extends DiagramItem {
 	href?: string;
 	title?: string;
 	cls: string;
+	style?: string;
 	constructor(text: string, options?: LeafOptions);
 }
 
@@ -223,6 +237,7 @@ export declare class Block extends DiagramItem {
 	up: number;
 	down: number;
 	needsSpace: boolean;
+	style?: string;
 	constructor(options?: BlockOptions);
 }
 
@@ -269,20 +284,24 @@ export declare class TextDiagram {
 }
 
 export interface RailroadFunctions {
-	Diagram(...items: DiagramNode[]): Diagram;
-	ComplexDiagram(...items: DiagramNode[]): ComplexDiagram;
-	Style(css: string): Style;
-	Sequence(...items: DiagramNode[]): Sequence;
-	Stack(...items: DiagramNode[]): Stack;
-	OptionalSequence(...items: DiagramNode[]): OptionalSequence;
-	AlternatingSequence(...items: DiagramNode[]): AlternatingSequence;
-	Choice(normal: number, ...items: DiagramNode[]): Choice;
-	HorizontalChoice(...items: DiagramNode[]): HorizontalChoice;
-	MultipleChoice(normal: number, type: MultipleChoiceType, ...items: DiagramNode[]): MultipleChoice;
-	Optional(item: DiagramNode, skip?: SkipOption): Choice;
-	OneOrMore(item: DiagramNode, rep?: DiagramNode): OneOrMore;
-	ZeroOrMore(item: DiagramNode, rep?: DiagramNode, skip?: SkipOption): Choice;
-	Group(item: DiagramNode, label?: DiagramNode): Group;
+	Diagram(...items: ContainerArgs): Diagram;
+	ComplexDiagram(...items: ContainerArgs): ComplexDiagram;
+	Sequence(...items: ContainerArgs): Sequence;
+	Stack(...items: ContainerArgs): Stack;
+	OptionalSequence(...items: ContainerArgs): OptionalSequence;
+	AlternatingSequence(...items: ContainerArgs): AlternatingSequence;
+	Choice(normal: number, ...items: ContainerArgs): Choice;
+	HorizontalChoice(...items: ContainerArgs): HorizontalChoice;
+	MultipleChoice(normal: number, type: MultipleChoiceType, ...items: ContainerArgs): MultipleChoice;
+	Optional(item: DiagramNode, skip?: SkipOption, options?: StyleOptions): Choice;
+	Optional(item: DiagramNode, options?: StyleOptions): Choice;
+	OneOrMore(item: DiagramNode, rep?: DiagramNode, options?: StyleOptions): OneOrMore;
+	OneOrMore(item: DiagramNode, options?: StyleOptions): OneOrMore;
+	ZeroOrMore(item: DiagramNode, rep?: DiagramNode, skip?: SkipOption, options?: StyleOptions): Choice;
+	ZeroOrMore(item: DiagramNode, rep: DiagramNode | undefined, options?: StyleOptions): Choice;
+	ZeroOrMore(item: DiagramNode, options?: StyleOptions): Choice;
+	Group(item: DiagramNode, label?: DiagramNode, options?: StyleOptions): Group;
+	Group(item: DiagramNode, options?: StyleOptions): Group;
 	Start(options?: StartOptions): Start;
 	End(options?: EndOptions): End;
 	Terminal(text: string, options?: LeafOptions): Terminal;

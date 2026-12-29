@@ -31,7 +31,6 @@ from railroad import (
     Skip,
     Stack,
     Start,
-    Style,
     Terminal,
     TextDiagram,
     ZeroOrMore,
@@ -182,8 +181,8 @@ class ParserTests(unittest.TestCase):
             ZeroOrMore(Terminal("z"), Comment("sep"), skip=True),
             Group(Stack(Terminal("top"), Terminal("bot")), "grp"),
             Block(width=40, up=10, height=20, down=10, needsSpace=False),
-            Style("svg { fill: none; }"),
             End(type="complex"),
+            style="svg { fill: none; }",
         )
         parsed = parseDsl(dsl)
         self.assertNotIn("<style", parsed.toSvg())
@@ -264,8 +263,8 @@ class ParserTests(unittest.TestCase):
             Group(Stack(Terminal("top"), Terminal("bot")), "grp"),
             Group(Terminal("only"), Comment("node-label")),
             Block(width=40, up=10, height=20, down=10, needsSpace=False),
-            Style("svg { fill: none; }"),
             End(type="complex"),
+            style="svg { fill: none; }",
         )
         parsed = parseKdl(kdlSrc)
         self.assertNotIn("<style", parsed.toSvg())
@@ -308,6 +307,7 @@ class ParserTests(unittest.TestCase):
         diagrams = [
             parseDsl("Style: ]]></style><script>alert(1)</script>"),
             parseKdl('style #"]]></style><script>alert(1)</script>"#'),
+            parseKdl('diagram style=#"]]></style><script>alert(1)</script>"#'),
             parseKdl(r'style "]]\u{3e}\u{3c}/style><script>alert(1)</script>"'),
         ]
         for d in diagrams:
@@ -317,6 +317,221 @@ class ParserTests(unittest.TestCase):
             self.assertEqual(svg.count("]]>"), 1)
             root = ET.fromstring(svg)
             self.assertNotIn("script", [el.tag for el in root.iter()])
+
+    def test_style_extraction_and_merging(self) -> None:
+        dsl = """
+        Style: :scope { background: ivory; }
+        Start simple: rule
+            Style: /* start */
+        T #t: leaf
+            Style: /* t1 */
+            Style: /* t2 */
+        N: nt
+            Style: /* nt */
+        C: cm
+            Style: /* cm */
+        S:
+        Block: width=30
+            Style: /* block */
+        Seq:
+            Style: /* seq 1 */
+            T: a
+            Style: /* seq 2 */
+            T: b
+            Style: /* seq 3 */
+        Stack:
+            Style: /* stack */
+            T: s1
+            T: s2
+        OptSeq:
+            Style: /* os2 */
+            T: o1
+            T: o2
+        OptSeq:
+            Style: /* os1 */
+            T: o0
+        AltSeq:
+            Style: /* as 1 */
+            T: x
+            Style: /* as 2 */
+            T: y
+        Choice: 0
+            Style: /* ch0 */
+            T: c0
+            T: c1
+        Choice: 1
+            T: d0
+            Style: /* ch1 */
+            T: d1
+        MultipleChoice: 1 all
+            Style: /* mc */
+            T: m0
+            T: m1
+        HChoice:
+            Style: /* hc2 */
+            T: h1
+            T: h2
+        HChoice:
+            Style: /* hc1 */
+            T: h0
+        Opt:
+            Style: /* opt */
+            T: opt
+        Plus:
+            T: p
+            Style: /* plus */
+            C: ,
+        Star: skip
+            Style: /* star */
+            T: z
+            C: sep
+        Group: lbl
+            Style: /* g1 */
+            T: g1
+        Group:
+            T: g2
+            Style: /* g2 */
+            C: child-lbl
+                Style: /* clbl */
+        Group:
+            T: g3
+            Style: /* g3 */
+        End simple:
+            Style: /* end */
+        Style: text { fill: navy; }
+        """
+        kdlSrc = """
+        style ":scope { background: ivory; }"
+        start "rule" { style "/* start */" }
+        t "leaf" href="#t" { style "/* t1 */"; style "/* t2 */" }
+        n "nt" { style "/* nt */" }
+        c "cm" { style "/* cm */" }
+        skip
+        block width=30 { style "/* block */" }
+        seq { style "/* seq 1 */"; t a; style "/* seq 2 */"; t b; style "/* seq 3 */" }
+        stack { style "/* stack */"; t s1; t s2 }
+        opt-seq { style "/* os2 */"; t o1; t o2 }
+        opt-seq { style "/* os1 */"; t o0 }
+        alt-seq { style "/* as 1 */"; t x; style "/* as 2 */"; t y }
+        choice 0 { style "/* ch0 */"; t c0; t c1 }
+        choice 1 { t d0; style "/* ch1 */"; t d1 }
+        mchoice 1 all { style "/* mc */"; t m0; t m1 }
+        h-choice { style "/* hc2 */"; t h1; t h2 }
+        h-choice { style "/* hc1 */"; t h0 }
+        opt { style "/* opt */"; t opt }
+        plus { t p; style "/* plus */"; c "," }
+        star skip { style "/* star */"; t z; c sep }
+        group "lbl" { style "/* g1 */"; t g1 }
+        group { t g2; style "/* g2 */"; c "child-lbl" { style "/* clbl */" } }
+        group { t g3; style "/* g3 */" }
+        end simple { style "/* end */" }
+        style "text { fill: navy; }"
+        """
+        expected = Diagram(
+            Start(type="simple", label="rule", style="/* start */"),
+            Terminal("leaf", href="#t", style="/* t1 */\n/* t2 */"),
+            NonTerminal("nt", style="/* nt */"),
+            Comment("cm", style="/* cm */"),
+            Skip(),
+            Block(width=30, style="/* block */"),
+            Sequence("a", "b", style="/* seq 1 */\n/* seq 2 */\n/* seq 3 */"),
+            Stack("s1", "s2", style="/* stack */"),
+            OptionalSequence("o1", "o2", style="/* os2 */"),
+            OptionalSequence("o0", style="/* os1 */"),
+            AlternatingSequence("x", "y", style="/* as 1 */\n/* as 2 */"),
+            Choice(0, "c0", "c1", style="/* ch0 */"),
+            Choice(1, "d0", "d1", style="/* ch1 */"),
+            MultipleChoice(1, "all", "m0", "m1", style="/* mc */"),
+            HorizontalChoice("h1", "h2", style="/* hc2 */"),
+            HorizontalChoice("h0", style="/* hc1 */"),
+            Optional("opt", style="/* opt */"),
+            OneOrMore("p", Comment(","), style="/* plus */"),
+            ZeroOrMore("z", Comment("sep"), skip=True, style="/* star */"),
+            Group("g1", "lbl", style="/* g1 */"),
+            Group("g2", Comment("child-lbl", style="/* clbl */"), style="/* g2 */"),
+            Group("g3", style="/* g3 */"),
+            End(type="simple", style="/* end */"),
+            style=":scope { background: ivory; }\ntext { fill: navy; }",
+        )
+        allow_style = RailroadOptions(ALLOW_STYLE=True)
+        for parsed in (parseDsl(dsl), parseKdl(kdlSrc)):
+            self.assertEqual(parsed.style, expected.style)
+            self.assertEqual(len(parsed.items), len(expected.items))
+            self.assertEqual(parsed.toSvg(), expected.toSvg())
+            self.assertEqual(parsed.toSvg(options=allow_style), expected.toSvg(options=allow_style))
+            self.assertEqual(parsed.toText(), expected.toText())
+
+        for explicit in (
+            parseDsl("Diagram:\n\tStyle: /* a */\n\tT: x\n\tStyle: /* b */"),
+            parseKdl('diagram { style "/* a */"; t x; style "/* b */" }'),
+        ):
+            self.assertEqual(explicit.style, "/* a */\n/* b */")
+            self.assertEqual(
+                explicit.toSvg(options=allow_style),
+                Diagram("x", style="/* a */\n/* b */").toSvg(options=allow_style),
+            )
+
+        for empty_style in (parseDsl("Style:"), parseKdl('style ""'), parseKdl('diagram style=""')):
+            self.assertEqual(empty_style.style, "")
+            self.assertEqual(empty_style.toSvg(options=allow_style), Diagram().toSvg())
+
+        kdlProps = parseKdl("""
+            complex-diagram style="/* d0 */" {
+                style "/* d1 */"
+                start type=complex style="/* st0 */" { style "/* st1 */" }
+                t "leaf" style="/* t0 */" { style "/* t1 */" }
+                n "nt" style="/* nt */"
+                c "cm" style="/* cm */"
+                block width=30 style="/* blk */"
+                seq style="/* s0 */" { style "/* s1 */"; t a; style "/* s2 */" }
+                seq style="" { style "/* after-empty */"; t e }
+                stack style="/* st */" { t s1; t s2 }
+                opt-seq style="/* os2 */" { t o1; t o2 }
+                opt-seq style="/* os1 */" { t o0 }
+                alt-seq style="/* as */" { t x; t y }
+                choice default=1 style="/* ch0 */" { style "/* ch1 */"; t c0; t c1 }
+                mchoice 0 type=all style="/* mc */" { t m0; t m1 }
+                h-choice style="/* hc2 */" { t h1; t h2 }
+                h-choice style="/* hc1 */" { t h0 }
+                opt skip=#true style="/* opt */" { t opt }
+                plus style="/* plus */" { t p; c "," }
+                star skip=#true style="/* star */" { t z; c sep }
+                group label="lbl" style="/* g0 */" { style "/* g1 */"; t g1 }
+                group style="/* g2 */" { t g2; c "clbl" }
+                end complex style="/* e0 */" { style "/* e1 */" }
+                style "/* d2 */"
+            }
+            """)
+        expectedProps = ComplexDiagram(
+            Start(type="complex", style="/* st0 */\n/* st1 */"),
+            Terminal("leaf", style="/* t0 */\n/* t1 */"),
+            NonTerminal("nt", style="/* nt */"),
+            Comment("cm", style="/* cm */"),
+            Block(width=30, style="/* blk */"),
+            Sequence("a", style="/* s0 */\n/* s1 */\n/* s2 */"),
+            Sequence("e", style="\n/* after-empty */"),
+            Stack("s1", "s2", style="/* st */"),
+            OptionalSequence("o1", "o2", style="/* os2 */"),
+            OptionalSequence("o0", style="/* os1 */"),
+            AlternatingSequence("x", "y", style="/* as */"),
+            Choice(1, "c0", "c1", style="/* ch0 */\n/* ch1 */"),
+            MultipleChoice(0, "all", "m0", "m1", style="/* mc */"),
+            HorizontalChoice("h1", "h2", style="/* hc2 */"),
+            HorizontalChoice("h0", style="/* hc1 */"),
+            Optional("opt", skip=True, style="/* opt */"),
+            OneOrMore("p", Comment(","), style="/* plus */"),
+            ZeroOrMore("z", Comment("sep"), skip=True, style="/* star */"),
+            Group("g1", "lbl", style="/* g0 */\n/* g1 */"),
+            Group("g2", Comment("clbl"), style="/* g2 */"),
+            End(type="complex", style="/* e0 */\n/* e1 */"),
+            style="/* d0 */\n/* d1 */\n/* d2 */",
+        )
+        self.assertEqual(kdlProps.style, expectedProps.style)
+        self.assertEqual(kdlProps.toSvg(), expectedProps.toSvg())
+        self.assertEqual(kdlProps.toSvg(options=allow_style), expectedProps.toSvg(options=allow_style))
+        self.assertEqual(kdlProps.toText(), expectedProps.toText())
+        diagProp = parseKdl('diagram type=simple style="/* p */" { style "/* c */"; t x }')
+        self.assertEqual(diagProp.style, "/* p */\n/* c */")
 
     def test_href_filtering_in_dsl_and_kdl(self) -> None:
         dsl_svg = parseDsl("T #ok: a\nT rel/page: b\nT //evil.example/x: c\nN /\\evil.example/y: d\n").toSvg()
@@ -369,6 +584,29 @@ class ParserTests(unittest.TestCase):
             "MultipleChoice: 0 invalid\n\tT: a",  # bad mc type
             "Block: width=abc",  # bad block number
             "Block: unknown=1",  # unknown block prop
+            "Seq:\n\tStyle: x",  # Style-only containers
+            "Stack:\n\tStyle: x",
+            "Choice: 0\n\tStyle: x",
+            "Opt:\n\tStyle: x",
+            "Plus:\n\tStyle: x",
+            "Star:\n\tStyle: x",
+            "Group:\n\tStyle: x",
+            "Group: lbl\n\tStyle: x",
+            "OptSeq:\n\tStyle: x",
+            "HChoice:\n\tStyle: x",
+            "AltSeq:\n\tT: a\n\tStyle: x",
+            "MultipleChoice: 0\n\tStyle: x",
+            "Choice: 1\n\tStyle: x\n\tT: a",  # index counts only non-Style items
+            "MultipleChoice: 1\n\tStyle: x\n\tT: a",
+            "T: a\n\tStyle: x\n\tT: b",  # non-Style child inside leaf
+            "T: a\n\tStyle: x\n\t\tStyle: y",  # Style inside Style
+            "T: a\n\tSeq:\n\t\tT: b",  # block inside leaf
+            "S:\n\tStyle: x",  # Skip cannot be styled
+            "Block: style=x",  # DSL Block uses Style children, not style= attr
+            "Style: x\n\tT: a",  # Style with child
+            "Style pre: x",  # Style with prelude
+            "Style: x\nDiagram:\n\tT: a",  # Style sibling before Diagram
+            "Diagram:\n\tT: a\nStyle: x",  # Style sibling after Diagram
         ]
         for case in badCases:
             with self.subTest(case=case), self.assertRaises(ParseError):
@@ -405,6 +643,38 @@ class ParserTests(unittest.TestCase):
             "Block width=#inf",  # Inf
             "Block width=#true",  # bool
             "Block needsSpace=#true needs-space=#false",  # duplicate prop
+            'Seq { style "x" }',  # Style-only containers
+            'Stack { style "x" }',
+            'Choice 0 { style "x" }',
+            'Optional { style "x" }',
+            'OneOrMore { style "x" }',
+            'ZeroOrMore { style "x" }',
+            'Group { style "x" }',
+            'Group "lbl" { style "x" }',
+            'OptSeq { style "x" }',
+            'HChoice { style "x" }',
+            'AltSeq { T a; style "x" }',
+            'MultipleChoice 0 { style "x" }',
+            'Choice 1 { style "x"; T a }',  # index counts only non-Style items
+            'MultipleChoice 1 { style "x"; T a }',
+            'T "a" { style "x"; T "b" }',  # non-Style child inside leaf
+            'Skip { style "x" }',  # Skip cannot be styled
+            'T "a" { style "x" { style "y" } }',  # Style inside Style
+            'style "x" { T a }',  # Style with child
+            "style",  # missing CSS arg
+            'style "a" "b"',  # too many args
+            "style 123",  # non-string CSS arg
+            'style "x" foo="bar"',  # unexpected prop
+            'style "x"\nDiagram { T a }',  # Style sibling before Diagram
+            'Diagram { T a }\nstyle "x"',  # Style sibling after Diagram
+            "Seq style=123 { T a }",  # non-string style prop
+            "Seq style=#null { T a }",
+            "Diagram style=123 { T a }",
+            'Seq style="x" { }',  # style prop does not satisfy child count
+            'T "a" style=123',  # non-string style prop on leaves
+            'Skip style="x"',
+            "End style=123",
+            'style "x" style="y"',
         ]
         for case in badCases:
             with self.subTest(case=case), self.assertRaises(ParseError):
@@ -418,6 +688,7 @@ class ParserTests(unittest.TestCase):
             return prefix + body + " " * (depth + offset) + "T: a\n"
 
         self.assertTrue(parseDsl(make_dsl("Seq", 64)).toSvg().startswith("<svg "))
+        self.assertTrue(parseDsl(make_dsl("Seq", 64) + " " * 65 + "Style: /* leaf */\n").toSvg().startswith("<svg "))
         self.assertTrue(parseDsl(make_dsl("Seq", 64, with_root=True)).toSvg().startswith("<svg "))
         star_dsl = parseDsl(make_dsl("Star", 64))
         self.assertTrue(star_dsl.toSvg().startswith("<svg "))
@@ -433,6 +704,7 @@ class ParserTests(unittest.TestCase):
             parseDsl(make_dsl("Seq", 1200))
 
         self.assertTrue(parseKdl("seq { " * 64 + "t a" + " }" * 64).toSvg().startswith("<svg "))
+        self.assertTrue(parseKdl("seq { " * 64 + 't a { style "/* leaf */" }' + " }" * 64).toSvg().startswith("<svg "))
         self.assertTrue(parseKdl("diagram { " + "seq { " * 64 + "t a" + " }" * 64 + " }").toSvg().startswith("<svg "))
         self.assertTrue(parseKdl("star { " * 64 + "t a" + " }" * 64).toSvg().startswith("<svg "))
 

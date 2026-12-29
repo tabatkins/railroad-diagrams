@@ -60,9 +60,22 @@ class DiagramItem:
         cb(self)
 
 
+def _validateStyle(style: str | None) -> str | None:
+    if style is not None and not isinstance(style, str):
+        raise TypeError(f"style must be a string or None, got {type(style).__name__}.")
+    return style
+
+
+def _reprArgs(pieces: list[str], style: str | None) -> str:
+    if style is not None:
+        pieces.append(f"style={style!r}")
+    return ", ".join(pieces)
+
+
 class DiagramMultiContainer(DiagramItem):
-    def __init__(self, items: Seq[Node]) -> None:
+    def __init__(self, items: Seq[Node], *, style: str | None = None) -> None:
         self.items: list[DiagramItem] = [wrapString(item) for item in items]
+        self.style: str | None = _validateStyle(style)
 
     def walk(self, cb: WalkerF) -> None:
         cb(self)
@@ -70,22 +83,11 @@ class DiagramMultiContainer(DiagramItem):
             item.walk(cb)
 
 
-class Style(DiagramItem):
-    def __init__(self, css: str) -> None:
-        self.css = css
-
-    def __repr__(self) -> str:
-        return f"Style({repr(self.css)})"
-
-    def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
-        return TextDiagram(0, 0, [])
-
-
 class Diagram(DiagramMultiContainer):
-    def __init__(self, *items: Node, type: str = "simple") -> None:
+    def __init__(self, *items: Node, type: str = "simple", style: str | None = None) -> None:
         if type not in ("simple", "complex"):
             raise ValueError(f"Diagram type must be 'simple' or 'complex', got {type!r}.")
-        DiagramMultiContainer.__init__(self, list(items))
+        DiagramMultiContainer.__init__(self, list(items), style=style)
         self.type = type
         if not self.items or not isinstance(self.items[0], Start):
             self.items.insert(0, Start(self.type))
@@ -97,7 +99,7 @@ class Diagram(DiagramMultiContainer):
         pieces = [] if not items else [items]
         if self.type != "simple":
             pieces.append(f"type={repr(self.type)}")
-        return f'Diagram({", ".join(pieces)})'
+        return f"Diagram({_reprArgs(pieces, self.style)})"
 
     def __str__(self) -> str:
         return self.toSvg()
@@ -139,8 +141,6 @@ class Diagram(DiagramMultiContainer):
         (separator,) = TextDiagram._getParts(["separator"], options=opts)
         diagramTD = self.items[0].toTextDiagram(opts)
         for item in self.items[1:]:
-            if isinstance(item, Style):
-                continue
             itemTD = item.toTextDiagram(opts)
             if _needsSpace(item):
                 itemTD = itemTD.expand(1, 1, 0, 0, options=opts)
@@ -149,21 +149,21 @@ class Diagram(DiagramMultiContainer):
 
 
 class ComplexDiagram(Diagram):
-    def __init__(self, *items: Node) -> None:
-        super().__init__(*items, type="complex")
+    def __init__(self, *items: Node, style: str | None = None) -> None:
+        super().__init__(*items, type="complex", style=style)
 
     def __repr__(self) -> str:
-        items = ", ".join(map(repr, self.items[1:-1]))
-        return f"ComplexDiagram({items})"
+        args = _reprArgs([repr(item) for item in self.items[1:-1]], self.style)
+        return f"ComplexDiagram({args})"
 
 
 class Sequence(DiagramMultiContainer):
-    def __init__(self, *items: Node) -> None:
-        DiagramMultiContainer.__init__(self, items)
+    def __init__(self, *items: Node, style: str | None = None) -> None:
+        DiagramMultiContainer.__init__(self, items, style=style)
 
     def __repr__(self) -> str:
-        items = ", ".join(repr(item) for item in self.items)
-        return f"Sequence({items})"
+        args = _reprArgs([repr(item) for item in self.items], self.style)
+        return f"Sequence({args})"
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         opts = Options if options is None else options
@@ -178,14 +178,14 @@ class Sequence(DiagramMultiContainer):
 
 
 class Stack(DiagramMultiContainer):
-    def __init__(self, *items: Node) -> None:
+    def __init__(self, *items: Node, style: str | None = None) -> None:
         if not items:
             raise ValueError("Stack() must have at least one child.")
-        DiagramMultiContainer.__init__(self, items)
+        DiagramMultiContainer.__init__(self, items, style=style)
 
     def __repr__(self) -> str:
-        items = ", ".join(repr(item) for item in self.items)
-        return f"Stack({items})"
+        args = _reprArgs([repr(item) for item in self.items], self.style)
+        return f"Stack({args})"
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         opts = Options if options is None else options
@@ -243,19 +243,19 @@ class Stack(DiagramMultiContainer):
 
 
 class OptionalSequence(DiagramMultiContainer):
-    def __new__(cls, *items: Node) -> Any:
+    def __new__(cls, *items: Node, style: str | None = None) -> Any:
         if not items:
             raise ValueError("OptionalSequence() must have at least one child.")
         if len(items) == 1:
-            return Sequence(*items)
+            return Sequence(*items, style=style)
         return super().__new__(cls)
 
-    def __init__(self, *items: Node) -> None:
-        DiagramMultiContainer.__init__(self, items)
+    def __init__(self, *items: Node, style: str | None = None) -> None:
+        DiagramMultiContainer.__init__(self, items, style=style)
 
     def __repr__(self) -> str:
-        items = ", ".join(repr(item) for item in self.items)
-        return f"OptionalSequence({items})"
+        args = _reprArgs([repr(item) for item in self.items], self.style)
+        return f"OptionalSequence({args})"
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         opts = Options if options is None else options
@@ -336,21 +336,21 @@ class OptionalSequence(DiagramMultiContainer):
 
 
 class AlternatingSequence(DiagramMultiContainer):
-    def __new__(cls, *items: Node) -> Any:
+    def __new__(cls, *items: Node, style: str | None = None) -> Any:
         if len(items) == 1:
-            return Sequence(*items)
+            return Sequence(*items, style=style)
         if len(items) == 2:
             return super().__new__(cls)
         raise ValueError(
             f"AlternatingSequence() must have one or two children, got {len(items)}."
         )
 
-    def __init__(self, *items: Node) -> None:
-        DiagramMultiContainer.__init__(self, items)
+    def __init__(self, *items: Node, style: str | None = None) -> None:
+        DiagramMultiContainer.__init__(self, items, style=style)
 
     def __repr__(self) -> str:
-        items = ", ".join(repr(item) for item in self.items)
-        return f"AlternatingSequence({items})"
+        args = _reprArgs([repr(item) for item in self.items], self.style)
+        return f"AlternatingSequence({args})"
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         opts = Options if options is None else options
@@ -399,12 +399,12 @@ class AlternatingSequence(DiagramMultiContainer):
 
 
 class Choice(DiagramMultiContainer):
-    def __init__(self, default: int, *items: Node) -> None:
+    def __init__(self, default: int, *items: Node, style: str | None = None) -> None:
         if not isinstance(default, int) or isinstance(default, bool):
             raise TypeError("The first argument of Choice() must be an integer.")
         if default < 0 or default >= len(items):
             raise IndexError("The first argument of Choice() must be an index for one of the items.")
-        DiagramMultiContainer.__init__(self, items)
+        DiagramMultiContainer.__init__(self, items, style=style)
         self.normal = default
 
     @property
@@ -416,8 +416,8 @@ class Choice(DiagramMultiContainer):
         self.normal = value
 
     def __repr__(self) -> str:
-        items = ", ".join(repr(item) for item in self.items)
-        return f"Choice({self.normal}, {items})"
+        args = _reprArgs([str(self.normal), *(repr(item) for item in self.items)], self.style)
+        return f"Choice({args})"
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         opts = Options if options is None else options
@@ -488,14 +488,14 @@ class Choice(DiagramMultiContainer):
 
 
 class MultipleChoice(DiagramMultiContainer):
-    def __init__(self, default: int, type: str, *items: Node) -> None:
+    def __init__(self, default: int, type: str, *items: Node, style: str | None = None) -> None:
         if not isinstance(default, int) or isinstance(default, bool):
             raise TypeError("The first argument of MultipleChoice() must be an integer.")
         if default < 0 or default >= len(items):
             raise IndexError("The first argument of MultipleChoice() must be an index for one of the items.")
         if type not in ("any", "all"):
             raise ValueError("The second argument of MultipleChoice must be 'any' or 'all'.")
-        DiagramMultiContainer.__init__(self, items)
+        DiagramMultiContainer.__init__(self, items, style=style)
         self.normal = default
         self.type = type
 
@@ -508,8 +508,8 @@ class MultipleChoice(DiagramMultiContainer):
         self.normal = value
 
     def __repr__(self) -> str:
-        items = ", ".join(repr(item) for item in self.items)
-        return f"MultipleChoice({repr(self.default)}, {repr(self.type)}, {items})"
+        args = _reprArgs([repr(self.default), repr(self.type), *(repr(item) for item in self.items)], self.style)
+        return f"MultipleChoice({args})"
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         (multi_repeat,) = TextDiagram._getParts(["multi_repeat"], options=options)
@@ -522,19 +522,19 @@ class MultipleChoice(DiagramMultiContainer):
 
 
 class HorizontalChoice(DiagramMultiContainer):
-    def __new__(cls, *items: Node) -> Any:
+    def __new__(cls, *items: Node, style: str | None = None) -> Any:
         if not items:
             raise ValueError("HorizontalChoice() must have at least one child.")
         if len(items) == 1:
-            return Sequence(*items)
+            return Sequence(*items, style=style)
         return super().__new__(cls)
 
-    def __init__(self, *items: Node) -> None:
-        DiagramMultiContainer.__init__(self, items)
+    def __init__(self, *items: Node, style: str | None = None) -> None:
+        DiagramMultiContainer.__init__(self, items, style=style)
 
     def __repr__(self) -> str:
-        items = ", ".join(repr(item) for item in self.items)
-        return f"HorizontalChoice({items})"
+        args = _reprArgs([repr(item) for item in self.items], self.style)
+        return f"HorizontalChoice({args})"
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         opts = Options if options is None else options
@@ -623,18 +623,19 @@ class HorizontalChoice(DiagramMultiContainer):
         return diagramTD
 
 
-def Optional(item: Node, skip: SkipArg = False) -> Choice:
+def Optional(item: Node, skip: SkipArg = False, *, style: str | None = None) -> Choice:
     if skip is False:
-        return Choice(1, Skip(), item)
+        return Choice(1, Skip(), item, style=style)
     if skip is True or skip == "skip":
-        return Choice(0, Skip(), item)
+        return Choice(0, Skip(), item, style=style)
     raise ValueError(f"Unknown value for Optional()'s 'skip' argument: {skip!r}")
 
 
 class OneOrMore(DiagramItem):
-    def __init__(self, item: Node, repeat: Node | None = None) -> None:
+    def __init__(self, item: Node, repeat: Node | None = None, *, style: str | None = None) -> None:
         self.item = wrapString(item)
         self.rep = wrapString(repeat or Skip())
+        self.style: str | None = _validateStyle(style)
 
     def walk(self, cb: WalkerF) -> None:
         cb(self)
@@ -642,7 +643,8 @@ class OneOrMore(DiagramItem):
         self.rep.walk(cb)
 
     def __repr__(self) -> str:
-        return f"OneOrMore({repr(self.item)}, repeat={repr(self.rep)})"
+        args = _reprArgs([repr(self.item), f"repeat={repr(self.rep)}"], self.style)
+        return f"OneOrMore({args})"
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         opts = Options if options is None else options
@@ -668,12 +670,12 @@ class OneOrMore(DiagramItem):
         return diagramTD
 
 
-def ZeroOrMore(item: Node, repeat: Node | None = None, skip: SkipArg = False) -> Choice:
-    return Optional(OneOrMore(item, repeat), skip)
+def ZeroOrMore(item: Node, repeat: Node | None = None, skip: SkipArg = False, *, style: str | None = None) -> Choice:
+    return Optional(OneOrMore(item, repeat), skip, style=style)
 
 
 class Group(DiagramItem):
-    def __init__(self, item: Node, label: Node | None = None) -> None:
+    def __init__(self, item: Node, label: Node | None = None, *, style: str | None = None) -> None:
         self.item = wrapString(item)
         self.label: DiagramItem | None
         if isinstance(label, DiagramItem):
@@ -682,6 +684,7 @@ class Group(DiagramItem):
             self.label = Comment(label)
         else:
             self.label = None
+        self.style: str | None = _validateStyle(style)
 
     def walk(self, cb: WalkerF) -> None:
         cb(self)
@@ -690,7 +693,8 @@ class Group(DiagramItem):
             self.label.walk(cb)
 
     def __repr__(self) -> str:
-        return f"Group({repr(self.item)}, label={repr(self.label)})"
+        args = _reprArgs([repr(self.item), f"label={repr(self.label)}"], self.style)
+        return f"Group({args})"
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         opts = Options if options is None else options
@@ -713,14 +717,16 @@ class Group(DiagramItem):
 
 
 class Start(DiagramItem):
-    def __init__(self, type: str = "simple", label: str | None = None) -> None:
+    def __init__(self, type: str = "simple", label: str | None = None, *, style: str | None = None) -> None:
         if type not in ("simple", "complex"):
             raise ValueError(f"Start type must be 'simple' or 'complex', got {type!r}.")
         self.type = type
         self.label = label
+        self.style: str | None = _validateStyle(style)
 
     def __repr__(self) -> str:
-        return f"Start(type={repr(self.type)}, label={repr(self.label)})"
+        args = _reprArgs([f"type={repr(self.type)}", f"label={repr(self.label)}"], self.style)
+        return f"Start({args})"
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         cross, line, tee_right = TextDiagram._getParts(["cross", "line", "tee_right"], options=options)
@@ -735,13 +741,15 @@ class Start(DiagramItem):
 
 
 class End(DiagramItem):
-    def __init__(self, type: str = "simple") -> None:
+    def __init__(self, type: str = "simple", *, style: str | None = None) -> None:
         if type not in ("simple", "complex"):
             raise ValueError(f"End type must be 'simple' or 'complex', got {type!r}.")
         self.type = type
+        self.style: str | None = _validateStyle(style)
 
     def __repr__(self) -> str:
-        return f"End(type={repr(self.type)})"
+        args = _reprArgs([f"type={repr(self.type)}"], self.style)
+        return f"End({args})"
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         cross, line, tee_left = TextDiagram._getParts(["cross", "line", "tee_left"], options=options)
@@ -751,52 +759,85 @@ class End(DiagramItem):
 
 class Terminal(DiagramItem):
     def __init__(
-        self, text: str, href: str | None = None, title: str | None = None, cls: str = ""
+        self,
+        text: str,
+        href: str | None = None,
+        title: str | None = None,
+        cls: str = "",
+        *,
+        style: str | None = None,
     ) -> None:
         self.text = text
         self.href = href
         self.title = str(title) if title is not None else None
         self.cls = cls
+        self.style: str | None = _validateStyle(style)
 
     def __repr__(self) -> str:
-        return f"Terminal({repr(self.text)}, href={repr(self.href)}, title={repr(self.title)}, cls={repr(self.cls)})"
+        args = _reprArgs(
+            [repr(self.text), f"href={repr(self.href)}", f"title={repr(self.title)}", f"cls={repr(self.cls)}"],
+            self.style,
+        )
+        return f"Terminal({args})"
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
-        # Note: href, title, and cls are ignored for text diagrams.
+        # Note: href, title, cls, and style are ignored for text diagrams.
         return TextDiagram.roundrect(self.text, options=options)
 
 
 class NonTerminal(DiagramItem):
     def __init__(
-        self, text: str, href: str | None = None, title: str | None = None, cls: str = ""
+        self,
+        text: str,
+        href: str | None = None,
+        title: str | None = None,
+        cls: str = "",
+        *,
+        style: str | None = None,
     ) -> None:
         self.text = text
         self.href = href
         self.title = str(title) if title is not None else None
         self.cls = cls
+        self.style: str | None = _validateStyle(style)
 
     def __repr__(self) -> str:
-        return f"NonTerminal({repr(self.text)}, href={repr(self.href)}, title={repr(self.title)}, cls={repr(self.cls)})"
+        args = _reprArgs(
+            [repr(self.text), f"href={repr(self.href)}", f"title={repr(self.title)}", f"cls={repr(self.cls)}"],
+            self.style,
+        )
+        return f"NonTerminal({args})"
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
-        # Note: href, title, and cls are ignored for text diagrams.
+        # Note: href, title, cls, and style are ignored for text diagrams.
         return TextDiagram.rect(self.text, options=options)
 
 
 class Comment(DiagramItem):
     def __init__(
-        self, text: str, href: str | None = None, title: str | None = None, cls: str = ""
+        self,
+        text: str,
+        href: str | None = None,
+        title: str | None = None,
+        cls: str = "",
+        *,
+        style: str | None = None,
     ) -> None:
         self.text = text
         self.href = href
         self.title = str(title) if title is not None else None
         self.cls = cls
+        self.style: str | None = _validateStyle(style)
 
     def __repr__(self) -> str:
-        return f"Comment({repr(self.text)}, href={repr(self.href)}, title={repr(self.title)}, cls={repr(self.cls)})"
+        args = _reprArgs(
+            [repr(self.text), f"href={repr(self.href)}", f"title={repr(self.title)}", f"cls={repr(self.cls)}"],
+            self.style,
+        )
+        return f"Comment({args})"
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
-        # Note: href, title, and cls are ignored for text diagrams.
+        # Note: href, title, cls, and style are ignored for text diagrams.
         return TextDiagram(0, 0, [self.text])
 
 
@@ -817,18 +858,28 @@ class Block(DiagramItem):
         height: float = 25,
         down: float = 15,
         needsSpace: bool = True,
+        *,
+        style: str | None = None,
     ) -> None:
         self.width = width
         self.height = height
         self.up = up
         self.down = down
         self.needsSpace = needsSpace
+        self.style: str | None = _validateStyle(style)
 
     def __repr__(self) -> str:
-        return (
-            f"Block(width={self.width!r}, up={self.up!r}, height={self.height!r}, "
-            f"down={self.down!r}, needsSpace={self.needsSpace!r})"
+        args = _reprArgs(
+            [
+                f"width={self.width!r}",
+                f"up={self.up!r}",
+                f"height={self.height!r}",
+                f"down={self.down!r}",
+                f"needsSpace={self.needsSpace!r}",
+            ],
+            self.style,
         )
+        return f"Block({args})"
 
     def toTextDiagram(self, options: RailroadOptions | None = None) -> TextDiagram:
         return TextDiagram.rect("", options=options)
