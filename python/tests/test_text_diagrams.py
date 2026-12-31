@@ -104,6 +104,57 @@ class TestTextDiagramPrimitives(OptionsResetTestCase):
         self.assertEqual(ascii_opts.TEXT_PARTS["line"], "-")
         self.assertEqual(TextDiagram(0, 0, ["ab"]).expand(1, 1, 0, 0, options=ascii_opts).lines, ["-ab-"])
 
+    def test_lazy_composition_edge_cases_and_deep_chains(self) -> None:
+        empty = TextDiagram(0, 0, [])
+        for zero in (
+            empty.expand(5, 5, 0, 0),
+            empty.expandWidth(5),
+            empty.center(5, "."),
+            empty.appendRight(empty, "-"),
+        ):
+            self.assertEqual((zero.width, zero.height, zero.lines), (0, 0, []))
+
+        padded_empty = empty.expand(2, 3, 1, 0)
+        self.assertEqual((padded_empty.width, padded_empty.height, padded_empty.lines), (5, 1, ["     "]))
+        self.assertEqual(empty.appendRight(TextDiagram(0, 0, ["ab"]), "-").lines, ["-ab"])
+        self.assertEqual(TextDiagram(0, 0, ["", ""]).lines, ["", ""])
+        self.assertEqual(TextDiagram(0, 0, ["ab"]).expand(0, 0, 0, 2).lines, ["ab", "  ", "  "])
+        self.assertEqual(TextDiagram(0, 1, ["a"]).appendRight(TextDiagram(1, 1, ["b"]), "-").lines, ["a b"])
+        self.assertEqual(TextDiagram(0, 1, ["a"]).appendRight(TextDiagram(0, 0, ["b"]), "-").lines, ["a  ", " -b"])
+        self.assertEqual(TextDiagram(0, 1, ["a"]).expand(1, 1, 0, 0).lines, ["─a "])
+        self.assertEqual(TextDiagram.roundrect(empty).lines, [" ╭──╮ ", "─┼──┼─"])
+        self.assertEqual(TextDiagram.roundrect(TextDiagram(0, 0, ["a"])).lines, [" ╭───╮ ", "─┼─a─┼─", " ╰───╯ "])
+        self.assertEqual(
+            TextDiagram(0, 0, ["ab"]).appendBelow(TextDiagram(0, 0, ["cd"]), ["x"]).lines, ["ab", "x ", "cd"]
+        )
+        self.assertEqual(TextDiagram(0, 0, ["ab"]).center(6, " ").lines, ["  ab  "])
+        self.assertEqual(TextDiagram(0, 0, ["ab", "cd"]).center(5, ".").lines, [".ab..", ".cd.."])
+        with self.assertRaises(ValueError):
+            TextDiagram(0, 0, ["ab"]).appendBelow(TextDiagram(0, 0, ["cd"]), ["xyz"])
+        with self.assertRaises(AssertionError):
+            TextDiagram(0, 0, ["ab"]).alter(entry=2)
+
+        # Mutating .lines does not leak into earlier copies, and is kept by later copies.
+        td = TextDiagram(0, 0, ["ab"])
+        before = td.copy()
+        td.lines[0] = "cd"
+        self.assertEqual(before.lines, ["ab"])
+        self.assertEqual(td.copy().lines, ["cd"])
+        td.lines = ["zz"]
+        self.assertEqual(td.appendRight(TextDiagram(0, 0, ["!"]), "").lines, ["zz!"])
+
+        # Deep appendBelow/appendRight chains materialize and drop iteratively.
+        unit = TextDiagram(0, 0, ["a"])
+        tall = unit
+        wide = unit
+        count = 50_000
+        for _ in range(count - 1):
+            tall = tall.appendBelow(unit, [])
+            wide = wide.appendRight(unit, "")
+        self.assertEqual(len(tall.lines), count)
+        self.assertEqual((tall.lines[0], tall.lines[-1]), ("a", "a"))
+        self.assertEqual(wide.lines, ["a" * count])
+
 
 class TestTextDiagramRendering(OptionsResetTestCase):
     def _assert_rectangular(self, text: str) -> list[str]:

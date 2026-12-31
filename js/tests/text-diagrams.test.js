@@ -99,6 +99,54 @@ describe("TextDiagram primitives", () => {
 		assert.equal(ascii.TEXT_PARTS.line, "-");
 		assert.deepEqual(new TextDiagram(0, 0, ["ab"]).expand(1, 1, 0, 0, ascii).lines, ["-ab-"]);
 	});
+
+	it("handles lazy composition edge cases, copy isolation, and deep chains", () => {
+		const empty = new TextDiagram(0, 0, []);
+		for (const zero of [
+			empty.expand(5, 5, 0, 0),
+			empty.expandWidth(5),
+			empty.center(5, "."),
+			empty.appendRight(empty, "-"),
+		]) {
+			assert.deepEqual([zero.width, zero.height, zero.lines], [0, 0, []]);
+		}
+
+		const paddedEmpty = empty.expand(2, 3, 1, 0);
+		assert.deepEqual([paddedEmpty.width, paddedEmpty.height, paddedEmpty.lines], [5, 1, ["     "]]);
+		assert.deepEqual(empty.appendRight(new TextDiagram(0, 0, ["ab"]), "-").lines, ["-ab"]);
+		assert.deepEqual(new TextDiagram(0, 0, ["", ""]).lines, ["", ""]);
+		assert.deepEqual(new TextDiagram(0, 0, ["ab"]).expand(0, 0, 0, 2).lines, ["ab", "  ", "  "]);
+		assert.deepEqual(new TextDiagram(0, 1, ["a"]).appendRight(new TextDiagram(1, 1, ["b"]), "-").lines, ["a b"]);
+		assert.deepEqual(new TextDiagram(0, 1, ["a"]).appendRight(new TextDiagram(0, 0, ["b"]), "-").lines, ["a  ", " -b"]);
+		assert.deepEqual(new TextDiagram(0, 1, ["a"]).expand(1, 1, 0, 0).lines, ["─a "]);
+		assert.deepEqual(TextDiagram.roundrect(empty).lines, [" ╭──╮ ", "─┼──┼─"]);
+		assert.deepEqual(TextDiagram.roundrect(new TextDiagram(0, 0, ["a"])).lines, [" ╭───╮ ", "─┼─a─┼─", " ╰───╯ "]);
+		assert.deepEqual(new TextDiagram(0, 0, ["ab"]).appendBelow(new TextDiagram(0, 0, ["cd"]), ["x"]).lines, ["ab", "x ", "cd"]);
+		assert.deepEqual(new TextDiagram(0, 0, ["ab"]).center(6, " ").lines, ["  ab  "]);
+		assert.deepEqual(new TextDiagram(0, 0, ["ab", "cd"]).center(5, ".").lines, [".ab..", ".cd.."]);
+		assert.throws(() => new TextDiagram(0, 0, ["ab"]).appendBelow(new TextDiagram(0, 0, ["cd"]), ["xyz"]));
+		assert.throws(() => new TextDiagram(0, 0, ["ab"]).alter({ entry: 2 }));
+
+		const td = new TextDiagram(0, 0, ["ab"]);
+		const before = td.copy();
+		td.lines[0] = "cd";
+		assert.deepEqual(before.lines, ["ab"]);
+		assert.deepEqual(td.copy().lines, ["cd"]);
+		td.lines = ["zz"];
+		assert.deepEqual(td.appendRight(new TextDiagram(0, 0, ["!"]), "").lines, ["zz!"]);
+
+		const unit = new TextDiagram(0, 0, ["a"]);
+		let tall = unit;
+		let wide = unit;
+		const count = 50_000;
+		for (let i = 1; i < count; i++) {
+			tall = tall.appendBelow(unit, []);
+			wide = wide.appendRight(unit, "");
+		}
+		assert.equal(tall.lines.length, count);
+		assert.deepEqual([tall.lines[0], tall.lines[count - 1]], ["a", "a"]);
+		assert.deepEqual(wide.lines, ["a".repeat(count)]);
+	});
 });
 
 describe("TextDiagram rendering", () => {

@@ -1,6 +1,7 @@
 //! Unicode and ASCII box-drawing text diagram layout and rendering.
 
 use std::fmt;
+use std::sync::{Arc, OnceLock};
 
 use crate::ast::{Diagram, DiagramError, Node};
 use crate::options::{Alignment, DiagramType, MultipleChoiceType, Options, TextParts};
@@ -83,22 +84,6 @@ fn pad_r_str(s: &str, width: usize, pad: &str) -> Result<String, DiagramError> {
     Ok(out)
 }
 
-fn enclose_lines(
-    lines: &[String],
-    lefts: &[String],
-    rights: &[String],
-) -> Result<Vec<String>, DiagramError> {
-    if lines.len() != lefts.len() || lines.len() != rights.len() {
-        return Err(DiagramError::new("All arguments must be the same length"));
-    }
-    Ok(lines
-        .iter()
-        .zip(lefts)
-        .zip(rights)
-        .map(|((line, l), r)| format!("{l}{line}{r}"))
-        .collect())
-}
-
 /// Content wrapped inside [`TextDiagram::rect`] or [`TextDiagram::roundrect`].
 pub enum RectItem<'a> {
     Text(&'a str),
@@ -123,14 +108,133 @@ impl<'a> From<&'a TextDiagram> for RectItem<'a> {
     }
 }
 
+struct PlacedNode {
+    x: usize,
+    y: usize,
+    node: Arc<TextNode>,
+}
+
+enum TextNode {
+    Lines {
+        lines: Vec<String>,
+        width: usize,
+    },
+    Fill {
+        ch: char,
+        width: usize,
+        height: usize,
+    },
+    Composite(Vec<PlacedNode>),
+}
+
+impl Drop for TextNode {
+    fn drop(&mut self) {
+        // Drop chains iteratively so wide containers built with repeated
+        // append_below/append_right calls cannot overflow the call stack.
+        let TextNode::Composite(children) = self else {
+            return;
+        };
+        if children.is_empty() {
+            return;
+        }
+        let mut stack: Vec<Arc<TextNode>> = std::mem::take(children)
+            .into_iter()
+            .map(|c| c.node)
+            .collect();
+        while let Some(arc) = stack.pop() {
+            if let Some(mut inner) = Arc::into_inner(arc)
+                && let TextNode::Composite(ref mut grand) = inner
+            {
+                for child in std::mem::take(grand) {
+                    stack.push(child.node);
+                }
+            }
+        }
+    }
+}
+
+fn empty_node() -> Arc<TextNode> {
+    static EMPTY: OnceLock<Arc<TextNode>> = OnceLock::new();
+    Arc::clone(EMPTY.get_or_init(|| {
+        Arc::new(TextNode::Lines {
+            lines: Vec::new(),
+            width: 0,
+        })
+    }))
+}
+
+fn line_node(line: String, width: usize) -> Arc<TextNode> {
+    Arc::new(TextNode::Lines {
+        lines: vec![line],
+        width,
+    })
+}
+
+fn fill_node(ch: char, width: usize, height: usize) -> Arc<TextNode> {
+    Arc::new(TextNode::Fill { ch, width, height })
+}
+
+fn compose_nodes(mut children: Vec<PlacedNode>) -> Arc<TextNode> {
+    if children.is_empty() {
+        return empty_node();
+    }
+    if children.len() == 1 && children[0].x == 0 && children[0].y == 0 {
+        return children.pop().unwrap().node;
+    }
+    Arc::new(TextNode::Composite(children))
+}
+
+#[derive(Clone, Copy)]
+enum RowSpan<'a> {
+    Str(&'a str, usize),
+    Fill(char, usize),
+}
+
 /// A rectangular grid of character cells with tracked `entry` and `exit` rows.
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextDiagram {
     entry: usize,
     exit: usize,
     height: usize,
     width: usize,
-    lines: Vec<String>,
+    node: Arc<TextNode>,
+    lines: OnceLock<Arc<Vec<String>>>,
+}
+
+impl Clone for TextDiagram {
+    fn clone(&self) -> Self {
+        Self {
+            entry: self.entry,
+            exit: self.exit,
+            height: self.height,
+            width: self.width,
+            node: Arc::clone(&self.node),
+            lines: self.lines.clone(),
+        }
+    }
+}
+
+impl PartialEq for TextDiagram {
+    fn eq(&self, other: &Self) -> bool {
+        self.entry == other.entry
+            && self.exit == other.exit
+            && self.height == other.height
+            && self.width == other.width
+            && self.lines() == other.lines()
+    }
+}
+
+impl Eq for TextDiagram {}
+
+impl fmt::Debug for TextDiagram {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TextDiagram")
+            .field("entry", &self.entry)
+            .field("exit", &self.exit)
+            .field("height", &self.height)
+            .field("width", &self.width)
+            .field("lines", &self.lines())
+            .finish()
+    }
 }
 
 impl TextDiagram {
@@ -153,13 +257,123 @@ impl TextDiagram {
                 return Err(DiagramError::new("Diagram data is not rectangular"));
             }
         }
+        let node = if height > 0 && width > 0 {
+            Arc::new(TextNode::Lines { lines, width })
+        } else {
+            empty_node()
+        };
         Ok(Self {
             entry,
             exit,
             height,
             width,
-            lines,
+            node,
+            lines: OnceLock::new(),
         })
+    }
+
+    fn from_node(
+        entry: usize,
+        exit: usize,
+        width: usize,
+        height: usize,
+        node: Arc<TextNode>,
+    ) -> Self {
+        debug_assert!(entry <= height);
+        debug_assert!(exit <= height);
+        let width = if height > 0 { width } else { 0 };
+        let node = if height > 0 && width > 0 {
+            node
+        } else {
+            empty_node()
+        };
+        Self {
+            entry,
+            exit,
+            height,
+            width,
+            node,
+            lines: OnceLock::new(),
+        }
+    }
+
+    fn render_lines(&self) -> Vec<String> {
+        let height = self.height;
+        if height == 0 {
+            return Vec::new();
+        }
+        let width = self.width;
+        if width == 0 {
+            return vec![String::new(); height];
+        }
+        // Every composite places disjoint children in left-to-right order per row,
+        // so an iterative pre-order walk appends spans in strictly increasing x order.
+        let mut rows: Vec<Vec<(usize, RowSpan<'_>)>> = vec![Vec::new(); height];
+        let mut stack: Vec<(usize, usize, &TextNode)> = vec![(0, 0, self.node.as_ref())];
+        while let Some((ox, oy, cur)) = stack.pop() {
+            match cur {
+                TextNode::Lines { lines, width: w } => {
+                    if *w > 0 {
+                        for (dy, line) in lines.iter().enumerate() {
+                            rows[oy + dy].push((ox, RowSpan::Str(line.as_str(), *w)));
+                        }
+                    }
+                }
+                TextNode::Fill {
+                    ch,
+                    width: w,
+                    height: h,
+                } => {
+                    let span = (ox, RowSpan::Fill(*ch, *w));
+                    for row in &mut rows[oy..oy + *h] {
+                        row.push(span);
+                    }
+                }
+                TextNode::Composite(children) => {
+                    for child in children.iter().rev() {
+                        stack.push((ox + child.x, oy + child.y, child.node.as_ref()));
+                    }
+                }
+            }
+        }
+        let mut out = Vec::with_capacity(height);
+        for spans in rows {
+            if spans.is_empty() {
+                out.push(repeat_char(' ', width));
+                continue;
+            }
+            let mut byte_len = width;
+            for &(_, span) in &spans {
+                match span {
+                    RowSpan::Str(s, w) => byte_len += s.len() - w,
+                    RowSpan::Fill(ch, w) => byte_len += (ch.len_utf8() - 1) * w,
+                }
+            }
+            let mut line = String::with_capacity(byte_len);
+            let mut cursor = 0;
+            for (x, span) in spans {
+                debug_assert!(x >= cursor, "overlapping or unsorted TextDiagram span");
+                if x > cursor {
+                    line.extend(std::iter::repeat_n(' ', x - cursor));
+                }
+                match span {
+                    RowSpan::Str(s, w) => {
+                        line.push_str(s);
+                        cursor = x + w;
+                    }
+                    RowSpan::Fill(ch, w) => {
+                        line.extend(std::iter::repeat_n(ch, w));
+                        cursor = x + w;
+                    }
+                }
+            }
+            debug_assert!(cursor <= width, "TextDiagram span exceeds width");
+            if cursor < width {
+                line.extend(std::iter::repeat_n(' ', width - cursor));
+            }
+            out.push(line);
+        }
+        out
     }
 
     /// Creates a new `TextDiagram`. Panics if bounds or rectangularity fail.
@@ -189,7 +403,18 @@ impl TextDiagram {
 
     /// The lines of this diagram.
     pub fn lines(&self) -> &[String] {
-        &self.lines
+        if self.height == 0 {
+            return &[];
+        }
+        if let TextNode::Lines { lines, width } = self.node.as_ref()
+            && lines.len() == self.height
+            && *width == self.width
+        {
+            return lines.as_slice();
+        }
+        self.lines
+            .get_or_init(|| Arc::new(self.render_lines()))
+            .as_slice()
     }
 
     /// Returns a new `TextDiagram` replacing any specified fields.
@@ -199,11 +424,31 @@ impl TextDiagram {
         exit: Option<usize>,
         lines: Option<Vec<String>>,
     ) -> Result<Self, DiagramError> {
-        Self::try_new(
-            entry.unwrap_or(self.entry),
-            exit.unwrap_or(self.exit),
-            lines.unwrap_or_else(|| self.lines.clone()),
-        )
+        let new_entry = entry.unwrap_or(self.entry);
+        let new_exit = exit.unwrap_or(self.exit);
+        if let Some(lines) = lines {
+            return Self::try_new(new_entry, new_exit, lines);
+        }
+        if new_entry > self.height {
+            return Err(DiagramError::new(format!(
+                "Entry ({new_entry}) is not within diagram vertically (height={})",
+                self.height
+            )));
+        }
+        if new_exit > self.height {
+            return Err(DiagramError::new(format!(
+                "Exit ({new_exit}) is not within diagram vertically (height={})",
+                self.height
+            )));
+        }
+        Ok(Self {
+            entry: new_entry,
+            exit: new_exit,
+            height: self.height,
+            width: self.width,
+            node: Arc::clone(&self.node),
+            lines: self.lines.clone(),
+        })
     }
 
     /// Appends `lines_between` and `item` below this diagram.
@@ -215,56 +460,108 @@ impl TextDiagram {
         move_exit: bool,
         opts: &Options,
     ) -> Self {
-        let new_width = self.width.max(item.width);
-        let item1 = self
-            .expand_width(new_width, opts)
-            .expect("new_width >= self.width");
-        let item2 = item
-            .expand_width(new_width, opts)
-            .expect("new_width >= item.width");
-        let mut new_lines =
-            Vec::with_capacity(item1.lines.len() + lines_between.len() + item2.lines.len());
-        new_lines.extend(item1.lines);
-        for line in lines_between {
-            new_lines.push(pad_r_char(line, new_width, ' '));
-        }
-        new_lines.extend(item2.lines);
+        let item2_top = self.height + lines_between.len();
+        let new_height = item2_top + item.height;
         let new_entry = if move_entry {
-            self.height + lines_between.len() + item.entry
+            item2_top + item.entry
         } else {
             self.entry
         };
         let new_exit = if move_exit {
-            self.height + lines_between.len() + item.exit
+            item2_top + item.exit
         } else {
             self.exit
         };
-        Self::new(new_entry, new_exit, new_lines)
+        if self.height == 0 && item.height == 0 && !lines_between.is_empty() {
+            return Self::new(new_entry, new_exit, lines_between.to_vec());
+        }
+        let new_width = self.width.max(item.width);
+        let mut children = Vec::with_capacity(2 + lines_between.len());
+        if self.height > 0 && new_width > 0 {
+            let node = if self.width == new_width {
+                Arc::clone(&self.node)
+            } else {
+                self.expand_width(new_width, opts)
+                    .expect("new_width >= self.width")
+                    .node
+            };
+            children.push(PlacedNode { x: 0, y: 0, node });
+        }
+        for (i, line) in lines_between.iter().enumerate() {
+            let w = char_len(line);
+            assert!(
+                w <= new_width,
+                "invalid TextDiagram: Diagram data is not rectangular"
+            );
+            if w > 0 {
+                children.push(PlacedNode {
+                    x: 0,
+                    y: self.height + i,
+                    node: line_node(line.clone(), w),
+                });
+            }
+        }
+        if item.height > 0 && new_width > 0 {
+            let node = if item.width == new_width {
+                Arc::clone(&item.node)
+            } else {
+                item.expand_width(new_width, opts)
+                    .expect("new_width >= item.width")
+                    .node
+            };
+            children.push(PlacedNode {
+                x: 0,
+                y: item2_top,
+                node,
+            });
+        }
+        Self::from_node(
+            new_entry,
+            new_exit,
+            new_width,
+            new_height,
+            compose_nodes(children),
+        )
     }
 
     /// Appends `item` to the right of this diagram, aligning `self.exit` with `item.entry`.
-    pub fn append_right(&self, item: &Self, chars_between: &str, opts: &Options) -> Self {
+    pub fn append_right(&self, item: &Self, chars_between: &str, _opts: &Options) -> Self {
         let join_line = self.exit.max(item.entry);
         let new_height = (self.height - self.exit).max(item.height - item.entry) + join_line;
         let left_top_add = join_line - self.exit;
-        let left_bot_add = new_height - self.height - left_top_add;
         let right_top_add = join_line - item.entry;
-        let right_bot_add = new_height - item.height - right_top_add;
-        let left = self.expand(0, 0, left_top_add, left_bot_add, opts);
-        let right = item.expand(0, 0, right_top_add, right_bot_add, opts);
-        let spaces = repeat_char(' ', char_len(chars_between));
-        let mut new_lines = Vec::with_capacity(new_height);
-        for i in 0..new_height {
-            let sep = if i == join_line {
-                chars_between
-            } else {
-                &spaces
-            };
-            new_lines.push(format!("{}{sep}{}", left.lines[i], right.lines[i]));
+        let sep_len = char_len(chars_between);
+        let mut children = Vec::with_capacity(3);
+        if self.height > 0 && self.width > 0 {
+            children.push(PlacedNode {
+                x: 0,
+                y: left_top_add,
+                node: Arc::clone(&self.node),
+            });
+        }
+        if sep_len > 0 && join_line < new_height {
+            children.push(PlacedNode {
+                x: self.width,
+                y: join_line,
+                node: line_node(chars_between.to_string(), sep_len),
+            });
+        }
+        if item.height > 0 && item.width > 0 {
+            children.push(PlacedNode {
+                x: self.width + sep_len,
+                y: right_top_add,
+                node: Arc::clone(&item.node),
+            });
         }
         let new_entry = self.entry + left_top_add;
         let new_exit = item.exit + right_top_add;
-        Self::new(new_entry, new_exit, new_lines)
+        Self::from_node(
+            new_entry,
+            new_exit,
+            self.width + sep_len + item.width,
+            new_height,
+            compose_nodes(children),
+        )
     }
 
     /// Widens the diagram to `new_width`, extending entry/exit tracks with `opts.text_parts.line`.
@@ -279,17 +576,7 @@ impl TextDiagram {
             return Ok(self.clone());
         }
         let (left_gap, right_gap) = gaps(new_width, self.width, opts.internal_alignment)?;
-        let line = opts.text_parts.line;
-        let mut lefts = Vec::with_capacity(self.height);
-        let mut rights = Vec::with_capacity(self.height);
-        for i in 0..self.height {
-            let left_ch = if self.entry == i { line } else { ' ' };
-            let right_ch = if self.exit == i { line } else { ' ' };
-            lefts.push(repeat_char(left_ch, left_gap));
-            rights.push(repeat_char(right_ch, right_gap));
-        }
-        let lines = enclose_lines(&self.lines, &lefts, &rights)?;
-        self.alter(None, None, Some(lines))
+        Ok(self.expand(left_gap, right_gap, 0, 0, opts))
     }
 
     /// Increases the diagram height to `new_height`, centering vertically with blank lines.
@@ -303,13 +590,23 @@ impl TextDiagram {
         if new_height == self.height {
             return Ok(self.clone());
         }
-        let (top_gap, bottom_gap) = gaps(new_height, self.height, Alignment::Center)?;
-        let blank = repeat_char(' ', self.width);
-        let mut new_lines = Vec::with_capacity(new_height);
-        new_lines.extend(std::iter::repeat_n(blank.clone(), top_gap));
-        new_lines.extend(self.lines.iter().cloned());
-        new_lines.extend(std::iter::repeat_n(blank, bottom_gap));
-        Self::try_new(self.entry + top_gap, self.exit + top_gap, new_lines)
+        let (top_gap, _) = gaps(new_height, self.height, Alignment::Center)?;
+        let node = if self.height > 0 && self.width > 0 {
+            compose_nodes(vec![PlacedNode {
+                x: 0,
+                y: top_gap,
+                node: Arc::clone(&self.node),
+            }])
+        } else {
+            empty_node()
+        };
+        Ok(Self::from_node(
+            self.entry + top_gap,
+            self.exit + top_gap,
+            self.width,
+            new_height,
+            node,
+        ))
     }
 
     /// Centers this diagram horizontally within `width` using `pad` characters.
@@ -321,10 +618,60 @@ impl TextDiagram {
             return Ok(self.clone());
         }
         let (left_gap, right_gap) = gaps(width, self.width, Alignment::Center)?;
-        let left = vec![repeat_char(pad, left_gap); self.height];
-        let right = vec![repeat_char(pad, right_gap); self.height];
-        let lines = enclose_lines(&self.lines, &left, &right)?;
-        self.alter(None, None, Some(lines))
+        if self.height == 0 {
+            return Ok(Self::from_node(self.entry, self.exit, 0, 0, empty_node()));
+        }
+        let mut children = Vec::with_capacity(3);
+        if left_gap > 0 && pad != ' ' {
+            children.push(PlacedNode {
+                x: 0,
+                y: 0,
+                node: fill_node(pad, left_gap, self.height),
+            });
+        }
+        if self.width > 0 {
+            children.push(PlacedNode {
+                x: left_gap,
+                y: 0,
+                node: Arc::clone(&self.node),
+            });
+        }
+        if right_gap > 0 && pad != ' ' {
+            children.push(PlacedNode {
+                x: left_gap + self.width,
+                y: 0,
+                node: fill_node(pad, right_gap, self.height),
+            });
+        }
+        Ok(Self::from_node(
+            self.entry,
+            self.exit,
+            width,
+            self.height,
+            compose_nodes(children),
+        ))
+    }
+
+    fn pad_horizontal(&self, left: usize, right: usize) -> Self {
+        if self.height == 0 {
+            return Self::from_node(self.entry, self.exit, 0, 0, empty_node());
+        }
+        let node = if self.width > 0 {
+            compose_nodes(vec![PlacedNode {
+                x: left,
+                y: 0,
+                node: Arc::clone(&self.node),
+            }])
+        } else {
+            empty_node()
+        };
+        Self::from_node(
+            self.entry,
+            self.exit,
+            left + self.width + right,
+            self.height,
+            node,
+        )
     }
 
     /// Expands this diagram by `left`, `right`, `top`, and `bottom` cells.
@@ -340,21 +687,37 @@ impl TextDiagram {
             return self.clone();
         }
         let line = opts.text_parts.line;
-        let full_blank = repeat_char(' ', self.width + left + right);
-        let mut new_lines = Vec::with_capacity(top + self.height + bottom);
-        new_lines.extend(std::iter::repeat_n(full_blank.clone(), top));
-        for i in 0..self.height {
-            let left_ch = if i == self.entry { line } else { ' ' };
-            let right_ch = if i == self.exit { line } else { ' ' };
-            new_lines.push(format!(
-                "{}{}{}",
-                repeat_char(left_ch, left),
-                self.lines[i],
-                repeat_char(right_ch, right)
-            ));
+        let new_height = top + self.height + bottom;
+        let new_width = self.width + left + right;
+        let mut children = Vec::with_capacity(3);
+        if left > 0 && self.entry < self.height && line != ' ' {
+            children.push(PlacedNode {
+                x: 0,
+                y: top + self.entry,
+                node: fill_node(line, left, 1),
+            });
         }
-        new_lines.extend(std::iter::repeat_n(full_blank, bottom));
-        Self::new(self.entry + top, self.exit + top, new_lines)
+        if self.height > 0 && self.width > 0 {
+            children.push(PlacedNode {
+                x: left,
+                y: top,
+                node: Arc::clone(&self.node),
+            });
+        }
+        if right > 0 && self.exit < self.height && line != ' ' {
+            children.push(PlacedNode {
+                x: left + self.width,
+                y: top + self.exit,
+                node: fill_node(line, right, 1),
+            });
+        }
+        Self::from_node(
+            self.entry + top,
+            self.exit + top,
+            new_width,
+            new_height,
+            compose_nodes(children),
+        )
     }
 
     /// Wraps text or a `TextDiagram` in a sharp rectangular box.
@@ -415,48 +778,123 @@ impl TextDiagram {
         let line = p.line;
         let cross = p.cross;
 
-        let (item_was_formatted, item_td) = match item {
-            RectItem::Diagram(td) => (true, td.clone()),
-            RectItem::Text(s) => (false, Self::new(0, 0, vec![s.to_string()])),
+        let item_td = match item {
+            RectItem::Diagram(td) => td,
+            RectItem::Text(s) => {
+                let inner_width = char_len(s) + 2;
+                let lines = vec![
+                    format!(
+                        " {top_left}{}{top_right} ",
+                        repeat_char(top_horiz, inner_width)
+                    ),
+                    format!("{line}{ctr_left} {s} {ctr_right}{line}"),
+                    format!(
+                        " {bot_left}{}{bot_right} ",
+                        repeat_char(bot_horiz, inner_width)
+                    ),
+                ];
+                let width = inner_width + 4;
+                return Self::from_node(1, 1, width, 3, Arc::new(TextNode::Lines { lines, width }));
+            }
         };
 
-        let mut lines = Vec::with_capacity(item_td.height + 2);
-        lines.push(repeat_char(top_horiz, item_td.width + 2));
-        if item_was_formatted {
-            lines.extend(item_td.expand(1, 1, 0, 0, opts).lines);
-        } else {
-            for l in &item_td.lines {
-                lines.push(format!(" {l} "));
-            }
-        }
-        lines.push(repeat_char(bot_horiz, item_td.width + 2));
-
+        let inner_width = item_td.width + 2;
+        let new_height = item_td.height + 2;
         let entry = item_td.entry + 1;
         let exit = item_td.exit + 1;
+        let inner_x = 2;
+        let right_x = inner_x + inner_width;
 
-        let n = lines.len();
-        let mut lefts = vec![ctr_left.to_string(); n];
-        lefts[0] = top_left.to_string();
-        lefts[n - 1] = bot_left.to_string();
-        if item_was_formatted {
-            lefts[entry] = cross.to_string();
+        let mut children = Vec::with_capacity(13);
+        children.push(PlacedNode {
+            x: 1,
+            y: 0,
+            node: fill_node(top_left, 1, 1),
+        });
+        if entry > 1 {
+            children.push(PlacedNode {
+                x: 1,
+                y: 1,
+                node: fill_node(ctr_left, 1, entry - 1),
+            });
+        }
+        children.push(PlacedNode {
+            x: 0,
+            y: entry,
+            node: line_node(format!("{line}{cross}"), 2),
+        });
+        if entry < new_height - 1 {
+            if new_height - 2 > entry {
+                children.push(PlacedNode {
+                    x: 1,
+                    y: entry + 1,
+                    node: fill_node(ctr_left, 1, new_height - 2 - entry),
+                });
+            }
+            children.push(PlacedNode {
+                x: 1,
+                y: new_height - 1,
+                node: fill_node(bot_left, 1, 1),
+            });
         }
 
-        let mut rights = vec![ctr_right.to_string(); n];
-        rights[0] = top_right.to_string();
-        rights[n - 1] = bot_right.to_string();
-        if item_was_formatted {
-            rights[exit] = cross.to_string();
+        children.push(PlacedNode {
+            x: inner_x,
+            y: 0,
+            node: fill_node(top_horiz, inner_width, 1),
+        });
+        if item_td.height > 0 {
+            children.push(PlacedNode {
+                x: inner_x,
+                y: 1,
+                node: item_td.expand(1, 1, 0, 0, opts).node,
+            });
+        }
+        children.push(PlacedNode {
+            x: inner_x,
+            y: new_height - 1,
+            node: fill_node(bot_horiz, inner_width, 1),
+        });
+
+        children.push(PlacedNode {
+            x: right_x,
+            y: 0,
+            node: fill_node(top_right, 1, 1),
+        });
+        if exit > 1 {
+            children.push(PlacedNode {
+                x: right_x,
+                y: 1,
+                node: fill_node(ctr_right, 1, exit - 1),
+            });
+        }
+        children.push(PlacedNode {
+            x: right_x,
+            y: exit,
+            node: line_node(format!("{cross}{line}"), 2),
+        });
+        if exit < new_height - 1 {
+            if new_height - 2 > exit {
+                children.push(PlacedNode {
+                    x: right_x,
+                    y: exit + 1,
+                    node: fill_node(ctr_right, 1, new_height - 2 - exit),
+                });
+            }
+            children.push(PlacedNode {
+                x: right_x,
+                y: new_height - 1,
+                node: fill_node(bot_right, 1, 1),
+            });
         }
 
-        let lines = enclose_lines(&lines, &lefts, &rights).expect("matching line counts");
-        let mut outer_lefts = vec![" ".to_string(); n];
-        outer_lefts[entry] = line.to_string();
-        let mut outer_rights = vec![" ".to_string(); n];
-        outer_rights[exit] = line.to_string();
-        let lines =
-            enclose_lines(&lines, &outer_lefts, &outer_rights).expect("matching line counts");
-        Self::new(entry, exit, lines)
+        Self::from_node(
+            entry,
+            exit,
+            right_x + 2,
+            new_height,
+            Arc::new(TextNode::Composite(children)),
+        )
     }
 
     /// Pads `s` on the left to `width` using repeats of `pad`.
@@ -472,7 +910,7 @@ impl TextDiagram {
 
 impl fmt::Display for TextDiagram {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (i, line) in self.lines.iter().enumerate() {
+        for (i, line) in self.lines().iter().enumerate() {
             if i > 0 {
                 f.write_str("\n")?;
             }
@@ -553,6 +991,14 @@ fn choice_items_to_text_diagram(default: usize, items: &[Node], opts: &Options) 
         .map(|item| node_to_text_diagram(item, opts).expand(1, 1, 0, 0, opts))
         .collect();
     let max_item_width = item_tds.iter().map(TextDiagram::width).max().unwrap_or(0);
+    let separator_td = TextDiagram::new(
+        0,
+        0,
+        vec![format!(
+            "{line_vertical}{}{line_vertical}",
+            repeat_char(' ', max_item_width)
+        )],
+    );
     let mut diagram_td = TextDiagram::new(0, 0, Vec::new());
 
     for (item_num, item_td) in item_tds.into_iter().enumerate() {
@@ -616,16 +1062,10 @@ fn choice_items_to_text_diagram(default: usize, items: &[Node], opts: &Options) 
             left_joint_td
                 .append_right(&item_td, "", opts)
                 .append_right(&right_joint_td, "", opts);
-        let separator = if has_separator {
-            let max_w = diagram_td.width.max(item_td.width);
-            vec![format!(
-                "{line_vertical}{}{line_vertical}",
-                repeat_char(' ', max_w.saturating_sub(2))
-            )]
-        } else {
-            Vec::new()
-        };
-        diagram_td = diagram_td.append_below(&item_td, &separator, move_entry, move_exit, opts);
+        if has_separator {
+            diagram_td = diagram_td.append_below(&separator_td, &[], false, false, opts);
+        }
+        diagram_td = diagram_td.append_below(&item_td, &[], move_entry, move_exit, opts);
     }
 
     diagram_td
@@ -806,14 +1246,11 @@ pub(crate) fn node_to_text_diagram(node: &Node, opts: &Options) -> TextDiagram {
 
                 let mut part_td = TextDiagram::new(0, 0, Vec::new());
                 if item_num < item_tds.len() - 1 {
-                    let mut lines: Vec<String> = Vec::new();
-                    lines.push(repeat_char(p.line, item_td.width));
-                    push_n(
-                        &mut lines,
-                        repeat_char(' ', item_td.width),
-                        diagram_td.exit as isize - 1 - item_td.entry as isize,
-                    );
-                    let soil_segment = TextDiagram::new(0, 0, lines);
+                    let gap =
+                        (diagram_td.exit as isize - 1 - item_td.entry as isize).max(0) as usize;
+                    let soil_segment =
+                        TextDiagram::new(0, 0, vec![repeat_char(p.line, item_td.width)])
+                            .expand(0, 0, 0, gap, opts);
                     part_td = part_td.append_below(&soil_segment, &[], false, false, opts);
                 }
                 part_td = part_td.append_below(item_td, &[], true, true, opts);
@@ -1024,26 +1461,20 @@ pub(crate) fn node_to_text_diagram(node: &Node, opts: &Options) -> TextDiagram {
 
                 let mut part_td = TextDiagram::new(0, 0, Vec::new());
                 if item_num < item_tds.len() - 1 {
-                    let mut lines: Vec<String> = Vec::new();
-                    lines.push(repeat_char(p.line, item_td.width));
-                    push_n(
-                        &mut lines,
-                        repeat_char(' ', item_td.width),
-                        soil_to_baseline as isize - item_td.entry as isize,
-                    );
-                    let soil_segment = TextDiagram::new(0, 0, lines);
+                    let gap = (soil_to_baseline as isize - item_td.entry as isize).max(0) as usize;
+                    let soil_segment =
+                        TextDiagram::new(0, 0, vec![repeat_char(p.line, item_td.width)])
+                            .expand(0, 0, 0, gap, opts);
                     part_td = part_td.append_below(&soil_segment, &[], false, false, opts);
                 }
                 part_td = part_td.append_below(item_td, &[], true, true, opts);
                 if item_num > 0 {
-                    let mut lines: Vec<String> = Vec::new();
-                    push_n(
-                        &mut lines,
-                        repeat_char(' ', item_td.width),
-                        baseline_to_suil - (item_td.height as isize - item_td.entry as isize) + 1,
-                    );
-                    lines.push(repeat_char(p.line, item_td.width));
-                    let suil_segment = TextDiagram::new(0, 0, lines);
+                    let gap =
+                        (baseline_to_suil - (item_td.height as isize - item_td.entry as isize) + 1)
+                            .max(0) as usize;
+                    let suil_segment =
+                        TextDiagram::new(0, 0, vec![repeat_char(p.line, item_td.width)])
+                            .expand(0, 0, gap, 0, opts);
                     part_td = part_td.append_below(&suil_segment, &[], false, false, opts);
                 }
                 diagram_td = diagram_td.append_right(&part_td, "", opts);
@@ -1150,13 +1581,7 @@ pub(crate) fn node_to_text_diagram(node: &Node, opts: &Options) -> TextDiagram {
                     let (left_gap, right_gap) =
                         gaps(diagram_td.width, label_td.width, opts.internal_alignment)
                             .expect("valid gaps");
-                    let lefts = vec![repeat_char(' ', left_gap); label_td.height];
-                    let rights = vec![repeat_char(' ', right_gap); label_td.height];
-                    let enclosed =
-                        enclose_lines(&label_td.lines, &lefts, &rights).expect("matching lengths");
-                    label_td = label_td
-                        .alter(None, None, Some(enclosed))
-                        .expect("valid label_td");
+                    label_td = label_td.pad_horizontal(left_gap, right_gap);
                 } else if diagram_td.width < label_td.width {
                     diagram_td = diagram_td
                         .expand_width(label_td.width, opts)

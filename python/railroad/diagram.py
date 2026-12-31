@@ -307,10 +307,8 @@ class OptionalSequence(DiagramMultiContainer):
             if itemNum < len(itemTDs) - 1:
                 # All items except the rightmost have a segment of the skip-over-items line at the top,
                 # followed by enough blank lines to push their entry down to the previous item's exit:
-                lines = []
-                lines += [line * itemTD.width]
-                lines += [" " * itemTD.width] * (diagramTD.exit - 1 - itemTD.entry)
-                SOILSegment = TextDiagram(0, 0, lines)
+                gap = max(0, diagramTD.exit - 1 - itemTD.entry)
+                SOILSegment = TextDiagram(0, 0, [line * itemTD.width]).expand(0, 0, 0, gap, options=opts)
                 partTD = partTD.appendBelow(SOILSegment, [], options=opts)
             partTD = partTD.appendBelow(itemTD, [], moveEntry=True, moveExit=True, options=opts)
             if itemNum > 0:
@@ -425,6 +423,7 @@ class Choice(DiagramMultiContainer):
         for item in self.items:
             itemTDs.append(item.toTextDiagram(opts).expand(1, 1, 0, 0, options=opts))
         max_item_width = max([i.width for i in itemTDs])
+        separatorTD = TextDiagram(0, 0, [line_vertical + (" " * max_item_width) + line_vertical])
         diagramTD = TextDiagram(0, 0, [])
         # Format the choice collection.
         for itemNum, itemTD in enumerate(itemTDs):
@@ -480,8 +479,9 @@ class Choice(DiagramMultiContainer):
             leftJointTD = TextDiagram(itemTD.entry, itemTD.entry, leftLines)
             rightJointTD = TextDiagram(itemTD.exit, itemTD.exit, rightLines)
             itemTD = leftJointTD.appendRight(itemTD, "").appendRight(rightJointTD, "")
-            separator = [line_vertical + (" " * (TextDiagram._maxWidth(diagramTD, itemTD) - 2)) + line_vertical] if hasSeparator else []
-            diagramTD = diagramTD.appendBelow(itemTD, separator, moveEntry=moveEntry, moveExit=moveExit, options=opts)
+            if hasSeparator:
+                diagramTD = diagramTD.appendBelow(separatorTD, [], options=opts)
+            diagramTD = diagramTD.appendBelow(itemTD, [], moveEntry=moveEntry, moveExit=moveExit, options=opts)
         return diagramTD
 
 
@@ -571,19 +571,15 @@ class HorizontalChoice(DiagramMultiContainer):
             if itemNum < len(itemTDs) - 1:
                 # All items except the rightmost start with a segment of the skip-over-items line at the top.
                 # followed by enough blank lines to push their entry down to the previous item's exit:
-                lines = []
-                lines += [line * itemTD.width]
-                lines += [" " * itemTD.width] * (SOILToBaseline - itemTD.entry)
-                SOILSegment = TextDiagram(0, 0, lines)
+                gap = max(0, SOILToBaseline - itemTD.entry)
+                SOILSegment = TextDiagram(0, 0, [line * itemTD.width]).expand(0, 0, 0, gap, options=opts)
                 partTD = partTD.appendBelow(SOILSegment, [], options=opts)
             partTD = partTD.appendBelow(itemTD, [], moveEntry=True, moveExit=True, options=opts)
             if itemNum > 0:
                 # All items except the leftmost end with enough blank lines to pad down to the skip-under-items
                 # line, followed by a segment of the skip-under-items line:
-                lines = []
-                lines += [" " * itemTD.width] * (baselineToSUIL - (itemTD.height - itemTD.entry) + 1)
-                lines += [line * itemTD.width]
-                SUILSegment = TextDiagram(0, 0, lines)
+                gap = max(0, baselineToSUIL - (itemTD.height - itemTD.entry) + 1)
+                SUILSegment = TextDiagram(0, 0, [line * itemTD.width]).expand(0, 0, gap, 0, options=opts)
                 partTD = partTD.appendBelow(SUILSegment, [], options=opts)
             diagramTD = diagramTD.appendRight(partTD, "")
             if itemNum < len(itemTDs) - 1:
@@ -704,13 +700,7 @@ class Group(DiagramItem):
             labelTD = self.label.toTextDiagram(opts)
             if labelTD.width < diagramTD.width:
                 leftGap, rightGap = TextDiagram._gaps(diagramTD.width, labelTD.width, options=opts)
-                labelTD = labelTD.alter(
-                    lines=TextDiagram._encloseLines(
-                        labelTD.lines,
-                        [" " * leftGap] * labelTD.height,
-                        [" " * rightGap] * labelTD.height,
-                    )
-                )
+                labelTD = labelTD._padHorizontal(leftGap, rightGap)
             elif diagramTD.width < labelTD.width:
                 diagramTD = diagramTD.expandWidth(labelTD.width, options=opts)
             diagramTD = labelTD.appendBelow(diagramTD, [], moveEntry=True, moveExit=True, options=opts).expand(0, 0, 1, 0)

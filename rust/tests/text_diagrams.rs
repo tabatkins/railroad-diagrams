@@ -89,6 +89,148 @@ fn pad_left_and_pad_right() {
 }
 
 #[test]
+fn lazy_composition_edge_cases_and_deep_chains() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<TextDiagram>();
+
+    let opts = Options::default();
+    let empty = TextDiagram::new(0, 0, Vec::new());
+    for zero in [
+        empty.expand(5, 5, 0, 0, &opts),
+        empty.expand_width(5, &opts).unwrap(),
+        empty.center(5, '.').unwrap(),
+        empty.append_right(&empty, "-", &opts),
+    ] {
+        assert_eq!((zero.width(), zero.height()), (0, 0));
+        assert!(zero.lines().is_empty());
+    }
+
+    let padded_empty = empty.expand(2, 3, 1, 0, &opts);
+    assert_eq!((padded_empty.width(), padded_empty.height()), (5, 1));
+    assert_eq!(padded_empty.lines(), &["     "]);
+    assert_eq!(
+        empty
+            .append_right(&TextDiagram::new(0, 0, vec!["ab".into()]), "-", &opts)
+            .lines(),
+        &["-ab"]
+    );
+    assert_eq!(
+        empty
+            .append_below(&empty, &["abc".into()], false, false, &opts)
+            .lines(),
+        &["abc"]
+    );
+    assert_eq!(
+        TextDiagram::new(0, 0, vec![String::new(), String::new()]).lines(),
+        &["", ""]
+    );
+    assert_eq!(
+        TextDiagram::new(0, 0, vec!["ab".into()])
+            .expand(0, 0, 0, 2, &opts)
+            .lines(),
+        &["ab", "  ", "  "]
+    );
+    assert_eq!(
+        TextDiagram::new(0, 1, vec!["a".into()])
+            .append_right(&TextDiagram::new(1, 1, vec!["b".into()]), "-", &opts)
+            .lines(),
+        &["a b"]
+    );
+    assert_eq!(
+        TextDiagram::new(0, 1, vec!["a".into()])
+            .append_right(&TextDiagram::new(0, 0, vec!["b".into()]), "-", &opts)
+            .lines(),
+        &["a  ", " -b"]
+    );
+    assert_eq!(
+        TextDiagram::new(0, 1, vec!["a".into()])
+            .expand(1, 1, 0, 0, &opts)
+            .lines(),
+        &["─a "]
+    );
+    assert_eq!(
+        TextDiagram::roundrect(&empty, false, &opts).lines(),
+        &[" ╭──╮ ", "─┼──┼─"]
+    );
+    assert_eq!(
+        TextDiagram::roundrect(&TextDiagram::new(0, 0, vec!["a".into()]), false, &opts).lines(),
+        &[" ╭───╮ ", "─┼─a─┼─", " ╰───╯ "]
+    );
+    assert_eq!(
+        TextDiagram::new(0, 0, vec!["ab".into()])
+            .append_below(
+                &TextDiagram::new(0, 0, vec!["cd".into()]),
+                &["x".into()],
+                false,
+                false,
+                &opts,
+            )
+            .lines(),
+        &["ab", "x ", "cd"]
+    );
+    assert_eq!(
+        TextDiagram::new(0, 0, vec!["ab".into()])
+            .center(6, ' ')
+            .unwrap()
+            .lines(),
+        &["  ab  "]
+    );
+    assert_eq!(
+        TextDiagram::new(0, 0, vec!["ab".into(), "cd".into()])
+            .center(5, '.')
+            .unwrap()
+            .lines(),
+        &[".ab..", ".cd.."]
+    );
+    assert!(
+        std::panic::catch_unwind(|| {
+            TextDiagram::new(0, 0, vec!["ab".into()]).append_below(
+                &TextDiagram::new(0, 0, vec!["cd".into()]),
+                &["xyz".into()],
+                false,
+                false,
+                &opts,
+            )
+        })
+        .is_err()
+    );
+    assert!(
+        TextDiagram::new(0, 0, vec!["ab".into()])
+            .alter(Some(2), None, None)
+            .is_err()
+    );
+
+    // PartialEq and Debug compare/display rendered lines regardless of composition tree.
+    let composed = TextDiagram::new(0, 0, vec!["a".into()]).append_right(
+        &TextDiagram::new(0, 0, vec!["b".into()]),
+        "-",
+        &opts,
+    );
+    let direct = TextDiagram::new(0, 0, vec!["a-b".into()]);
+    assert_eq!(composed, direct);
+    assert_eq!(format!("{composed:?}"), format!("{direct:?}"));
+
+    // Deep append_below/append_right chains materialize and drop iteratively without overflowing.
+    let unit = TextDiagram::new(0, 0, vec!["a".into()]);
+    let mut tall = unit.clone();
+    let mut wide = unit.clone();
+    let mut unrendered = unit.clone();
+    let count = 100_000;
+    for _ in 1..count {
+        tall = tall.append_below(&unit, &[], false, false, &opts);
+        wide = wide.append_right(&unit, "", &opts);
+        unrendered = unrendered.append_below(&unit, &[], false, false, &opts);
+    }
+    drop(unrendered);
+    assert_eq!(tall.lines().len(), count);
+    assert_eq!(
+        (tall.lines()[0].as_str(), tall.lines()[count - 1].as_str()),
+        ("a", "a")
+    );
+    assert_eq!(wide.lines(), &["a".repeat(count)]);
+}
+
+#[test]
 fn html_escaping_all_occurrences() {
     let d = diagram(["<a & b> \"q\" 's' <c & d>"]);
     let escaped = d.to_text_with(&Options::default().with_escape_html(true));

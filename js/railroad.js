@@ -722,12 +722,8 @@ export class OptionalSequence extends DiagramMultiContainer {
 			if(itemNum < itemTDs.length - 1) {
 				// All items except the rightmost have a segment of the skip-over-items line at the top,
 				// followed by enough blank lines to push their entry down to the previous item's exit
-				lines = [];
-				lines.push(line.repeat(itemTD.width));
-				for(i = 0; i < (diagramTD.exit - 1 - itemTD.entry); i++) {
-					lines.push(" ".repeat(itemTD.width));
-				}
-				var SOILSegment = new TextDiagram(0, 0, lines);
+				var soilGap = Math.max(0, diagramTD.exit - 1 - itemTD.entry);
+				var SOILSegment = new TextDiagram(0, 0, [line.repeat(itemTD.width)]).expand(0, 0, 0, soilGap, opts);
 				partTD = partTD.appendBelow(SOILSegment, [], false, false, opts);
 			}
 			partTD = partTD.appendBelow(itemTD, [], true, true, opts);
@@ -855,6 +851,7 @@ export class Choice extends DiagramMultiContainer {
 			itemTDs.push(item.toTextDiagram(opts).expand(1, 1, 0, 0, opts));
 		}
 		var max_item_width = max(itemTDs, itemTD => itemTD.width);
+		var separatorTD = new TextDiagram(0, 0, [line_vertical + " ".repeat(max_item_width) + line_vertical]);
 		var diagramTD = new TextDiagram(0, 0, []);
 		// Format the choice collection.
 		for(var [itemNum, itemTD] of enumerate(itemTDs)) {
@@ -925,8 +922,10 @@ export class Choice extends DiagramMultiContainer {
 			var leftJointTD = new TextDiagram(itemTD.entry, itemTD.entry, leftLines);
 			var rightJointTD = new TextDiagram(itemTD.exit, itemTD.exit, rightLines);
 			itemTD = leftJointTD.appendRight(itemTD, "").appendRight(rightJointTD, "");
-			var separator = hasSeparator ? [line_vertical + (" ".repeat(TextDiagram._maxWidth(diagramTD, itemTD) - 2)) + line_vertical] : [];
-			diagramTD = diagramTD.appendBelow(itemTD, separator, moveEntry, moveExit, opts);
+			if(hasSeparator) {
+				diagramTD = diagramTD.appendBelow(separatorTD, [], false, false, opts);
+			}
+			diagramTD = diagramTD.appendBelow(itemTD, [], moveEntry, moveExit, opts);
 		}
 		return diagramTD;
 	}
@@ -997,24 +996,16 @@ export class HorizontalChoice extends DiagramMultiContainer {
 			if(itemNum < itemTDs.length - 1) {
 				// All items except the rightmost start with a segment of the skip-over-items line at the top.
 				// followed by enough blank lines to push their entry down to the previous item's exit
-				lines = [];
-				lines.push(line.repeat(itemTD.width));
-				for(i = 0; i < (SOILToBaseline - itemTD.entry); i++) {
-					lines.push(" ".repeat(itemTD.width));
-				}
-				var SOILSegment = new TextDiagram(0, 0, lines);
+				var soilGap = Math.max(0, SOILToBaseline - itemTD.entry);
+				var SOILSegment = new TextDiagram(0, 0, [line.repeat(itemTD.width)]).expand(0, 0, 0, soilGap, opts);
 				partTD = partTD.appendBelow(SOILSegment, [], false, false, opts);
 			}
 			partTD = partTD.appendBelow(itemTD, [], true, true, opts);
 			if(itemNum > 0) {
 				// All items except the leftmost end with enough blank lines to pad down to the skip-under-items
 				// line, followed by a segment of the skip-under-items line
-				lines = [];
-				for(i = 0; i < (baselineToSUIL - (itemTD.height - itemTD.entry) + 1); i++) {
-					lines.push(" ".repeat(itemTD.width));
-				}
-				lines.push(line.repeat(itemTD.width));
-				var SUILSegment = new TextDiagram(0, 0, lines);
+				var suilGap = Math.max(0, baselineToSUIL - (itemTD.height - itemTD.entry) + 1);
+				var SUILSegment = new TextDiagram(0, 0, [line.repeat(itemTD.width)]).expand(0, 0, suilGap, 0, opts);
 				partTD = partTD.appendBelow(SUILSegment, [], false, false, opts);
 			}
 			diagramTD = diagramTD.appendRight(partTD, "");
@@ -1219,9 +1210,7 @@ export class Group extends DiagramItem {
 			var labelTD = this.label.toTextDiagram(opts);
 			if(labelTD.width < diagramTD.width) {
 				var [leftGap, rightGap] = TextDiagram._gaps(diagramTD.width, labelTD.width, undefined, opts);
-				var lefts = Array(labelTD.height).fill(" ".repeat(leftGap));
-				var rights = Array(labelTD.height).fill(" ".repeat(rightGap));
-				labelTD = labelTD.alter({lines: TextDiagram._encloseLines(labelTD.lines, lefts, rights)});
+				labelTD = labelTD._padHorizontal(leftGap, rightGap);
 			} else if(diagramTD.width < labelTD.width) {
 				diagramTD = diagramTD.expandWidth(labelTD.width, opts);
 			}
@@ -2154,6 +2143,17 @@ function renderSvg(diagram, [paddingt, paddingr, paddingb, paddingl], opts) {
 	return svg;
 }
 
+const TEXT_NODE_LINES = 0;
+const TEXT_NODE_FILL = 1;
+const TEXT_NODE_COMPOSITE = 2;
+const TEXT_EMPTY_NODE = { k: TEXT_NODE_LINES, lines: [] };
+
+function composeTextNodes(children) {
+	if(children.length === 0) return TEXT_EMPTY_NODE;
+	if(children.length === 3 && children[0] === 0 && children[1] === 0) return children[2];
+	return { k: TEXT_NODE_COMPOSITE, children };
+}
+
 export class TextDiagram {
 	constructor(entry, exit, lines) {
 		// entry: The entry line for this diagram-part.
@@ -2162,21 +2162,120 @@ export class TextDiagram {
 		this.exit = exit;
 		// height: The height of this diagram-part, in lines.
 		this.height = lines.length;
-		// lines[]: The visual data of this diagram-part.  Each line must be the same length.
-		this.lines = Array.from(lines);
 		// width: The width of this diagram-part, in character cells.
 		this.width = lines.length > 0 ? lines[0].length : 0;
-		if(entry > lines.length) {
+		const copied = Array.from(lines);
+		this._node = TEXT_EMPTY_NODE;
+		// Populate _lines during validation so _dump() can display invalid inputs.
+		this._lines = copied;
+		if(entry > copied.length) {
 			throw new Error("Entry is not within diagram vertically:\n" + this._dump(false));
 		}
-		if(exit > lines.length) {
+		if(exit > copied.length) {
 			throw new Error("Exit is not within diagram vertically:\n" + this._dump(false));
 		}
-		for(var i=0; i < lines.length; i++) {
-			if(lines[0].length != lines[i].length) {
+		for(var i=0; i < copied.length; i++) {
+			if(copied[0].length != copied[i].length) {
 				throw new Error("Diagram data is not rectangular:\n" + this._dump(false));
 			}
 		}
+		this._node = (this.height > 0 && this.width > 0) ? { k: TEXT_NODE_LINES, lines: copied } : TEXT_EMPTY_NODE;
+		this._lines = null;
+	}
+	static _fromNode(entry, exit, width, height, node) {
+		const td = Object.create(this.prototype);
+		td.entry = entry;
+		td.exit = exit;
+		td.height = height;
+		td.width = height > 0 ? width : 0;
+		td._node = (height > 0 && width > 0) ? node : TEXT_EMPTY_NODE;
+		td._lines = null;
+		if(entry > height) {
+			throw new Error("Entry is not within diagram vertically:\n" + td._dump(false));
+		}
+		if(exit > height) {
+			throw new Error("Exit is not within diagram vertically:\n" + td._dump(false));
+		}
+		return td;
+	}
+	_asNode() {
+		if(this._lines !== null) {
+			return { k: TEXT_NODE_LINES, lines: Array.from(this._lines) };
+		}
+		return this._node;
+	}
+	get lines() {
+		if(this._lines === null) {
+			this._lines = this._renderLines();
+			this._node = TEXT_EMPTY_NODE;
+		}
+		return this._lines;
+	}
+	set lines(value) {
+		this._lines = value;
+		this._node = TEXT_EMPTY_NODE;
+	}
+	_renderLines() {
+		const height = this.height;
+		if(height === 0) return [];
+		const width = this.width;
+		if(width === 0) return new Array(height).fill("");
+		const node = this._node;
+		if(node.k === TEXT_NODE_LINES && node.lines.length === height && node.lines[0].length === width) {
+			return Array.from(node.lines);
+		}
+		// Every composite stores disjoint children as flat (x, y, node) triples in
+		// left-to-right order per row, so an iterative pre-order walk emits spans
+		// in strictly increasing x order.
+		const rows = new Array(height);
+		for(let r = 0; r < height; r++) rows[r] = [];
+		const stack = [0, 0, node];
+		while(stack.length > 0) {
+			const cur = stack.pop();
+			const oy = stack.pop();
+			const ox = stack.pop();
+			if(cur.k === TEXT_NODE_LINES) {
+				const lines = cur.lines;
+				for(let dy = 0; dy < lines.length; dy++) {
+					const line = lines[dy];
+					if(line.length > 0) rows[oy + dy].push(ox, line, 1);
+				}
+			} else if(cur.k === TEXT_NODE_FILL) {
+				const { unit, count, height: fillHeight } = cur;
+				for(let dy = 0; dy < fillHeight; dy++) {
+					rows[oy + dy].push(ox, unit, count);
+				}
+			} else {
+				const children = cur.children;
+				for(let i = children.length - 3; i >= 0; i -= 3) {
+					stack.push(ox + children[i], oy + children[i + 1], children[i + 2]);
+				}
+			}
+		}
+		let blank = null;
+		const out = new Array(height);
+		for(let r = 0; r < height; r++) {
+			const spans = rows[r];
+			if(spans.length === 0) {
+				if(blank === null) blank = " ".repeat(width);
+				out[r] = blank;
+				continue;
+			}
+			const parts = [];
+			let cursor = 0;
+			for(let j = 0; j < spans.length; j += 3) {
+				const x = spans[j];
+				const text = spans[j + 1];
+				const repeat = spans[j + 2];
+				if(x > cursor) parts.push(" ".repeat(x - cursor));
+				const chunk = repeat === 1 ? text : text.repeat(repeat);
+				parts.push(chunk);
+				cursor = x + chunk.length;
+			}
+			if(cursor < width) parts.push(" ".repeat(width - cursor));
+			out[r] = parts.join("");
+		}
+		return out;
 	}
 	toString() {
 		return this.lines.join("\n")+"\n";
@@ -2187,8 +2286,10 @@ export class TextDiagram {
 		*/
 		var newEntry = entry ?? this.entry;
 		var newExit = exit ?? this.exit;
-		var newLines = lines ?? this.lines;
-		return new TextDiagram(newEntry, newExit, Array.from(newLines));
+		if(lines != null) {
+			return new this.constructor(newEntry, newExit, Array.from(lines));
+		}
+		return this.constructor._fromNode(newEntry, newExit, this.width, this.height, this._asNode());
 	}
 	appendBelow(item, linesBetween, moveEntry=false, moveExit=false, options) {
 		/*
@@ -2198,14 +2299,29 @@ export class TextDiagram {
 		*/
 		const opts = resolveOptions(options);
 		var newWidth = Math.max(this.width, item.width);
-		var item1 = this.expandWidth(newWidth, opts);
-		var item2 = item.expandWidth(newWidth, opts);
-		var linesBetween = linesBetween.map(x=>TextDiagram._padR(x, newWidth, " "));
-		var newLines = [...item1.lines, ...linesBetween, ...item2.lines];
-
-		var newEntry = moveEntry ? this.height + linesBetween.length + item.entry : this.entry;
-		var newExit = moveExit ? this.height + linesBetween.length + item.exit : this.exit;
-		return new TextDiagram(newEntry, newExit, newLines);
+		var item1 = this.width === newWidth ? this : this.expandWidth(newWidth, opts);
+		var item2 = item.width === newWidth ? item : item.expandWidth(newWidth, opts);
+		const children = [];
+		if(item1.height > 0 && item1.width > 0) {
+			children.push(0, 0, item1._asNode());
+		}
+		for(let i = 0; i < linesBetween.length; i++) {
+			const between = linesBetween[i];
+			if(between.length > newWidth) {
+				TextDiagram._padR(between, newWidth, " ");
+			}
+			if(between.length > 0) {
+				children.push(0, this.height + i, { k: TEXT_NODE_LINES, lines: [between] });
+			}
+		}
+		const item2Top = this.height + linesBetween.length;
+		if(item2.height > 0 && item2.width > 0) {
+			children.push(0, item2Top, item2._asNode());
+		}
+		var newHeight = item2Top + item.height;
+		var newEntry = moveEntry ? item2Top + item.entry : this.entry;
+		var newExit = moveExit ? item2Top + item.exit : this.exit;
+		return this.constructor._fromNode(newEntry, newExit, newWidth, newHeight, composeTextNodes(children));
 	}
 	appendRight(item, charsBetween) {
 		/*
@@ -2216,19 +2332,21 @@ export class TextDiagram {
 		var joinLine = Math.max(this.exit, item.entry);
 		var newHeight = Math.max(this.height - this.exit, item.height - item.entry) + joinLine;
 		var leftTopAdd = joinLine - this.exit;
-		var leftBotAdd = newHeight - this.height - leftTopAdd;
 		var rightTopAdd = joinLine - item.entry;
-		var rightBotAdd = newHeight - item.height - rightTopAdd;
-		var left = this.expand(0, 0, leftTopAdd, leftBotAdd);
-		var right = item.expand(0, 0, rightTopAdd, rightBotAdd);
-		var newLines = [];
-		for(var i = 0; i < newHeight; i++) {
-			var sep = i != joinLine ? " ".repeat(charsBetween.length) : charsBetween;
-			newLines.push((left.lines[i] + sep + right.lines[i]));
+		var sepLen = charsBetween.length;
+		const children = [];
+		if(this.height > 0 && this.width > 0) {
+			children.push(0, leftTopAdd, this._asNode());
+		}
+		if(sepLen > 0 && joinLine >= 0 && joinLine < newHeight) {
+			children.push(this.width, joinLine, { k: TEXT_NODE_LINES, lines: [charsBetween] });
+		}
+		if(item.height > 0 && item.width > 0) {
+			children.push(this.width + sepLen, rightTopAdd, item._asNode());
 		}
 		var newEntry = this.entry + leftTopAdd;
 		var newExit = item.exit + rightTopAdd;
-		return new TextDiagram(newEntry, newExit, newLines);
+		return this.constructor._fromNode(newEntry, newExit, this.width + sepLen + item.width, newHeight, composeTextNodes(children));
 	}
 	expandWidth(newWidth, options) {
 		if(newWidth < this.width) {
@@ -2238,17 +2356,7 @@ export class TextDiagram {
 			return this.copy();
 		}
 		var [leftGap, rightGap] = TextDiagram._gaps(newWidth, this.width, undefined, options);
-		var [line] = TextDiagram._getParts(["line"], options);
-		var lefts = [];
-		var rights = [];
-		for(var i = 0; i < this.height; i++) {
-			var leftChar = (this.entry == i) ? line : " ";
-			var rightChar = (this.exit == i) ? line : " ";
-			lefts.push(leftChar.repeat(leftGap));
-			rights.push(rightChar.repeat(rightGap));
-		}
-		return this.alter({lines:TextDiagram._encloseLines(this.lines, lefts, rights)});
-
+		return this.expand(leftGap, rightGap, 0, 0, options);
 	}
 	expandHeight(newHeight) {
 		if(newHeight < this.height) {
@@ -2257,18 +2365,9 @@ export class TextDiagram {
 		if(newHeight == this.height) {
 			return this.copy();
 		}
-		var [topGap, bottomGap] = TextDiagram._gaps(newHeight, this.height, "center");
-		var newLines = [];
-		for(var i = 0; i < topGap; i++) {
-			newLines.push(" ".repeat(this.width));
-		}
-		for(const line of this.lines) {
-			newLines.push(line);
-		}
-		for(var i = 0; i < bottomGap; i++) {
-			newLines.push(" ".repeat(this.width));
-		}
-		return new TextDiagram(this.entry+topGap, this.exit+topGap, newLines);
+		var [topGap] = TextDiagram._gaps(newHeight, this.height, "center");
+		const children = (this.height > 0 && this.width > 0) ? [0, topGap, this._asNode()] : [];
+		return this.constructor._fromNode(this.entry + topGap, this.exit + topGap, this.width, newHeight, composeTextNodes(children));
 	}
 	center(width, pad) {
 		/*
@@ -2281,19 +2380,35 @@ export class TextDiagram {
 			return this.copy();
 		}
 		var [leftGap, rightGap] = TextDiagram._gaps(width, this.width, "center");
-		var lefts = [];
-		var rights = [];
-		for (var i = 0; i < this.height; i++) {
-			lefts.push(pad.repeat(leftGap));
-			rights.push(pad.repeat(rightGap));
+		if(this.height === 0) {
+			return this.constructor._fromNode(this.entry, this.exit, 0, 0, TEXT_EMPTY_NODE);
 		}
-		return this.alter({lines:TextDiagram._encloseLines(this.lines, lefts, rights)});
+		const leftWidth = leftGap * pad.length;
+		const rightWidth = rightGap * pad.length;
+		const children = [];
+		if(leftWidth > 0 && pad !== " ") {
+			children.push(0, 0, { k: TEXT_NODE_FILL, unit: pad, count: leftGap, height: this.height });
+		}
+		if(this.width > 0) {
+			children.push(leftWidth, 0, this._asNode());
+		}
+		if(rightWidth > 0 && pad !== " ") {
+			children.push(leftWidth + this.width, 0, { k: TEXT_NODE_FILL, unit: pad, count: rightGap, height: this.height });
+		}
+		return this.constructor._fromNode(this.entry, this.exit, leftWidth + this.width + rightWidth, this.height, composeTextNodes(children));
+	}
+	_padHorizontal(left, right) {
+		if(this.height === 0) {
+			return this.constructor._fromNode(this.entry, this.exit, 0, 0, TEXT_EMPTY_NODE);
+		}
+		const children = this.width > 0 ? [left, 0, this._asNode()] : [];
+		return this.constructor._fromNode(this.entry, this.exit, left + this.width + right, this.height, composeTextNodes(children));
 	}
 	copy() {
 		/*
 		Create and return a new TextDiagram by copying this instance's data.
 		*/
-		return new TextDiagram(this.entry, this.exit, Array.from(this.lines));
+		return this.constructor._fromNode(this.entry, this.exit, this.width, this.height, this._asNode());
 	}
 	expand(left, right, top, bottom, options) {
 		/*
@@ -2305,20 +2420,20 @@ export class TextDiagram {
 		if(left + right + top + bottom === 0) {
 			return this.copy();
 		}
-		var [line] = TextDiagram._getParts(["line"], options);
-		var newLines = [];
-		for(var i = 0; i < top; i++) {
-			newLines.push(" ".repeat(this.width + left + right));
+		const newHeight = top + this.height + bottom;
+		const newWidth = this.width + left + right;
+		const children = [];
+		const line = (left > 0 || right > 0) ? TextDiagram._getParts(["line"], options)[0] : " ";
+		if(left > 0 && this.entry >= 0 && this.entry < this.height && line !== " ") {
+			children.push(0, top + this.entry, { k: TEXT_NODE_FILL, unit: line, count: left, height: 1 });
 		}
-		for(i = 0; i < this.height; i++){
-			var leftExpansion = i === this.entry ? line : " ";
-			var rightExpansion = i === this.exit ? line : " ";
-			newLines.push(leftExpansion.repeat(left) + this.lines[i] + rightExpansion.repeat(right));
+		if(this.height > 0 && this.width > 0) {
+			children.push(left, top, this._asNode());
 		}
-		for(i = 0; i < bottom; i++) {
-			newLines.push(" ".repeat(this.width + left + right));
+		if(right > 0 && this.exit >= 0 && this.exit < this.height && line !== " ") {
+			children.push(left + this.width, top + this.exit, { k: TEXT_NODE_FILL, unit: line, count: right, height: 1 });
 		}
-		return new TextDiagram(this.entry + top, this.exit + top, newLines);
+		return this.constructor._fromNode(this.entry + top, this.exit + top, newWidth, newHeight, composeTextNodes(children));
 	}
 	static rect(item, dashed=false, options) {
 		/*
@@ -2459,61 +2574,57 @@ export class TextDiagram {
 		const opts = resolveOptions(options);
 		var lineType = dashed ? "_dashed" : "";
 		var [topLeft, ctrLeft, botLeft, topRight, ctrRight, botRight, topHoriz, botHoriz, line, cross] = TextDiagram._getParts([rectType + "_top_left", rectType + "_left" + lineType, rectType + "_bot_left", rectType + "_top_right", rectType + "_right" + lineType, rectType + "_bot_right", rectType + "_top" + lineType, rectType + "_bot" + lineType, "line", "cross"], opts);
-		var itemWasFormatted = data instanceof TextDiagram;
-		if(itemWasFormatted) {
-			var itemTD = data;
-		} else {
-			itemTD = new TextDiagram(0, 0, [data]);
-		}
-		// Create the rectangle and enclose the item in it.
-		var lines = [];
-		lines.push(topHoriz.repeat(itemTD.width + 2));
-		if(itemWasFormatted) {
-			for(const expandedLine of itemTD.expand(1, 1, 0, 0, opts).lines) {
-				lines.push(expandedLine);
-			}
-		} else {
-			for(var i = 0; i < itemTD.lines.length; i++) {
-				lines.push(" " + itemTD.lines[i] + " ");
-			}
-		}
-		lines.push(botHoriz.repeat(itemTD.width + 2));
-		var entry = itemTD.entry + 1;
-		var exit = itemTD.exit + 1;
 		var leftMaxWidth = TextDiagram._maxWidth(topLeft, ctrLeft, botLeft);
-		var lefts = [];
-		lefts.push(TextDiagram._padR(topLeft, leftMaxWidth, topHoriz));
-		for(i = 1; i < (lines.length - 1); i++) {
-			lefts.push(TextDiagram._padR(ctrLeft, leftMaxWidth, " "));
-		}
-		lefts.push(TextDiagram._padR(botLeft, leftMaxWidth, botHoriz));
-		if(itemWasFormatted) {
-			lefts[entry] = cross;
-		}
 		var rightMaxWidth = TextDiagram._maxWidth(topRight, ctrRight, botRight);
-		var rights = [];
-		rights.push(TextDiagram._padL(topRight, rightMaxWidth, topHoriz));
-		for(i = 1; i < (lines.length - 1); i++) {
-			rights.push(TextDiagram._padL(ctrRight, rightMaxWidth, " "));
+		var leftTop = TextDiagram._padR(topLeft, leftMaxWidth, topHoriz);
+		var leftMid = TextDiagram._padR(ctrLeft, leftMaxWidth, " ");
+		var leftBot = TextDiagram._padR(botLeft, leftMaxWidth, botHoriz);
+		var rightTop = TextDiagram._padL(topRight, rightMaxWidth, topHoriz);
+		var rightMid = TextDiagram._padL(ctrRight, rightMaxWidth, " ");
+		var rightBot = TextDiagram._padL(botRight, rightMaxWidth, botHoriz);
+		if(!(data instanceof TextDiagram)) {
+			const innerWidth = data.length + 2;
+			return new TextDiagram(1, 1, [
+				" " + leftTop + topHoriz.repeat(innerWidth) + rightTop + " ",
+				line + leftMid + " " + data + " " + rightMid + line,
+				" " + leftBot + botHoriz.repeat(innerWidth) + rightBot + " ",
+			]);
 		}
-		rights.push(TextDiagram._padL(botRight, rightMaxWidth, botHoriz));
-		if(itemWasFormatted) {
-			rights[exit] = cross;
+		const innerWidth = data.width + 2;
+		const newHeight = data.height + 2;
+		const entry = data.entry + 1;
+		const exit = data.exit + 1;
+		const innerX = 1 + leftMaxWidth;
+		const rightX = innerX + innerWidth;
+		const children = [1, 0, { k: TEXT_NODE_LINES, lines: [leftTop] }];
+		if(entry > 1) {
+			children.push(1, 1, { k: TEXT_NODE_FILL, unit: leftMid, count: 1, height: entry - 1 });
 		}
-		// Build the entry and exit perimeter.
-		lines = TextDiagram._encloseLines(lines, lefts, rights);
-		lefts = [];
-		for(i = 0; i < lines.length; i++) {
-			lefts.push(" ");
+		children.push(0, entry, { k: TEXT_NODE_LINES, lines: [line + cross] });
+		if(entry < newHeight - 1) {
+			if(newHeight - 2 > entry) {
+				children.push(1, entry + 1, { k: TEXT_NODE_FILL, unit: leftMid, count: 1, height: newHeight - 2 - entry });
+			}
+			children.push(1, newHeight - 1, { k: TEXT_NODE_LINES, lines: [leftBot] });
 		}
-		lefts[entry] = line;
-		rights = [];
-		for(i = 0; i < lines.length; i++) {
-			rights.push(" ");
+		children.push(innerX, 0, { k: TEXT_NODE_FILL, unit: topHoriz, count: innerWidth, height: 1 });
+		if(data.height > 0) {
+			const inner = data.expand(1, 1, 0, 0, opts);
+			children.push(innerX, 1, inner._asNode());
 		}
-		rights[exit] = line;
-		lines = TextDiagram._encloseLines(lines, lefts, rights);
-		return new TextDiagram(entry, exit, lines);
+		children.push(innerX, newHeight - 1, { k: TEXT_NODE_FILL, unit: botHoriz, count: innerWidth, height: 1 });
+		children.push(rightX, 0, { k: TEXT_NODE_LINES, lines: [rightTop] });
+		if(exit > 1) {
+			children.push(rightX, 1, { k: TEXT_NODE_FILL, unit: rightMid, count: 1, height: exit - 1 });
+		}
+		children.push(rightX, exit, { k: TEXT_NODE_LINES, lines: [cross + line] });
+		if(exit < newHeight - 1) {
+			if(newHeight - 2 > exit) {
+				children.push(rightX, exit + 1, { k: TEXT_NODE_FILL, unit: rightMid, count: 1, height: newHeight - 2 - exit });
+			}
+			children.push(rightX, newHeight - 1, { k: TEXT_NODE_LINES, lines: [rightBot] });
+		}
+		return TextDiagram._fromNode(entry, exit, rightX + rightMaxWidth + 1, newHeight, { k: TEXT_NODE_COMPOSITE, children });
 	}
 	static PARTS_UNICODE = PARTS_UNICODE;
 	static PARTS_ASCII = PARTS_ASCII;
