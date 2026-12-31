@@ -83,6 +83,12 @@ npx railroad-diagrams svg -e 'Choice: 0
 npx railroad-diagrams unicode -s kdl -e 'choice 0 { t bar; t baz }'
 ```
 
+Additional CLI flags (see [Options](#options) for details):
+
+* `--allow-style`: emit inline `<style>` elements for node styles (wrapped in `@scope`; trusted diagrams only; sets `ALLOW_STYLE: true`).
+* `--allow-scheme SCHEME`: allow an extra `href` URL scheme without a trailing `:` (repeatable, e.g. `--allow-scheme mailto --allow-scheme tel`; `http` and `https` are always allowed; populates `ALLOWED_SCHEMES`).
+* `--max-text-cells N|none`: set the maximum text diagram size in cells (`width * height`, default `1000000`), or pass `none` to disable the limit (sets `MAX_TEXT_CELLS`).
+
 Parsing Text Syntaxes (DSL & KDL 2.0)
 -------------------------------------
 

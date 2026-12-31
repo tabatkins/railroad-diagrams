@@ -91,6 +91,12 @@ railroad-diagrams svg -e 'Choice: 0
 railroad-diagrams unicode -s kdl -e 'choice 0 { t bar; t baz }'
 ```
 
+Additional CLI flags (see [Options](#options) for details):
+
+* `--allow-style`: emit inline `<style>` elements for node styles (wrapped in `@scope`; trusted diagrams only; sets `allow_style = true`).
+* `--allow-scheme SCHEME`: allow an extra `href` URL scheme without a trailing `:` (repeatable, e.g. `--allow-scheme mailto --allow-scheme tel`; `http` and `https` are always allowed; populates `allowed_schemes`).
+* `--max-text-cells N|none`: set the maximum text diagram size in cells (`width * height`, default `1000000`), or pass `none` to disable the limit (sets `max_text_cells`).
+
 Parsing Text Syntaxes (DSL & KDL 2.0)
 -------------------------------------
 

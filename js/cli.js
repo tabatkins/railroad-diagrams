@@ -1,24 +1,41 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
-import { TextDiagram, parse } from "./index.js";
+import { RailroadOptions, TextDiagram, parse } from "./index.js";
 
 const MODES = new Set(["svg", "standalone", "unicode", "ascii"]);
 const SYNTAXES = new Set(["auto", "dsl", "kdl"]);
 
 function printUsage(stream = process.stderr) {
 	stream.write(
-		"Usage: railroad-diagrams [svg|standalone|unicode|ascii] [-s auto|dsl|kdl] [-e SOURCE]\n" +
+		"Usage: railroad-diagrams [svg|standalone|unicode|ascii] [-s auto|dsl|kdl] [-e SOURCE] [options]\n" +
 			"\n" +
 			"Render a Bikeshed DSL or KDL 2.0 railroad diagram to SVG or text.\n" +
 			"Reads from stdin if -e/--expr is omitted.\n" +
 			"\n" +
 			"Options:\n" +
-			"  -s, --syntax SYNTAX  Input syntax (default: auto).\n" +
-			"  -e, --expr SOURCE    Diagram source string (reads from stdin if omitted).\n" +
-			"  -V, --version        Show version and exit.\n" +
-			"  -h, --help           Show this help message and exit.\n",
+			"  -s, --syntax SYNTAX      Input syntax (default: auto).\n" +
+			"  -e, --expr SOURCE        Diagram source string (reads from stdin if omitted).\n" +
+			"  --allow-style            Emit inline <style> elements for node styles (wrapped in @scope; trusted input only).\n" +
+			"  --allow-scheme SCHEME    Allow an extra href URL scheme without trailing ':' (repeatable; http/https always allowed).\n" +
+			"  --max-text-cells N|none  Maximum text diagram cells (width * height), or 'none' to disable (default: 1000000).\n" +
+			"  -V, --version            Show version and exit.\n" +
+			"  -h, --help               Show this help message and exit.\n",
 	);
+}
+
+function parseMaxTextCells(value) {
+	if (value === "none") {
+		return null;
+	}
+	if (!/^[0-9]+$/.test(value)) {
+		throw new Error(`Invalid --max-text-cells value '${value}'; expected a non-negative integer or 'none'.`);
+	}
+	const parsed = Number(value);
+	if (!Number.isSafeInteger(parsed)) {
+		throw new Error("Invalid --max-text-cells value; value is too large (use 'none' to disable the limit).");
+	}
+	return parsed;
 }
 
 export function runCli(argv = process.argv.slice(2), stdin = null) {
@@ -26,6 +43,9 @@ export function runCli(argv = process.argv.slice(2), stdin = null) {
 	let syntax = "auto";
 	let expr = null;
 	let modeSet = false;
+	let allowStyle = false;
+	const allowedSchemes = [];
+	let maxTextCells;
 
 	for (let i = 0; i < argv.length; i++) {
 		const arg = argv[i];
@@ -49,6 +69,22 @@ export function runCli(argv = process.argv.slice(2), stdin = null) {
 				throw new Error(`${arg} requires a source argument.`);
 			}
 			expr = argv[++i];
+		} else if (arg === "--allow-style") {
+			allowStyle = true;
+		} else if (arg === "--allow-scheme") {
+			if (i + 1 >= argv.length) {
+				throw new Error(`${arg} requires a scheme argument.`);
+			}
+			const scheme = argv[++i];
+			if (scheme === "") {
+				throw new Error("--allow-scheme must not be empty.");
+			}
+			allowedSchemes.push(scheme);
+		} else if (arg === "--max-text-cells") {
+			if (i + 1 >= argv.length) {
+				throw new Error(`${arg} requires an integer or 'none' argument.`);
+			}
+			maxTextCells = parseMaxTextCells(argv[++i]);
 		} else if (!modeSet && MODES.has(arg)) {
 			mode = arg;
 			modeSet = true;
@@ -60,14 +96,19 @@ export function runCli(argv = process.argv.slice(2), stdin = null) {
 	const source = expr !== null ? expr : (stdin !== null ? stdin : fs.readFileSync(0, "utf8"));
 	const diagram = parse(source, syntax);
 
+	const options = new RailroadOptions({
+		TEXT_PARTS: mode === "ascii" ? TextDiagram.PARTS_ASCII : TextDiagram.PARTS_UNICODE,
+		ALLOWED_SCHEMES: allowedSchemes,
+		ALLOW_STYLE: allowStyle,
+		MAX_TEXT_CELLS: maxTextCells,
+	});
+
 	if (mode === "svg") {
-		process.stdout.write(diagram.toString());
+		process.stdout.write(diagram.toString(options));
 	} else if (mode === "standalone") {
-		process.stdout.write(diagram.toStandalone());
-	} else if (mode === "ascii") {
-		process.stdout.write(diagram.toText({ TEXT_PARTS: TextDiagram.PARTS_ASCII }));
-	} else if (mode === "unicode") {
-		process.stdout.write(diagram.toText({ TEXT_PARTS: TextDiagram.PARTS_UNICODE }));
+		process.stdout.write(diagram.toStandalone(undefined, options));
+	} else if (mode === "ascii" || mode === "unicode") {
+		process.stdout.write(diagram.toText(options));
 	}
 	return 0;
 }

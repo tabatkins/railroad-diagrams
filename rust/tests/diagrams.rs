@@ -961,3 +961,184 @@ fn cli_entrypoint_modes() {
         assert!(!stderr.contains("panicked"), "{stderr}");
     }
 }
+
+#[test]
+fn cli_config_flags() {
+    let bin = env!("CARGO_BIN_EXE_railroad-diagrams");
+    let run = |args: &[&str]| Command::new(bin).args(args).output().expect("run CLI");
+
+    let help = run(&["--help"]);
+    assert!(help.status.success());
+    let help_text = String::from_utf8(help.stdout).unwrap();
+    for flag in ["--allow-style", "--allow-scheme", "--max-text-cells"] {
+        assert!(help_text.contains(flag), "missing {flag} in --help");
+    }
+
+    // --allow-style applies to svg and standalone.
+    let styled = "Style: path { stroke: red; }\nT: foo";
+    for mode in ["svg", "standalone"] {
+        let default_out = run(&[mode, "-s", "dsl", "-e", styled]);
+        assert!(default_out.status.success());
+        assert!(
+            !String::from_utf8(default_out.stdout)
+                .unwrap()
+                .contains("stroke: red")
+        );
+
+        let allowed_out = run(&[mode, "-s", "dsl", "--allow-style", "-e", styled]);
+        assert!(allowed_out.status.success());
+        assert!(
+            String::from_utf8(allowed_out.stdout)
+                .unwrap()
+                .contains("@scope {\npath { stroke: red; }\n}")
+        );
+    }
+
+    // --allow-scheme is repeatable and case-insensitive; http/https stay allowed, others stay blocked.
+    // (DSL splits on the first ':', so scheme-bearing hrefs use KDL; still check flag parsing without kdl.)
+    assert!(
+        run(&[
+            "svg",
+            "-s",
+            "dsl",
+            "--allow-scheme",
+            "mailto",
+            "--allow-scheme",
+            "tel",
+            "-e",
+            "T #ok: a",
+        ])
+        .status
+        .success()
+    );
+    #[cfg(feature = "kdl")]
+    {
+        let linked = concat!(
+            "t \"mail\" href=\"mailto:a@example.com\"\n",
+            "t \"call\" href=\"tel:+15550100\"\n",
+            "t \"web\" href=\"https://example.com\"\n",
+            "t \"bad\" href=\"javascript:alert(1)\"",
+        );
+        for mode in ["svg", "standalone"] {
+            let default_out = run(&[mode, "-s", "kdl", "-e", linked]);
+            assert!(default_out.status.success());
+            let default_svg = String::from_utf8(default_out.stdout).unwrap();
+            assert!(default_svg.contains(r#"data-bad-url="mailto:a@example.com""#));
+            assert!(default_svg.contains(r#"data-bad-url="tel:+15550100""#));
+
+            let allowed_out = run(&[
+                mode,
+                "-s",
+                "kdl",
+                "--allow-scheme",
+                "MAILTO",
+                "--allow-scheme",
+                "tel",
+                "-e",
+                linked,
+            ]);
+            assert!(allowed_out.status.success());
+            let allowed_svg = String::from_utf8(allowed_out.stdout).unwrap();
+            assert!(allowed_svg.contains(r#"xlink:href="mailto:a@example.com""#));
+            assert!(allowed_svg.contains(r#"xlink:href="tel:+15550100""#));
+            assert!(allowed_svg.contains(r#"xlink:href="https://example.com""#));
+            assert!(allowed_svg.contains(r#"data-bad-url="javascript:alert(1)""#));
+        }
+    }
+
+    // --max-text-cells enforces exact bounds, treats 0 as 0, and supports 'none' (last wins).
+    let td = diagram(["foo"]).to_text_diagram();
+    let cells = td.width() * td.height();
+    let exact = cells.to_string();
+    let under = (cells - 1).to_string();
+    for mode in ["unicode", "ascii"] {
+        let ok = run(&[
+            mode,
+            "-s",
+            "dsl",
+            "--max-text-cells",
+            &exact,
+            "-e",
+            "T: foo",
+        ]);
+        assert!(ok.status.success());
+        assert!(!ok.stdout.is_empty());
+
+        for limit in [under.as_str(), "0"] {
+            let err = run(&[mode, "-s", "dsl", "--max-text-cells", limit, "-e", "T: foo"]);
+            assert_eq!(err.status.code(), Some(1));
+            assert!(err.stdout.is_empty());
+            assert!(
+                String::from_utf8(err.stderr)
+                    .unwrap()
+                    .contains("max_text_cells")
+            );
+        }
+
+        let overridden = run(&[
+            mode,
+            "-s",
+            "dsl",
+            "--max-text-cells",
+            "0",
+            "--max-text-cells",
+            "none",
+            "-e",
+            "T: foo",
+        ]);
+        assert!(overridden.status.success());
+    }
+
+    let oversized = format!("T: {}\n", "x".repeat(350_000));
+    let mut child = Command::new(bin)
+        .args(["ascii", "-s", "dsl", "--max-text-cells", "none"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn CLI");
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(oversized.as_bytes())
+        .unwrap();
+    let uncapped = child.wait_with_output().unwrap();
+    assert!(uncapped.status.success());
+    assert!(uncapped.stdout.len() > 1_000_000);
+
+    // Invalid and missing flag arguments exit with status 1.
+    for args in [
+        &["svg", "--allow-scheme", "", "-e", "T: foo"][..],
+        &["svg", "--allow-scheme"][..],
+        &["unicode", "--max-text-cells"][..],
+    ] {
+        let out = run(args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert!(!out.stderr.is_empty());
+    }
+    for bad in [
+        "-1",
+        "",
+        "1.5",
+        "+5",
+        "1_000",
+        "1e5",
+        "abc",
+        "None",
+        "\u{0661}\u{0662}",
+    ] {
+        let out = run(&["unicode", "--max-text-cells", bad, "-e", "T: foo"]);
+        assert_eq!(out.status.code(), Some(1), "{bad:?}");
+        assert!(
+            String::from_utf8(out.stderr)
+                .unwrap()
+                .contains("Invalid --max-text-cells"),
+            "{bad:?}"
+        );
+    }
+    let huge = "9".repeat(41);
+    let out = run(&["unicode", "--max-text-cells", &huge, "-e", "T: foo"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8(out.stderr).unwrap().contains("too large"));
+}

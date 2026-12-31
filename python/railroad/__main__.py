@@ -69,6 +69,23 @@ def _getVersion() -> str:
     return f"{version}-{shortHash}"
 
 
+def _parseScheme(value: str) -> str:
+    if not value:
+        raise argparse.ArgumentTypeError("scheme must not be empty.")
+    return value
+
+
+def _parseMaxTextCells(value: str) -> int | None:
+    if value == "none":
+        return None
+    if not (value.isascii() and value.isdigit()):
+        raise argparse.ArgumentTypeError(f"expected a non-negative integer or 'none', got {value!r}.")
+    try:
+        return int(value)
+    except ValueError as err:
+        raise argparse.ArgumentTypeError("value is too large; use 'none' to disable the limit.") from err
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m railroad",
@@ -94,6 +111,26 @@ def main(argv: list[str] | None = None) -> int:
         help="Diagram source string (reads from stdin if omitted).",
     )
     parser.add_argument(
+        "--allow-style",
+        action="store_true",
+        help="Emit inline <style> elements for node styles (wrapped in @scope; trusted input only).",
+    )
+    parser.add_argument(
+        "--allow-scheme",
+        action="append",
+        default=[],
+        metavar="SCHEME",
+        type=_parseScheme,
+        help="Allow an extra href URL scheme without trailing ':' (repeatable; http/https always allowed).",
+    )
+    parser.add_argument(
+        "--max-text-cells",
+        default=railroad.RailroadOptions().MAX_TEXT_CELLS,
+        metavar="N|none",
+        type=_parseMaxTextCells,
+        help="Maximum text diagram cells (width * height), or 'none' to disable (default: 1000000).",
+    )
+    parser.add_argument(
         "-V",
         "--version",
         action="store_true",
@@ -108,20 +145,19 @@ def main(argv: list[str] | None = None) -> int:
     source = args.expr if args.expr is not None else sys.stdin.read()
     diagram = railroad.parse(source, syntax=args.syntax)
 
+    options = railroad.RailroadOptions(
+        TEXT_PARTS=railroad.TextDiagram.PARTS_ASCII if args.mode == "ascii" else railroad.TextDiagram.PARTS_UNICODE,
+        ALLOWED_SCHEMES=set(args.allow_scheme),
+        ALLOW_STYLE=args.allow_style,
+        MAX_TEXT_CELLS=args.max_text_cells,
+    )
+
     if args.mode == "svg":
-        diagram.writeSvg(sys.stdout.write)
+        diagram.writeSvg(sys.stdout.write, options=options)
     elif args.mode == "standalone":
-        diagram.writeStandalone(sys.stdout.write)
-    elif args.mode == "ascii":
-        diagram.writeText(
-            sys.stdout.write,
-            options=railroad.RailroadOptions(TEXT_PARTS=railroad.TextDiagram.PARTS_ASCII),
-        )
-    elif args.mode == "unicode":
-        diagram.writeText(
-            sys.stdout.write,
-            options=railroad.RailroadOptions(TEXT_PARTS=railroad.TextDiagram.PARTS_UNICODE),
-        )
+        diagram.writeStandalone(sys.stdout.write, options=options)
+    elif args.mode in ("ascii", "unicode"):
+        diagram.writeText(sys.stdout.write, options=options)
     return 0
 
 

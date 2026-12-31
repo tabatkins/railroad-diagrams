@@ -883,6 +883,93 @@ class TestSvgRendering(OptionsResetTestCase):
         with self.assertRaises(railroad.ParseError):
             cli_main(["svg", "-e", 'Diagram("foo")'])
 
+    def test_cli_config_flags(self) -> None:
+        def run(argv: list[str], stdin_text: str | None = None) -> str:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                if stdin_text is None:
+                    rc = cli_main(argv)
+                else:
+                    import sys
+
+                    orig_stdin = sys.stdin
+                    try:
+                        sys.stdin = io.StringIO(stdin_text)
+                        rc = cli_main(argv)
+                    finally:
+                        sys.stdin = orig_stdin
+            self.assertEqual(rc, 0)
+            return out.getvalue()
+
+        help_buf = io.StringIO()
+        with contextlib.redirect_stdout(help_buf), self.assertRaises(SystemExit) as help_ctx:
+            cli_main(["--help"])
+        self.assertEqual(help_ctx.exception.code, 0)
+        for flag in ("--allow-style", "--allow-scheme", "--max-text-cells"):
+            self.assertIn(flag, help_buf.getvalue())
+
+        # --allow-style applies to svg and standalone.
+        styled = "Style: path { stroke: red; }\nT: foo"
+        for mode in ("svg", "standalone"):
+            self.assertNotIn("stroke: red", run([mode, "-s", "dsl", "-e", styled]))
+            self.assertIn("@scope {\npath { stroke: red; }\n}", run([mode, "-s", "dsl", "--allow-style", "-e", styled]))
+
+        # --allow-scheme is repeatable and case-insensitive; http/https stay allowed, others stay blocked.
+        linked = (
+            't "mail" href="mailto:a@example.com"\n'
+            't "call" href="tel:+15550100"\n'
+            't "web" href="https://example.com"\n'
+            't "bad" href="javascript:alert(1)"'
+        )
+        for mode in ("svg", "standalone"):
+            default_out = run([mode, "-s", "kdl", "-e", linked])
+            self.assertIn('data-bad-url="mailto:a@example.com"', default_out)
+            self.assertIn('data-bad-url="tel:+15550100"', default_out)
+            allowed_out = run([mode, "-s", "kdl", "--allow-scheme", "MAILTO", "--allow-scheme", "tel", "-e", linked])
+            self.assertIn('xlink:href="mailto:a@example.com"', allowed_out)
+            self.assertIn('xlink:href="tel:+15550100"', allowed_out)
+            self.assertIn('xlink:href="https://example.com"', allowed_out)
+            self.assertIn('data-bad-url="javascript:alert(1)"', allowed_out)
+
+        # --max-text-cells enforces exact bounds, treats 0 as 0, and supports 'none' (last wins).
+        td = Diagram("foo").toTextDiagram()
+        cells = td.width * td.height
+        for mode in ("unicode", "ascii"):
+            self.assertTrue(run([mode, "-s", "dsl", "--max-text-cells", str(cells), "-e", "T: foo"]))
+            for limit in (str(cells - 1), "0"):
+                with self.assertRaisesRegex(ValueError, "MAX_TEXT_CELLS"):
+                    run([mode, "-s", "dsl", "--max-text-cells", limit, "-e", "T: foo"])
+            self.assertTrue(
+                run([mode, "-s", "dsl", "--max-text-cells", "0", "--max-text-cells", "none", "-e", "T: foo"])
+            )
+
+        oversized = "T: " + "x" * 350_000 + "\n"
+        with self.assertRaisesRegex(ValueError, "MAX_TEXT_CELLS"):
+            run(["ascii", "-s", "dsl"], stdin_text=oversized)
+        uncapped = run(["ascii", "-s", "dsl", "--max-text-cells", "none"], stdin_text=oversized)
+        self.assertGreater(len(uncapped), 1_000_000)
+
+        # Invalid and missing flag arguments exit with argparse code 2.
+        bad_argvs = [
+            ["svg", "--allow-scheme", "", "-e", "T: foo"],
+            ["svg", "--allow-scheme"],
+            ["unicode", "--max-text-cells"],
+            *(
+                ["unicode", "--max-text-cells", bad, "-e", "T: foo"]
+                for bad in ("-1", "", "1.5", "+5", "1_000", "1e5", "abc", "None", "\u0661\u0662")
+            ),
+        ]
+        for argv in bad_argvs:
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
+                cli_main(argv)
+            self.assertEqual(ctx.exception.code, 2, argv)
+
+        err_buf = io.StringIO()
+        with contextlib.redirect_stderr(err_buf), self.assertRaises(SystemExit) as ctx:
+            cli_main(["unicode", "--max-text-cells", "9" * 5000, "-e", "T: foo"])
+        self.assertEqual(ctx.exception.code, 2)
+        self.assertIn("too large", err_buf.getvalue())
+
     def test_cli_version(self) -> None:
         repoRoot = Path(__file__).resolve().parents[2]
         version = tomllib.loads((repoRoot / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]

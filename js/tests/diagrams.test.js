@@ -670,6 +670,119 @@ describe("SVG rendering and components", () => {
 		}
 	});
 
+	it("supports --allow-style, --allow-scheme, and --max-text-cells in CLI", async () => {
+		const { runCli } = await import("../cli.js");
+		const cliPath = fileURLToPath(new URL("../cli.js", import.meta.url));
+		const capture = (argv, stdin = null) => {
+			let out = "";
+			const origWrite = process.stdout.write;
+			process.stdout.write = (chunk) => {
+				out += String(chunk);
+				return true;
+			};
+			try {
+				assert.equal(runCli(argv, stdin), 0);
+			} finally {
+				process.stdout.write = origWrite;
+			}
+			return out;
+		};
+
+		const help = capture(["--help"]);
+		for (const flag of ["--allow-style", "--allow-scheme", "--max-text-cells"]) {
+			assert.ok(help.includes(flag), `missing ${flag} in --help`);
+		}
+
+		const styled = "Style: path { stroke: red; }\nT: foo";
+		for (const mode of ["svg", "standalone"]) {
+			assert.ok(!capture([mode, "-s", "dsl", "-e", styled]).includes("stroke: red"));
+			assert.ok(
+				capture([mode, "-s", "dsl", "--allow-style", "-e", styled]).includes(
+					"@scope {\npath { stroke: red; }\n}",
+				),
+			);
+		}
+
+		const linked = [
+			't "mail" href="mailto:a@example.com"',
+			't "call" href="tel:+15550100"',
+			't "web" href="https://example.com"',
+			't "bad" href="javascript:alert(1)"',
+		].join("\n");
+		for (const mode of ["svg", "standalone"]) {
+			const defaultOut = capture([mode, "-s", "kdl", "-e", linked]);
+			assert.ok(defaultOut.includes('data-bad-url="mailto:a@example.com"'));
+			assert.ok(defaultOut.includes('data-bad-url="tel:+15550100"'));
+			const allowedOut = capture([
+				mode,
+				"-s",
+				"kdl",
+				"--allow-scheme",
+				"MAILTO",
+				"--allow-scheme",
+				"tel",
+				"-e",
+				linked,
+			]);
+			assert.ok(allowedOut.includes('xlink:href="mailto:a@example.com"'));
+			assert.ok(allowedOut.includes('xlink:href="tel:+15550100"'));
+			assert.ok(allowedOut.includes('xlink:href="https://example.com"'));
+			assert.ok(allowedOut.includes('data-bad-url="javascript:alert(1)"'));
+		}
+
+		const td = rr.Diagram("foo").toTextDiagram();
+		const cells = td.width * td.height;
+		for (const mode of ["unicode", "ascii"]) {
+			assert.ok(capture([mode, "-s", "dsl", "--max-text-cells", String(cells), "-e", "T: foo"]).length > 0);
+			for (const limit of [String(cells - 1), "0"]) {
+				assert.throws(
+					() => capture([mode, "-s", "dsl", "--max-text-cells", limit, "-e", "T: foo"]),
+					/MAX_TEXT_CELLS/,
+				);
+			}
+			assert.ok(
+				capture([mode, "-s", "dsl", "--max-text-cells", "0", "--max-text-cells", "none", "-e", "T: foo"])
+					.length > 0,
+			);
+		}
+
+		const oversized = `T: ${"x".repeat(350_000)}\n`;
+		assert.throws(() => capture(["ascii", "-s", "dsl"], oversized), /MAX_TEXT_CELLS/);
+		const uncapped = execFileSync(
+			process.execPath,
+			[cliPath, "ascii", "-s", "dsl", "--max-text-cells", "none"],
+			{ input: oversized, encoding: "utf8", maxBuffer: 4 * 1024 * 1024 },
+		);
+		assert.ok(uncapped.length > 1_000_000);
+
+		for (const argv of [
+			["svg", "--allow-scheme", "", "-e", "T: foo"],
+			["svg", "--allow-scheme"],
+			["unicode", "--max-text-cells"],
+			...["-1", "", "1.5", "+5", "1_000", "1e5", "abc", "None", "\u0661\u0662"].map((bad) => [
+				"unicode",
+				"--max-text-cells",
+				bad,
+				"-e",
+				"T: foo",
+			]),
+		]) {
+			assert.throws(() => runCli(argv), Error, JSON.stringify(argv));
+		}
+		assert.throws(
+			() => runCli(["unicode", "--max-text-cells", "9007199254740992", "-e", "T: foo"]),
+			/too large/,
+		);
+		assert.throws(
+			() =>
+				execFileSync(process.execPath, [cliPath, "unicode", "--max-text-cells", "-1", "-e", "T: foo"], {
+					encoding: "utf8",
+					stdio: ["ignore", "pipe", "pipe"],
+				}),
+			(err) => err.status === 1 && /Invalid --max-text-cells/.test(err.stderr),
+		);
+	});
+
 	it("escapes style contents to prevent CDATA and </style> breakout", () => {
 		const cases = [
 			[
