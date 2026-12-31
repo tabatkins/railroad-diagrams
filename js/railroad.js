@@ -668,9 +668,15 @@ export class OptionalSequence extends DiagramMultiContainer {
 		for(const item of this.items) {
 			itemTDs.push(item.toTextDiagram(opts));
 		}
-		// SOILHeight: rows between the skip-over-items line and the entry baseline.
+		// SOILHeight: rows between the skip-over-items line and the entry baseline,
+		// accounting for how far earlier items lower the exit line.
 		// If the rightmost item rises above the skip-over-items line, appendRight pads the top.
-		var SOILHeight = max(itemTDs.slice(0, -1), itemTD => itemTD.entry);
+		var SOILHeight = 0;
+		var exitDrop = 0;
+		for(const itemTD of itemTDs.slice(0, -1)) {
+			SOILHeight = Math.max(SOILHeight, itemTD.entry - exitDrop);
+			exitDrop += itemTD.exit - itemTD.entry;
+		}
 
 		// The diagram starts with a line from its entry up to the skip-over-items line
 		var lines = [roundcorner_top_left + line];
@@ -718,7 +724,7 @@ export class OptionalSequence extends DiagramMultiContainer {
 				// followed by enough blank lines to push their entry down to the previous item's exit
 				lines = [];
 				lines.push(line.repeat(itemTD.width));
-				for(i = 0; i < (SOILHeight - itemTD.entry); i++) {
+				for(i = 0; i < (diagramTD.exit - 1 - itemTD.entry); i++) {
 					lines.push(" ".repeat(itemTD.width));
 				}
 				var SOILSegment = new TextDiagram(0, 0, lines);
@@ -1013,20 +1019,37 @@ export class HorizontalChoice extends DiagramMultiContainer {
 			}
 			diagramTD = diagramTD.appendRight(partTD, "");
 			if(itemNum < itemTDs.length - 1) {
-				// All items except the rightmost have a line from their exit down to the skip-under-items line,
-				// with a joining-line across at the skip-over-items line
-				lines = [];
-				lines.push(line + line);
-				for(i = 0; i < (diagramTD.exit - 1); i++) {
-					lines.push("  ");
-				}
-				lines.push(line + roundcorner_top_right);
-				for(i = 0; i < (baselineToSUIL - (diagramTD.exit - diagramTD.entry)); i++) {
-					lines.push(" " + line_vertical);
-				}
+				// All items except the rightmost have a line from their exit to the skip-under-items line,
+				// with a joining-line across at the skip-over-items line.
+				// The leftmost item's exit can sit at or below the skip-under-items line.
+				var SUILLine = diagramTD.entry + baselineToSUIL + 1;
 				// All such items except the leftmost also have a continuation of the skip-under-items line from the previous item
 				var lineFromPrevItem = itemNum > 0 ? line : " ";
-				lines.push(lineFromPrevItem + roundcorner_bot_left);
+				lines = [line + line];
+				if(diagramTD.exit < SUILLine) {
+					for(i = 0; i < (diagramTD.exit - 1); i++) {
+						lines.push("  ");
+					}
+					lines.push(line + roundcorner_top_right);
+					for(i = 0; i < (SUILLine - diagramTD.exit - 1); i++) {
+						lines.push(" " + line_vertical);
+					}
+					lines.push(lineFromPrevItem + roundcorner_bot_left);
+				} else if(diagramTD.exit == SUILLine) {
+					for(i = 0; i < (diagramTD.exit - 1); i++) {
+						lines.push("  ");
+					}
+					lines.push(line + line);
+				} else {
+					for(i = 0; i < (SUILLine - 1); i++) {
+						lines.push("  ");
+					}
+					lines.push(lineFromPrevItem + roundcorner_top_left);
+					for(i = 0; i < (diagramTD.exit - SUILLine - 1); i++) {
+						lines.push(" " + line_vertical);
+					}
+					lines.push(line + roundcorner_bot_right);
+				}
 				var exitTD = new TextDiagram(diagramTD.exit, diagramTD.entry, lines);
 				diagramTD = diagramTD.appendRight(exitTD, "");
 			} else {

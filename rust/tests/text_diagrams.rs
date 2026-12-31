@@ -201,6 +201,133 @@ fn tall_final_item_has_no_leading_blank_rows() {
 }
 
 #[test]
+fn skip_lines_stay_connected_after_stack() {
+    let raw_opts = Options::default().with_escape_html(false);
+
+    let os_mid = diagram([optional_sequence(nodes![stack(["1", "2"]), "3", "4"])]);
+    let os_mid_text = os_mid.to_text_with(&raw_opts);
+    let os_mid_lines = assert_rectangular(&os_mid_text);
+    assert_eq!(os_mid_lines[0].trim(), "╭───────────────╮─────────────╮");
+    assert_eq!(os_mid_lines[4].trim(), "┌─────────┘   │             │");
+
+    let os_tall_mid = diagram([optional_sequence(nodes![
+        stack(["1", "2"]),
+        choice(2, ["a", "b", "c"]),
+        "4",
+    ])]);
+    let os_tall_td = os_tall_mid.to_text_diagram_with(&raw_opts);
+    assert_eq!(os_tall_td.entry(), 6);
+    assert_eq!(
+        os_tall_td.lines()[0].trim(),
+        "╭───────────────╮─────────────────╮"
+    );
+    assert!(os_tall_td.lines()[1].contains("╭───╮"));
+
+    let os_eq_mid = diagram([optional_sequence(nodes![
+        stack(["1", "2"]),
+        choice(1, ["a", "b"]),
+        "4",
+    ])]);
+    let os_eq_td = os_eq_mid.to_text_diagram_with(&raw_opts);
+    assert_eq!(os_eq_td.entry(), 2);
+    assert_eq!(
+        os_eq_td.lines()[0].trim(),
+        "╭───────────────╮─────────────────╮"
+    );
+
+    let os_two_stacks = diagram([optional_sequence(nodes![
+        stack(["1", "2"]),
+        stack(["3", "4"]),
+        "5",
+    ])]);
+    let os_two_stacks_text = os_two_stacks.to_text_with(&raw_opts);
+    assert!(
+        !assert_rectangular(&os_two_stacks_text)[0]
+            .trim()
+            .contains(' ')
+    );
+
+    let hc_below = diagram([horizontal_choice(nodes![stack(["1", "2"]), "3"])]);
+    let hc_below_text = hc_below.to_text_with(&raw_opts);
+    let hc_below_lines = assert_rectangular(&hc_below_text);
+    assert_eq!(hc_below_lines[4].trim(), "┌─────────┘ ╭──────────╯");
+    assert_eq!(hc_below_lines[5].trim(), "│  ╭───╮    │");
+    assert_eq!(hc_below_lines[6].trim(), "└──│ 2 │────╯");
+    assert_eq!(hc_below_lines[7].trim(), "╰───╯");
+
+    let hc_below_one = diagram([horizontal_choice(nodes![stack(["1", "2"]), group("3")])]);
+    let hc_below_one_text = hc_below_one.to_text_with(&raw_opts);
+    let hc_below_one_lines = assert_rectangular(&hc_below_one_text);
+    assert_eq!(
+        hc_below_one_lines[5].trim(),
+        "│  ╭───╮    ╭────────────────╯"
+    );
+    assert_eq!(hc_below_one_lines[6].trim(), "└──│ 2 │────╯");
+
+    let hc_level = diagram([horizontal_choice(nodes![
+        stack(["1", "2"]),
+        choice(0, nodes!["3", skip()]),
+    ])]);
+    let hc_level_text = hc_level.to_text_with(&raw_opts);
+    let hc_level_lines = assert_rectangular(&hc_level_text);
+    assert_eq!(hc_level_lines[6].trim(), "└──│ 2 │───────────────────╯");
+    assert_eq!(hc_level_lines[7].trim(), "╰───╯");
+
+    let hc_above_one = diagram([horizontal_choice(nodes![
+        stack(["1", "2"]),
+        one_or_more("3").repeat("4"),
+    ])]);
+    let hc_above_one_text = hc_above_one.to_text_with(&raw_opts);
+    let hc_above_one_lines = assert_rectangular(&hc_above_one_text);
+    assert_eq!(hc_above_one_lines[6].trim(), "└──│ 2 │────╮     ╰───╯    │");
+    assert_eq!(hc_above_one_lines[7].trim(), "╰───╯    ╰──────────────╯");
+
+    let hc_below_three = diagram([horizontal_choice(nodes![stack(["1", "2"]), "3", "4"])]);
+    let hc_below_three_text = hc_below_three.to_text_with(&raw_opts);
+    assert_eq!(
+        assert_rectangular(&hc_below_three_text)[4].trim(),
+        "┌─────────┘ ╭──────────╰──────────╯"
+    );
+
+    let diagrams = [
+        os_mid,
+        os_tall_mid,
+        os_eq_mid,
+        os_two_stacks,
+        hc_below,
+        hc_below_one,
+        hc_level,
+        hc_above_one,
+        hc_below_three,
+        diagram([horizontal_choice(nodes![
+            stack(["1", "2"]),
+            choice(0, ["3", "4"]),
+        ])]),
+        diagram([horizontal_choice(nodes![
+            stack(["1", "2"]),
+            choice(1, ["3", "4"]),
+        ])]),
+    ];
+    for parts in [TextParts::UNICODE, TextParts::ASCII] {
+        for align in [Alignment::Center, Alignment::Left, Alignment::Right] {
+            let opts = Options::default()
+                .with_escape_html(false)
+                .with_text_parts(parts)
+                .with_internal_alignment(align);
+            for d in &diagrams {
+                let text = d.to_text_with(&opts);
+                let lines = assert_rectangular(&text);
+                assert!(!lines[0].trim().is_empty(), "Leading blank row in:\n{text}");
+                assert!(
+                    !lines[lines.len() - 1].trim().is_empty(),
+                    "Trailing blank row in:\n{text}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn all_components_across_alignments_and_charsets() {
     let diagrams = [
         diagram([

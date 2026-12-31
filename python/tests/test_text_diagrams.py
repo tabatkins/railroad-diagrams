@@ -187,6 +187,79 @@ class TestTextDiagramRendering(OptionsResetTestCase):
                     self.assertTrue(lines[0].strip(), f"Leading blank row in:\n{diagram.toText()}")
                     self.assertTrue(lines[-1].strip(), f"Trailing blank row in:\n{diagram.toText()}")
 
+    def test_skip_lines_stay_connected_after_stack(self) -> None:
+        railroad.Options.ESCAPE_HTML = False
+
+        os_mid = Diagram(OptionalSequence(Stack("1", "2"), "3", "4"))
+        os_mid_lines = self._assert_rectangular(os_mid.toText())
+        self.assertEqual(os_mid_lines[0].strip(), "╭───────────────╮─────────────╮")
+        self.assertEqual(os_mid_lines[4].strip(), "┌─────────┘   │             │")
+
+        os_tall_mid = Diagram(OptionalSequence(Stack("1", "2"), Choice(2, "a", "b", "c"), "4"))
+        os_tall_td = os_tall_mid.toTextDiagram()
+        self.assertEqual(os_tall_td.entry, 6)
+        self.assertEqual(os_tall_td.lines[0].strip(), "╭───────────────╮─────────────────╮")
+        self.assertIn("╭───╮", os_tall_td.lines[1])
+
+        os_eq_mid = Diagram(OptionalSequence(Stack("1", "2"), Choice(1, "a", "b"), "4"))
+        os_eq_td = os_eq_mid.toTextDiagram()
+        self.assertEqual(os_eq_td.entry, 2)
+        self.assertEqual(os_eq_td.lines[0].strip(), "╭───────────────╮─────────────────╮")
+
+        os_two_stacks = Diagram(OptionalSequence(Stack("1", "2"), Stack("3", "4"), "5"))
+        self.assertNotIn(" ", self._assert_rectangular(os_two_stacks.toText())[0].strip())
+
+        hc_below = Diagram(HorizontalChoice(Stack("1", "2"), "3"))
+        hc_below_lines = self._assert_rectangular(hc_below.toText())
+        self.assertEqual(hc_below_lines[4].strip(), "┌─────────┘ ╭──────────╯")
+        self.assertEqual(hc_below_lines[5].strip(), "│  ╭───╮    │")
+        self.assertEqual(hc_below_lines[6].strip(), "└──│ 2 │────╯")
+        self.assertEqual(hc_below_lines[7].strip(), "╰───╯")
+
+        hc_below_one = Diagram(HorizontalChoice(Stack("1", "2"), Group("3")))
+        hc_below_one_lines = self._assert_rectangular(hc_below_one.toText())
+        self.assertEqual(hc_below_one_lines[5].strip(), "│  ╭───╮    ╭────────────────╯")
+        self.assertEqual(hc_below_one_lines[6].strip(), "└──│ 2 │────╯")
+
+        hc_level = Diagram(HorizontalChoice(Stack("1", "2"), Choice(0, "3", Skip())))
+        hc_level_lines = self._assert_rectangular(hc_level.toText())
+        self.assertEqual(hc_level_lines[6].strip(), "└──│ 2 │───────────────────╯")
+        self.assertEqual(hc_level_lines[7].strip(), "╰───╯")
+
+        hc_above_one = Diagram(HorizontalChoice(Stack("1", "2"), OneOrMore("3", "4")))
+        hc_above_one_lines = self._assert_rectangular(hc_above_one.toText())
+        self.assertEqual(hc_above_one_lines[6].strip(), "└──│ 2 │────╮     ╰───╯    │")
+        self.assertEqual(hc_above_one_lines[7].strip(), "╰───╯    ╰──────────────╯")
+
+        hc_below_three = Diagram(HorizontalChoice(Stack("1", "2"), "3", "4"))
+        self.assertEqual(
+            self._assert_rectangular(hc_below_three.toText())[4].strip(),
+            "┌─────────┘ ╭──────────╰──────────╯",
+        )
+
+        diagrams = [
+            os_mid,
+            os_tall_mid,
+            os_eq_mid,
+            os_two_stacks,
+            hc_below,
+            hc_below_one,
+            hc_level,
+            hc_above_one,
+            hc_below_three,
+            Diagram(HorizontalChoice(Stack("1", "2"), Choice(0, "3", "4"))),
+            Diagram(HorizontalChoice(Stack("1", "2"), Choice(1, "3", "4"))),
+        ]
+        for charset in (TextDiagram.PARTS_UNICODE, TextDiagram.PARTS_ASCII):
+            railroad.Options.TEXT_PARTS = dict(charset)
+            for align in ("center", "left", "right"):
+                railroad.Options.INTERNAL_ALIGNMENT = align
+                for diagram in diagrams:
+                    text = diagram.toText()
+                    lines = self._assert_rectangular(text)
+                    self.assertTrue(lines[0].strip(), f"Leading blank row in:\n{text}")
+                    self.assertTrue(lines[-1].strip(), f"Trailing blank row in:\n{text}")
+
     def test_all_components_across_alignments_and_charsets(self) -> None:
         railroad.Options.ESCAPE_HTML = False
         diagrams = [

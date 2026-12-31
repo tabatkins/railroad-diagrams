@@ -265,9 +265,14 @@ class OptionalSequence(DiagramMultiContainer):
         itemTDs = []
         for item in self.items:
             itemTDs.append(item.toTextDiagram(opts))
-        # SOILHeight: rows between the skip-over-items line and the entry baseline.
+        # SOILHeight: rows between the skip-over-items line and the entry baseline,
+        # accounting for how far earlier items lower the exit line.
         # If the rightmost item rises above the skip-over-items line, appendRight pads the top.
-        SOILHeight = max([itemTD.entry for itemTD in itemTDs[:-1]])
+        SOILHeight = 0
+        exitDrop = 0
+        for itemTD in itemTDs[:-1]:
+            SOILHeight = max(SOILHeight, itemTD.entry - exitDrop)
+            exitDrop += itemTD.exit - itemTD.entry
 
         # The diagram starts with a line from its entry up to the skip-over-items line:
         lines = [roundcorner_top_left + line]
@@ -304,7 +309,7 @@ class OptionalSequence(DiagramMultiContainer):
                 # followed by enough blank lines to push their entry down to the previous item's exit:
                 lines = []
                 lines += [line * itemTD.width]
-                lines += [" " * itemTD.width] * (SOILHeight - itemTD.entry)
+                lines += [" " * itemTD.width] * (diagramTD.exit - 1 - itemTD.entry)
                 SOILSegment = TextDiagram(0, 0, lines)
                 partTD = partTD.appendBelow(SOILSegment, [], options=opts)
             partTD = partTD.appendBelow(itemTD, [], moveEntry=True, moveExit=True, options=opts)
@@ -582,16 +587,26 @@ class HorizontalChoice(DiagramMultiContainer):
                 partTD = partTD.appendBelow(SUILSegment, [], options=opts)
             diagramTD = diagramTD.appendRight(partTD, "")
             if itemNum < len(itemTDs) - 1:
-                # All items except the rightmost have a line from their exit down to the skip-under-items line,
-                # with a joining-line across at the skip-over-items line:
-                lines = []
-                lines += [line * 2]
-                lines += [" " * 2] * (diagramTD.exit - 1)
-                lines += [line + roundcorner_top_right]
-                lines += [" " + line_vertical] * (baselineToSUIL - (diagramTD.exit - diagramTD.entry))
-                # All such items except the leftmost also have are continuing of the skip-under-items line from the previous item:
+                # All items except the rightmost have a line from their exit to the skip-under-items line,
+                # with a joining-line across at the skip-over-items line.
+                # The leftmost item's exit can sit at or below the skip-under-items line.
+                SUILLine = diagramTD.entry + baselineToSUIL + 1
+                # All such items except the leftmost also have a continuation of the skip-under-items line from the previous item:
                 lineFromPrevItem = line if itemNum > 0 else " "
-                lines += [lineFromPrevItem + roundcorner_bot_left]
+                lines = [line * 2]
+                if diagramTD.exit < SUILLine:
+                    lines += [" " * 2] * (diagramTD.exit - 1)
+                    lines += [line + roundcorner_top_right]
+                    lines += [" " + line_vertical] * (SUILLine - diagramTD.exit - 1)
+                    lines += [lineFromPrevItem + roundcorner_bot_left]
+                elif diagramTD.exit == SUILLine:
+                    lines += [" " * 2] * (diagramTD.exit - 1)
+                    lines += [line * 2]
+                else:
+                    lines += [" " * 2] * (SUILLine - 1)
+                    lines += [lineFromPrevItem + roundcorner_top_left]
+                    lines += [" " + line_vertical] * (diagramTD.exit - SUILLine - 1)
+                    lines += [line + roundcorner_bot_right]
                 exitTD = TextDiagram(diagramTD.exit, diagramTD.entry, lines)
                 diagramTD = diagramTD.appendRight(exitTD, "")
             else:

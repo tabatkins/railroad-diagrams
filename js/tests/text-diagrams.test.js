@@ -180,6 +180,83 @@ describe("TextDiagram rendering", () => {
 		}
 	});
 
+	it("keeps skip-over and skip-under lines connected after a Stack", () => {
+		Options.ESCAPE_HTML = false;
+
+		const osMid = rr.Diagram(rr.OptionalSequence(rr.Stack("1", "2"), "3", "4"));
+		const osMidLines = assertRectangular(osMid.toText());
+		assert.equal(osMidLines[0].trim(), "╭───────────────╮─────────────╮");
+		assert.equal(osMidLines[4].trim(), "┌─────────┘   │             │");
+
+		const osTallMid = rr.Diagram(rr.OptionalSequence(rr.Stack("1", "2"), rr.Choice(2, "a", "b", "c"), "4"));
+		const osTallTD = osTallMid.toTextDiagram();
+		assert.equal(osTallTD.entry, 6);
+		assert.equal(osTallTD.lines[0].trim(), "╭───────────────╮─────────────────╮");
+		assert.ok(osTallTD.lines[1].includes("╭───╮"));
+
+		const osEqMid = rr.Diagram(rr.OptionalSequence(rr.Stack("1", "2"), rr.Choice(1, "a", "b"), "4"));
+		const osEqTD = osEqMid.toTextDiagram();
+		assert.equal(osEqTD.entry, 2);
+		assert.equal(osEqTD.lines[0].trim(), "╭───────────────╮─────────────────╮");
+
+		const osTwoStacks = rr.Diagram(rr.OptionalSequence(rr.Stack("1", "2"), rr.Stack("3", "4"), "5"));
+		assert.ok(!assertRectangular(osTwoStacks.toText())[0].trim().includes(" "));
+
+		const hcBelow = rr.Diagram(rr.HorizontalChoice(rr.Stack("1", "2"), "3"));
+		const hcBelowLines = assertRectangular(hcBelow.toText());
+		assert.equal(hcBelowLines[4].trim(), "┌─────────┘ ╭──────────╯");
+		assert.equal(hcBelowLines[5].trim(), "│  ╭───╮    │");
+		assert.equal(hcBelowLines[6].trim(), "└──│ 2 │────╯");
+		assert.equal(hcBelowLines[7].trim(), "╰───╯");
+
+		const hcBelowOne = rr.Diagram(rr.HorizontalChoice(rr.Stack("1", "2"), rr.Group("3")));
+		const hcBelowOneLines = assertRectangular(hcBelowOne.toText());
+		assert.equal(hcBelowOneLines[5].trim(), "│  ╭───╮    ╭────────────────╯");
+		assert.equal(hcBelowOneLines[6].trim(), "└──│ 2 │────╯");
+
+		const hcLevel = rr.Diagram(rr.HorizontalChoice(rr.Stack("1", "2"), rr.Choice(0, "3", rr.Skip())));
+		const hcLevelLines = assertRectangular(hcLevel.toText());
+		assert.equal(hcLevelLines[6].trim(), "└──│ 2 │───────────────────╯");
+		assert.equal(hcLevelLines[7].trim(), "╰───╯");
+
+		const hcAboveOne = rr.Diagram(rr.HorizontalChoice(rr.Stack("1", "2"), rr.OneOrMore("3", "4")));
+		const hcAboveOneLines = assertRectangular(hcAboveOne.toText());
+		assert.equal(hcAboveOneLines[6].trim(), "└──│ 2 │────╮     ╰───╯    │");
+		assert.equal(hcAboveOneLines[7].trim(), "╰───╯    ╰──────────────╯");
+
+		const hcBelowThree = rr.Diagram(rr.HorizontalChoice(rr.Stack("1", "2"), "3", "4"));
+		assert.equal(
+			assertRectangular(hcBelowThree.toText())[4].trim(),
+			"┌─────────┘ ╭──────────╰──────────╯",
+		);
+
+		const diagrams = [
+			osMid,
+			osTallMid,
+			osEqMid,
+			osTwoStacks,
+			hcBelow,
+			hcBelowOne,
+			hcLevel,
+			hcAboveOne,
+			hcBelowThree,
+			rr.Diagram(rr.HorizontalChoice(rr.Stack("1", "2"), rr.Choice(0, "3", "4"))),
+			rr.Diagram(rr.HorizontalChoice(rr.Stack("1", "2"), rr.Choice(1, "3", "4"))),
+		];
+		for (const charset of [TextDiagram.PARTS_UNICODE, TextDiagram.PARTS_ASCII]) {
+			Options.TEXT_PARTS = { ...charset };
+			for (const align of ["center", "left", "right"]) {
+				Options.INTERNAL_ALIGNMENT = align;
+				for (const diagram of diagrams) {
+					const text = diagram.toText();
+					const lines = assertRectangular(text);
+					assert.ok(lines[0].trim().length > 0, `Leading blank row in:\n${text}`);
+					assert.ok(lines[lines.length - 1].trim().length > 0, `Trailing blank row in:\n${text}`);
+				}
+			}
+		}
+	});
+
 	it("renders every component across all alignments and character sets", () => {
 		Options.ESCAPE_HTML = false;
 		const diagrams = [

@@ -1662,7 +1662,7 @@ impl<'a> LayoutNode<'a> {
                     PathBuilder::new(lower_start, y + *lower_track)
                         .h(lower_span)
                         .arc("se", ar)
-                        .up(*lower_track - ar * 2.0)
+                        .v(-(*lower_track - ar * 2.0))
                         .arc("wn", ar)
                         .into_element(),
                 );

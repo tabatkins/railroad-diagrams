@@ -315,6 +315,20 @@ PARITY_CASES: list[dict[str, Any]] = [
         ],
     },
     {
+        "name": "horizontal-choice-stack-first-below",
+        "spec": [
+            "Diagram",
+            ["HorizontalChoice", ["Stack", "1", "2"], "3"],
+        ],
+    },
+    {
+        "name": "horizontal-choice-stack-first-level",
+        "spec": [
+            "Diagram",
+            ["HorizontalChoice", ["Stack", "1", "2"], ["Choice", 0, "3", ["Skip"]]],
+        ],
+    },
+    {
         "name": "optional-sequence",
         "spec": [
             "Diagram",
@@ -333,6 +347,20 @@ PARITY_CASES: list[dict[str, Any]] = [
         "spec": [
             "Diagram",
             ["OptionalSequence", "1", ["Stack", "2", "3"], ["Choice", 2, "4", "5", "6"]],
+        ],
+    },
+    {
+        "name": "optional-sequence-stack-first",
+        "spec": [
+            "Diagram",
+            ["OptionalSequence", ["Stack", "1", "2"], "3", "4"],
+        ],
+    },
+    {
+        "name": "optional-sequence-stack-first-tall-mid",
+        "spec": [
+            "Diagram",
+            ["OptionalSequence", ["Stack", "1", "2"], ["Choice", 2, "a", "b", "c"], "4"],
         ],
     },
     {"name": "alternating-sequence", "spec": ["Diagram", ["AlternatingSequence", "foo", "longer-bar"]]},
