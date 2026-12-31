@@ -225,6 +225,61 @@ fn all_containers_and_multiple_choice() {
 }
 
 #[test]
+fn horizontal_choice_svg_does_not_backtrack() {
+    let term_svg = diagram([horizontal_choice(nodes![stack(["1", "2"]), "3"])]).to_svg();
+    assert!(term_svg.contains(r#"d="M158.5 60h38.5a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10""#));
+    assert!(term_svg.contains(r#"d="M138.5 80a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10""#));
+
+    let comment_svg =
+        diagram([horizontal_choice(nodes![stack(["1", "2"]), comment("x")])]).to_svg();
+    assert!(comment_svg.contains(r#"d="M158.5 60h27a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10""#));
+
+    let flat_block_svg = diagram([horizontal_choice(nodes![
+        stack(["1", "2"]),
+        block().width(40.0).up(0.0).height(0.0).down(0.0),
+    ])])
+    .to_svg();
+    assert!(flat_block_svg.contains(r#"d="M158.5 60h50a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10""#));
+
+    let skip_last_svg = diagram([horizontal_choice(nodes![stack(["1", "2"]), skip()])]).to_svg();
+    assert!(skip_last_svg.contains(r#"d="M158.5 60h0a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10""#));
+    assert!(skip_last_svg.contains("<g class=\"skip\">\n<path d=\"M158.5 40h10\" />\n</g>"));
+    assert!(skip_last_svg.contains(r#"d="M168.5 40h10""#));
+
+    let skip_first_svg = diagram([horizontal_choice(nodes![skip(), "a"])]).to_svg();
+    assert!(skip_first_svg.contains(r#"d="M40 40a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10h0""#));
+    assert!(skip_first_svg.contains("<g class=\"skip\">\n<path d=\"M50 40h10\" />\n</g>"));
+    assert!(skip_first_svg.contains(r#"d="M60 20a10 10 0 0 1 10 10v0a10 10 0 0 0 10 10""#));
+    assert!(skip_first_svg.contains(r#"d="M80 60h38.5a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10""#));
+
+    let skip_ends_svg = diagram([horizontal_choice(nodes![skip(), "3", skip()])]).to_svg();
+    assert!(skip_ends_svg.contains(r#"d="M40 40a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10h68.5""#));
+    assert!(skip_ends_svg.contains(r#"d="M60 20a10 10 0 0 1 10 10v0a10 10 0 0 0 10 10""#));
+    assert!(skip_ends_svg.contains(r#"d="M80 60h68.5a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10""#));
+    assert!(skip_ends_svg.contains(r#"d="M128.5 40a10 10 0 0 1 10 10v0a10 10 0 0 0 10 10""#));
+
+    let tall_last_svg = diagram([horizontal_choice(nodes![
+        stack(["1", "2"]),
+        block()
+            .width(0.0)
+            .up(0.0)
+            .height(20.0)
+            .down(0.0)
+            .needs_space(false),
+    ])])
+    .to_svg();
+    assert!(tall_last_svg.contains(r#"d="M158.5 68h0a10 10 0 0 0 10 -10v-8a10 10 0 0 1 10 -10""#));
+
+    let level_svg = diagram([horizontal_choice(nodes![
+        block().width(20.0).up(0.0).height(20.0).down(0.0),
+        "3",
+    ])])
+    .to_svg();
+    assert!(level_svg.contains(r#"d="M90 60h20""#));
+    assert!(level_svg.contains(r#"d="M110 60h38.5a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10""#));
+}
+
+#[test]
 fn walk_preorder_depth_first() {
     let d = diagram(nodes![
         sequence(nodes![

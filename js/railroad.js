@@ -1384,6 +1384,17 @@ function addStyle(el, style, opts) {
 	}
 }
 
+function horizontalChoiceItemWidths(items, ar) {
+	// The upper track's entry and lower track's exit each span 2*ar horizontally,
+	// while the outer baseline tracks are only ar (plus ar after a tall last item),
+	// so the first and flat last items must be at least ar wide to avoid backtracking.
+	const last = items.length - 1;
+	return items.map((item, i) => {
+		const w = item.width + (item.needsSpace ? 20 : 0);
+		return (i === 0 || (i === last && item.height <= 0)) ? Math.max(ar, w) : w;
+	});
+}
+
 function measureNode(node, opts) {
 	const ar = opts.AR;
 	const vs = opts.VS;
@@ -1507,14 +1518,16 @@ function measureNode(node, opts) {
 		const middles = items.slice(1, -1);
 		const first = items[0];
 		const last = items[items.length - 1];
+		const itemWidths = horizontalChoiceItemWidths(items, ar);
 		let width = ar; // starting track
 		width += ar * 2 * (items.length - 1); // inbetween tracks
-		width += sum(items, x => x.width + (x.needsSpace ? 20 : 0)); // items
+		width += sum(itemWidths, w => w); // items
 		width += (last.height > 0 ? ar : 0); // needs space to curve up
 		width += ar; // ending track
 		const upperTrack = Math.max(ar * 2, vs, max(allButLast, x => x.up) + vs);
 		const up = Math.max(upperTrack, last.up);
 		let lowerTrack = Math.max(
+			ar * 2,
 			vs,
 			max(middles, x => x.height + Math.max(x.down + vs, ar * 2)),
 			last.height + last.down + vs,
@@ -1814,12 +1827,10 @@ function layoutNode(m, x, y, width, opts) {
 		new Path(x, y, opts).h(gaps[0]).addTo(el);
 		new Path(x + gaps[0] + m.width, y + m.height, opts).h(gaps[1]).addTo(el);
 		x += gaps[0];
-		const first = m.items[0];
 		const last = m.items[m.items.length - 1];
-		const allButFirst = m.items.slice(1);
-		const allButLast = m.items.slice(0, -1);
+		const itemWidths = horizontalChoiceItemWidths(m.items, ar);
 
-		const upperSpan = sum(allButLast, item => item.width + (item.needsSpace ? 20 : 0))
+		const upperSpan = sum(itemWidths.slice(0, -1), w => w)
 			+ (m.items.length - 2) * ar * 2
 			- ar;
 		new Path(x, y, opts)
@@ -1829,11 +1840,11 @@ function layoutNode(m, x, y, width, opts) {
 			.h(upperSpan)
 			.addTo(el);
 
-		const lowerSpan = sum(allButFirst, item => item.width + (item.needsSpace ? 20 : 0))
+		const lowerSpan = sum(itemWidths.slice(1), w => w)
 			+ (m.items.length - 2) * ar * 2
 			+ (last.height > 0 ? ar : 0)
 			- ar;
-		const lowerStart = x + ar + first.width + (first.needsSpace ? 20 : 0) + ar * 2;
+		const lowerStart = x + ar + itemWidths[0] + ar * 2;
 		new Path(lowerStart, y + m.lowerTrack, opts)
 			.h(lowerSpan)
 			.arc('se')
@@ -1853,7 +1864,7 @@ function layoutNode(m, x, y, width, opts) {
 					.addTo(el);
 				x += ar * 2;
 			}
-			const itemWidth = item.width + (item.needsSpace ? 20 : 0);
+			const itemWidth = itemWidths[i];
 			layoutNode(item, x, y, itemWidth, opts).addTo(el);
 			x += itemWidth;
 			if(i === m.items.length - 1) {
@@ -1862,8 +1873,10 @@ function layoutNode(m, x, y, width, opts) {
 				} else {
 					new Path(x, y + item.height, opts).arc('se').addTo(el);
 				}
-			} else if(i === 0 && item.height > m.lowerTrack) {
-				if(item.height - m.lowerTrack >= ar * 2) {
+			} else if(i === 0 && item.height >= m.lowerTrack) {
+				if(item.height === m.lowerTrack) {
+					new Path(x, y + item.height, opts).h(ar * 2).addTo(el);
+				} else if(item.height - m.lowerTrack >= ar * 2) {
 					new Path(x, y + item.height, opts)
 						.arc('se')
 						.v(m.lowerTrack - item.height + ar * 2)

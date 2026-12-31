@@ -329,6 +329,27 @@ PARITY_CASES: list[dict[str, Any]] = [
         ],
     },
     {
+        "name": "horizontal-choice-stack-first-skip",
+        "spec": [
+            "Diagram",
+            ["HorizontalChoice", ["Stack", "1", "2"], ["Skip"]],
+        ],
+    },
+    {
+        "name": "horizontal-choice-narrow-ends",
+        "spec": [
+            "Diagram",
+            ["HorizontalChoice", ["Skip"], "3", ["Block", 5, 0, 0, 0, False]],
+        ],
+    },
+    {
+        "name": "horizontal-choice-svg-level-exit",
+        "spec": [
+            "Diagram",
+            ["HorizontalChoice", ["Block", 20, 0, 20, 0, True], "3"],
+        ],
+    },
+    {
         "name": "optional-sequence",
         "spec": [
             "Diagram",

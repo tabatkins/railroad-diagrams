@@ -324,6 +324,48 @@ class TestSvgRendering(OptionsResetTestCase):
             }.issubset(classes)
         )
 
+    def test_horizontal_choice_svg_does_not_backtrack(self) -> None:
+        # lowerTrack is floored at 2*AR even when the first item is taller than it.
+        term_svg = Diagram(HorizontalChoice(Stack("1", "2"), "3")).toSvg()
+        self.assertIn('d="M158.5 60h38.5a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10"', term_svg)
+        self.assertIn('d="M138.5 80a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10"', term_svg)
+
+        comment_svg = Diagram(HorizontalChoice(Stack("1", "2"), Comment("x"))).toSvg()
+        self.assertIn('d="M158.5 60h27a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10"', comment_svg)
+
+        flat_block_svg = Diagram(HorizontalChoice(Stack("1", "2"), Block(width=40, up=0, height=0, down=0))).toSvg()
+        self.assertIn('d="M158.5 60h50a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10"', flat_block_svg)
+
+        # Narrow first and flat last items are widened to AR so upper/lower tracks don't backtrack
+        # and adjacent branches stay attached to the horizontal spans.
+        skip_last_svg = Diagram(HorizontalChoice(Stack("1", "2"), Skip())).toSvg()
+        self.assertIn('d="M158.5 60h0a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10"', skip_last_svg)
+        self.assertIn('<g class="skip">\n<path d="M158.5 40h10" />\n</g>', skip_last_svg)
+        self.assertIn('d="M168.5 40h10"', skip_last_svg)
+
+        skip_first_svg = Diagram(HorizontalChoice(Skip(), "a")).toSvg()
+        self.assertIn('d="M40 40a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10h0"', skip_first_svg)
+        self.assertIn('<g class="skip">\n<path d="M50 40h10" />\n</g>', skip_first_svg)
+        self.assertIn('d="M60 20a10 10 0 0 1 10 10v0a10 10 0 0 0 10 10"', skip_first_svg)
+        self.assertIn('d="M80 60h38.5a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10"', skip_first_svg)
+
+        skip_ends_svg = Diagram(HorizontalChoice(Skip(), "3", Skip())).toSvg()
+        self.assertIn('d="M40 40a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10h68.5"', skip_ends_svg)
+        self.assertIn('d="M60 20a10 10 0 0 1 10 10v0a10 10 0 0 0 10 10"', skip_ends_svg)
+        self.assertIn('d="M80 60h68.5a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10"', skip_ends_svg)
+        self.assertIn('d="M128.5 40a10 10 0 0 1 10 10v0a10 10 0 0 0 10 10"', skip_ends_svg)
+
+        # A tall last item already gets an extra AR of exit space, so it isn't padded further.
+        tall_last_svg = Diagram(
+            HorizontalChoice(Stack("1", "2"), Block(width=0, up=0, height=20, down=0, needsSpace=False))
+        ).toSvg()
+        self.assertIn('d="M158.5 68h0a10 10 0 0 0 10 -10v-8a10 10 0 0 1 10 -10"', tall_last_svg)
+
+        # When the first item exits right on lowerTrack, connect straight across instead of v-20.
+        level_svg = Diagram(HorizontalChoice(Block(width=20, up=0, height=20, down=0), "3")).toSvg()
+        self.assertIn('d="M90 60h20"', level_svg)
+        self.assertIn('d="M110 60h38.5a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10"', level_svg)
+
     def test_walk_preorder_depth_first(self) -> None:
         d = Diagram(
             Sequence("a", Group(OneOrMore("b", "c"), "grp")),

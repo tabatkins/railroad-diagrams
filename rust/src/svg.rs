@@ -464,6 +464,25 @@ enum LayoutDetail<'a> {
     },
 }
 
+fn horizontal_choice_item_widths(items: &[LayoutNode<'_>], ar: f64) -> Vec<f64> {
+    // The upper track's entry and lower track's exit each span 2*ar horizontally,
+    // while the outer baseline tracks are only ar (plus ar after a tall last item),
+    // so the first and flat last items must be at least ar wide to avoid backtracking.
+    let last = items.len() - 1;
+    items
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            let w = item.width + if item.needs_space { 20.0 } else { 0.0 };
+            if i == 0 || (i == last && item.height <= 0.0) {
+                w.max(ar)
+            } else {
+                w
+            }
+        })
+        .collect()
+}
+
 impl<'a> LayoutNode<'a> {
     fn compute(node: &'a Node, opts: &Options) -> Self {
         let ar = opts.ar;
@@ -799,10 +818,7 @@ impl<'a> LayoutNode<'a> {
                 let first = &items[0];
                 let last = &items[items.len() - 1];
 
-                let items_sum: f64 = items
-                    .iter()
-                    .map(|x| x.width + if x.needs_space { 20.0 } else { 0.0 })
-                    .sum();
+                let items_sum: f64 = horizontal_choice_item_widths(&items, ar).into_iter().sum();
                 let width = ar
                     + ar * 2.0 * (items.len() - 1) as f64
                     + items_sum
@@ -825,7 +841,10 @@ impl<'a> LayoutNode<'a> {
                         .map(|x| x.height + (x.down + vs).max(ar * 2.0))
                         .fold(f64::NEG_INFINITY, f64::max)
                 };
-                let mut lower_track = vs.max(middle_max).max(last.height + last.down + vs);
+                let mut lower_track = (ar * 2.0)
+                    .max(vs)
+                    .max(middle_max)
+                    .max(last.height + last.down + vs);
                 if first.height < lower_track {
                     lower_track = lower_track.max(first.height + ar * 2.0);
                 }
@@ -1629,14 +1648,11 @@ impl<'a> LayoutNode<'a> {
                 );
                 x += left_gap;
 
-                let first = &items[0];
                 let last = &items[items.len() - 1];
+                let item_widths = horizontal_choice_item_widths(items, ar);
 
                 // Upper track
-                let upper_span = items[..items.len() - 1]
-                    .iter()
-                    .map(|item| item.width + if item.needs_space { 20.0 } else { 0.0 })
-                    .sum::<f64>()
+                let upper_span = item_widths[..items.len() - 1].iter().sum::<f64>()
                     + (items.len() - 2) as f64 * ar * 2.0
                     - ar;
                 g.push(
@@ -1649,15 +1665,11 @@ impl<'a> LayoutNode<'a> {
                 );
 
                 // Lower track
-                let lower_span = items[1..]
-                    .iter()
-                    .map(|item| item.width + if item.needs_space { 20.0 } else { 0.0 })
-                    .sum::<f64>()
+                let lower_span = item_widths[1..].iter().sum::<f64>()
                     + (items.len() - 2) as f64 * ar * 2.0
                     + if last.height > 0.0 { ar } else { 0.0 }
                     - ar;
-                let lower_start =
-                    x + ar + first.width + if first.needs_space { 20.0 } else { 0.0 } + ar * 2.0;
+                let lower_start = x + ar + item_widths[0] + ar * 2.0;
                 g.push(
                     PathBuilder::new(lower_start, y + *lower_track)
                         .h(lower_span)
@@ -1683,7 +1695,7 @@ impl<'a> LayoutNode<'a> {
                         x += ar * 2.0;
                     }
 
-                    let item_width = item.width + if item.needs_space { 20.0 } else { 0.0 };
+                    let item_width = item_widths[i];
                     g.push(item.layout(x, y, item_width, opts));
                     x += item_width;
 
@@ -1697,8 +1709,14 @@ impl<'a> LayoutNode<'a> {
                                     .into_element(),
                             );
                         }
-                    } else if i == 0 && item.height > *lower_track {
-                        if item.height - *lower_track >= ar * 2.0 {
+                    } else if i == 0 && item.height >= *lower_track {
+                        if item.height == *lower_track {
+                            g.push(
+                                PathBuilder::new(x, y + item.height)
+                                    .h(ar * 2.0)
+                                    .into_element(),
+                            );
+                        } else if item.height - *lower_track >= ar * 2.0 {
                             g.push(
                                 PathBuilder::new(x, y + item.height)
                                     .arc("se", ar)

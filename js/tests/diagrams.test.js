@@ -330,6 +330,51 @@ describe("SVG rendering and components", () => {
 		}
 	});
 
+	it("clamps HorizontalChoice SVG tracks so they do not backtrack", () => {
+		const termSvg = rr.Diagram(rr.HorizontalChoice(rr.Stack("1", "2"), "3")).toString();
+		assert.ok(termSvg.includes('d="M158.5 60h38.5a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10"'));
+		assert.ok(termSvg.includes('d="M138.5 80a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10"'));
+
+		const commentSvg = rr.Diagram(rr.HorizontalChoice(rr.Stack("1", "2"), rr.Comment("x"))).toString();
+		assert.ok(commentSvg.includes('d="M158.5 60h27a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10"'));
+
+		const flatBlockSvg = rr.Diagram(
+			rr.HorizontalChoice(rr.Stack("1", "2"), rr.Block({ width: 40, up: 0, height: 0, down: 0 })),
+		).toString();
+		assert.ok(flatBlockSvg.includes('d="M158.5 60h50a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10"'));
+
+		const skipLastSvg = rr.Diagram(rr.HorizontalChoice(rr.Stack("1", "2"), rr.Skip())).toString();
+		assert.ok(skipLastSvg.includes('d="M158.5 60h0a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10"'));
+		assert.ok(skipLastSvg.includes('<g class="skip">\n<path d="M158.5 40h10" />\n</g>'));
+		assert.ok(skipLastSvg.includes('d="M168.5 40h10"'));
+
+		const skipFirstSvg = rr.Diagram(rr.HorizontalChoice(rr.Skip(), "a")).toString();
+		assert.ok(skipFirstSvg.includes('d="M40 40a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10h0"'));
+		assert.ok(skipFirstSvg.includes('<g class="skip">\n<path d="M50 40h10" />\n</g>'));
+		assert.ok(skipFirstSvg.includes('d="M60 20a10 10 0 0 1 10 10v0a10 10 0 0 0 10 10"'));
+		assert.ok(skipFirstSvg.includes('d="M80 60h38.5a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10"'));
+
+		const skipEndsSvg = rr.Diagram(rr.HorizontalChoice(rr.Skip(), "3", rr.Skip())).toString();
+		assert.ok(skipEndsSvg.includes('d="M40 40a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10h68.5"'));
+		assert.ok(skipEndsSvg.includes('d="M60 20a10 10 0 0 1 10 10v0a10 10 0 0 0 10 10"'));
+		assert.ok(skipEndsSvg.includes('d="M80 60h68.5a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10"'));
+		assert.ok(skipEndsSvg.includes('d="M128.5 40a10 10 0 0 1 10 10v0a10 10 0 0 0 10 10"'));
+
+		const tallLastSvg = rr.Diagram(
+			rr.HorizontalChoice(
+				rr.Stack("1", "2"),
+				rr.Block({ width: 0, up: 0, height: 20, down: 0, needsSpace: false }),
+			),
+		).toString();
+		assert.ok(tallLastSvg.includes('d="M158.5 68h0a10 10 0 0 0 10 -10v-8a10 10 0 0 1 10 -10"'));
+
+		const levelSvg = rr.Diagram(
+			rr.HorizontalChoice(rr.Block({ width: 20, up: 0, height: 20, down: 0 }), "3"),
+		).toString();
+		assert.ok(levelSvg.includes('d="M90 60h20"'));
+		assert.ok(levelSvg.includes('d="M110 60h38.5a10 10 0 0 0 10 -10v0a10 10 0 0 1 10 -10"'));
+	});
+
 	it("walks all nodes including unlabeled Group without crashing", () => {
 		const d = rr.Diagram(
 			rr.Sequence("a", rr.Group(rr.OneOrMore("b", "c"), "grp")),

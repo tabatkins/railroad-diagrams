@@ -408,6 +408,20 @@ def _addStyle(el: SvgElement, style: str | None, opts: RailroadOptions) -> None:
         SvgElement._rawStyle(style).addTo(el)
 
 
+def _horizontalChoiceItemWidths(items: list[_LayoutNode], ar: float) -> list[float]:
+    # The upper track's entry and lower track's exit each span 2*ar horizontally,
+    # while the outer baseline tracks are only ar (plus ar after a tall last item),
+    # so the first and flat last items must be at least ar wide to avoid backtracking.
+    last = len(items) - 1
+    widths: list[float] = []
+    for i, item in enumerate(items):
+        w = item.width + (20 if item.needsSpace else 0)
+        if i == 0 or (i == last and item.height <= 0):
+            w = max(ar, w)
+        widths.append(w)
+    return widths
+
+
 def _measureNode(node: ast.DiagramItem, opts: RailroadOptions) -> _LayoutNode:
     ar = opts.AR
     vs = opts.VS
@@ -552,20 +566,15 @@ def _measureNode(node: ast.DiagramItem, opts: RailroadOptions) -> _LayoutNode:
         middles = items[1:-1]
         first = items[0]
         lastItem = items[-1]
-        width = (
-            ar
-            + ar * 2 * (len(items) - 1)
-            + sum(item.width + (20 if item.needsSpace else 0) for item in items)
-            + (ar if lastItem.height > 0 else 0)
-            + ar
-        )
+        itemWidths = _horizontalChoiceItemWidths(items, ar)
+        width = ar + ar * 2 * (len(items) - 1) + sum(itemWidths) + (ar if lastItem.height > 0 else 0) + ar
         upperTrack = max(ar * 2, vs, max(item.up for item in allButLast) + vs)
         up = max(upperTrack, lastItem.up)
         middleTrack = max(
             (item.height + max(item.down + vs, ar * 2) for item in middles),
             default=0,
         )
-        lowerTrack = max(vs, middleTrack, lastItem.height + lastItem.down + vs)
+        lowerTrack = max(ar * 2, vs, middleTrack, lastItem.height + lastItem.down + vs)
         if first.height < lowerTrack:
             lowerTrack = max(lowerTrack, first.height + ar * 2)
         down = max(lowerTrack, first.height + first.down)
@@ -949,25 +958,14 @@ def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: f
         Path(x, y, opts).h(leftGap).addTo(el)
         Path(x + leftGap + m.width, y + m.height, opts).h(rightGap).addTo(el)
         x += leftGap
-        first = m.items[0]
         lastItem = m.items[-1]
-        allButFirst = m.items[1:]
-        allButLast = m.items[:-1]
+        itemWidths = _horizontalChoiceItemWidths(m.items, ar)
 
-        upperSpan = (
-            sum(item.width + (20 if item.needsSpace else 0) for item in allButLast)
-            + (len(m.items) - 2) * ar * 2
-            - ar
-        )
+        upperSpan = sum(itemWidths[:-1]) + (len(m.items) - 2) * ar * 2 - ar
         Path(x, y, opts).arc("se").v(-(m.upperTrack - ar * 2)).arc("wn").h(upperSpan).addTo(el)
 
-        lowerSpan = (
-            sum(item.width + (20 if item.needsSpace else 0) for item in allButFirst)
-            + (len(m.items) - 2) * ar * 2
-            + (ar if lastItem.height > 0 else 0)
-            - ar
-        )
-        lowerStart = x + ar + first.width + (20 if first.needsSpace else 0) + ar * 2
+        lowerSpan = sum(itemWidths[1:]) + (len(m.items) - 2) * ar * 2 + (ar if lastItem.height > 0 else 0) - ar
+        lowerStart = x + ar + itemWidths[0] + ar * 2
         Path(lowerStart, y + m.lowerTrack, opts).h(lowerSpan).arc("se").v(-(m.lowerTrack - ar * 2)).arc("wn").addTo(el)
 
         for i, item in enumerate(m.items):
@@ -977,7 +975,7 @@ def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: f
             else:
                 Path(x, y - m.upperTrack, opts).arc("ne").v(m.upperTrack - ar * 2).arc("ws").addTo(el)
                 x += ar * 2
-            itemWidth = item.width + (20 if item.needsSpace else 0)
+            itemWidth = itemWidths[i]
             _layoutInto(el, item, x, y, itemWidth, opts)
             x += itemWidth
             if i == len(m.items) - 1:
@@ -985,8 +983,10 @@ def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: f
                     Path(x, y, opts).h(ar).addTo(el)
                 else:
                     Path(x, y + item.height, opts).arc("se").addTo(el)
-            elif i == 0 and item.height > m.lowerTrack:
-                if item.height - m.lowerTrack >= ar * 2:
+            elif i == 0 and item.height >= m.lowerTrack:
+                if item.height == m.lowerTrack:
+                    Path(x, y + item.height, opts).h(ar * 2).addTo(el)
+                elif item.height - m.lowerTrack >= ar * 2:
                     (
                         Path(x, y + item.height, opts)
                         .arc("se")
