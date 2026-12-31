@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import unittest
+from typing import Any
 
 import railroad
 from railroad import (
@@ -338,6 +339,79 @@ class TestTextDiagramRendering(OptionsResetTestCase):
                 railroad.Options.INTERNAL_ALIGNMENT = align
                 for diagram in diagrams:
                     self._assert_rectangular(diagram.toText())
+
+    def test_max_text_cells(self) -> None:
+        self.assertEqual(RailroadOptions().MAX_TEXT_CELLS, 1_000_000)
+        self.assertEqual(railroad.Options.MAX_TEXT_CELLS, 1_000_000)
+
+        # Cells are counted as width * height before newlines and HTML escaping.
+        d = Diagram("<a & b>")
+        td = d.toTextDiagram(options=RailroadOptions(MAX_TEXT_CELLS=0))
+        cells = td.width * td.height
+        escaped = d.toText(options=RailroadOptions(MAX_TEXT_CELLS=cells, ESCAPE_HTML=True))
+        self.assertGreater(len(escaped), cells)
+        self.assertEqual(escaped, d.toText())
+
+        for limit in (cells - 1, 0):
+            opts = RailroadOptions(MAX_TEXT_CELLS=limit)
+            with self.assertRaisesRegex(ValueError, "MAX_TEXT_CELLS"):
+                d.toText(options=opts)
+            buf = io.StringIO()
+            with self.assertRaisesRegex(ValueError, "MAX_TEXT_CELLS"):
+                d.writeText(buf.write, options=opts)
+            self.assertEqual(buf.getvalue(), "")
+
+        # Zero-cell diagrams fit within MAX_TEXT_CELLS=0; sub-components also enforce the cap.
+        self.assertEqual(Sequence().toText(options=RailroadOptions(MAX_TEXT_CELLS=0)), "\n")
+        with self.assertRaisesRegex(ValueError, "MAX_TEXT_CELLS"):
+            Terminal("foo").toText(options=RailroadOptions(MAX_TEXT_CELLS=1))
+
+        # Invalid option values are rejected at construction and on mutated global Options.
+        bad_types: tuple[Any, ...] = (True, False, 1.5, "10")
+        for bad in bad_types:
+            with self.assertRaises(TypeError):
+                RailroadOptions(MAX_TEXT_CELLS=bad)
+        with self.assertRaises(ValueError):
+            RailroadOptions(MAX_TEXT_CELLS=-1)
+
+        railroad.Options.MAX_TEXT_CELLS = cells - 1
+        with self.assertRaisesRegex(ValueError, "MAX_TEXT_CELLS"):
+            d.toText()
+        railroad.Options.MAX_TEXT_CELLS = -1
+        with self.assertRaisesRegex(ValueError, "non-negative"):
+            d.toText()
+        bad_opt: Any = True
+        railroad.Options.MAX_TEXT_CELLS = bad_opt
+        with self.assertRaises(TypeError):
+            d.toText()
+        railroad.Options.MAX_TEXT_CELLS = 1_000_000
+
+        # None disables the default cap.
+        over_default = Diagram(Terminal("x" * 350_000))
+        over_td = over_default.toTextDiagram()
+        self.assertGreater(over_td.width * over_td.height, 1_000_000)
+        with self.assertRaisesRegex(ValueError, "MAX_TEXT_CELLS"):
+            over_default.toText()
+        rendered = over_default.toText(options=RailroadOptions(MAX_TEXT_CELLS=None))
+        self.assertEqual(len(rendered), (over_td.width + 1) * over_td.height)
+
+        # Huge sparse diagrams fail before materializing grids or O(N * height) connectors.
+        skips = [Skip() for _ in range(2000)]
+        huge_diagrams = [
+            Diagram(Stack("x" * 10_000, *skips[:1000])),
+            Diagram(OptionalSequence(Stack(*skips), *skips)),
+            Diagram(HorizontalChoice(Choice(1999, *skips), Stack(*skips), *skips)),
+        ]
+        for huge in huge_diagrams:
+            huge_td = huge.toTextDiagram()
+            self.assertGreater(huge_td.width * huge_td.height, 1_000_000)
+            with self.assertRaisesRegex(ValueError, "MAX_TEXT_CELLS"):
+                huge.toText()
+
+        # _fromRuns ignores non-positive counts and preserves non-space whitespace.
+        self.assertEqual(TextDiagram._fromRuns(0, 0, 2, [("x", 0), ("\t ", 1), ("  ", 1)]).lines, ["\t ", "  "])
+        with self.assertRaises(AssertionError):
+            TextDiagram._fromRuns(0, 0, 2, [("x", 1)])
 
 
 if __name__ == "__main__":

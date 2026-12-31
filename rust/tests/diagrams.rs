@@ -933,4 +933,31 @@ fn cli_entrypoint_modes() {
         assert!(output.status.success(), "CLI failed for {flag}");
         assert_eq!(String::from_utf8(output.stdout).unwrap(), expected_version);
     }
+
+    // Oversized text output exits cleanly with status 1 instead of panicking.
+    let mut oversized = format!("Stack:\n\tT: {}\n", "x".repeat(2000));
+    for _ in 0..300 {
+        oversized.push_str("\tT: a\n");
+    }
+    for mode in ["unicode", "ascii"] {
+        let mut child = Command::new(bin)
+            .args([mode, "-s", "dsl"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn CLI");
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(oversized.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(out.status.code(), Some(1), "unexpected status for {mode}");
+        assert!(out.stdout.is_empty());
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert!(stderr.contains("max_text_cells"), "{stderr}");
+        assert!(!stderr.contains("panicked"), "{stderr}");
+    }
 }

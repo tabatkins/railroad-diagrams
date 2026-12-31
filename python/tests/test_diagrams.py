@@ -57,6 +57,7 @@ OPTION_NAMES = (
     "TEXT_PARTS",
     "ALLOWED_SCHEMES",
     "ALLOW_STYLE",
+    "MAX_TEXT_CELLS",
 )
 
 
@@ -457,6 +458,7 @@ class TestSvgRendering(OptionsResetTestCase):
             TEXT_PARTS=TextDiagram.PARTS_ASCII,
             ALLOWED_SCHEMES={"mailto"},
             ALLOW_STYLE=True,
+            MAX_TEXT_CELLS=50_000,
         )
         default_snapshot = {
             name: val.copy() if isinstance(val, dict | set | list) else val

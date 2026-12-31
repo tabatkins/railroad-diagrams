@@ -97,8 +97,12 @@ fn run() -> Result<(), String> {
     let output = match mode {
         Mode::Svg => diagram.to_svg(),
         Mode::Standalone => diagram.to_standalone(),
-        Mode::Unicode => diagram.to_text_with(&Options::unicode()),
-        Mode::Ascii => diagram.to_text_with(&Options::ascii()),
+        Mode::Unicode => diagram
+            .try_to_text_with(&Options::unicode())
+            .map_err(|e| e.to_string())?,
+        Mode::Ascii => diagram
+            .try_to_text_with(&Options::ascii())
+            .map_err(|e| e.to_string())?,
     };
     io::stdout()
         .write_all(output.as_bytes())

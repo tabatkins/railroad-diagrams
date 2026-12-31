@@ -297,6 +297,39 @@ impl TextDiagram {
         }
     }
 
+    fn from_runs(entry: usize, exit: usize, width: usize, runs: &[(&str, isize)]) -> Self {
+        let mut children = Vec::new();
+        let mut y = 0usize;
+        for &(text, count) in runs {
+            if count <= 0 {
+                continue;
+            }
+            debug_assert_eq!(char_len(text), width);
+            let count = count as usize;
+            if count == 1 {
+                if text.bytes().any(|b| b != b' ') {
+                    children.push(PlacedNode {
+                        x: 0,
+                        y,
+                        node: line_node(text.to_string(), width),
+                    });
+                }
+            } else {
+                for (dx, ch) in text.chars().enumerate() {
+                    if ch != ' ' {
+                        children.push(PlacedNode {
+                            x: dx,
+                            y,
+                            node: fill_node(ch, 1, count),
+                        });
+                    }
+                }
+            }
+            y += count;
+        }
+        Self::from_node(entry, exit, width, y, compose_nodes(children))
+    }
+
     fn render_lines(&self) -> Vec<String> {
         let height = self.height;
         if height == 0 {
@@ -920,10 +953,27 @@ impl fmt::Display for TextDiagram {
     }
 }
 
-pub(crate) fn format_text_output(td: &TextDiagram, opts: &Options) -> String {
+pub(crate) fn format_text_output(td: &TextDiagram, opts: &Options) -> Result<String, DiagramError> {
+    if let Some(limit) = opts.max_text_cells {
+        match td.width.checked_mul(td.height) {
+            Some(cells) if cells <= limit => {}
+            Some(cells) => {
+                return Err(DiagramError::new(format!(
+                    "Text diagram size ({}x{} = {cells} cells) exceeds max_text_cells ({limit}).",
+                    td.width, td.height
+                )));
+            }
+            None => {
+                return Err(DiagramError::new(format!(
+                    "Text diagram size ({}x{}) overflows usize and exceeds max_text_cells ({limit}).",
+                    td.width, td.height
+                )));
+            }
+        }
+    }
     let raw = td.to_string();
     if !opts.escape_html {
-        return raw;
+        return Ok(raw);
     }
     let mut out = String::with_capacity(raw.len());
     for ch in raw.chars() {
@@ -936,7 +986,7 @@ pub(crate) fn format_text_output(td: &TextDiagram, opts: &Options) -> String {
             _ => out.push(ch),
         }
     }
-    out
+    Ok(out)
 }
 
 fn node_needs_space(node: &Node) -> bool {
@@ -1199,24 +1249,35 @@ pub(crate) fn node_to_text_diagram(node: &Node, opts: &Options) -> TextDiagram {
                 exit_drop += td.exit as isize - td.entry as isize;
             }
 
-            let mut lines = vec![format!("{}{}", p.roundcorner_top_left, p.line)];
-            push_n(&mut lines, format!("{} ", p.line_vertical), soil_height);
-            lines.push(format!("{}{}", p.roundcorner_bot_right, p.line));
-            let last_line = lines.len() - 1;
-            let mut diagram_td = TextDiagram::new(last_line, last_line, lines);
+            let last_line = soil_height as usize + 1;
+            let mut diagram_td = TextDiagram::from_runs(
+                last_line,
+                last_line,
+                2,
+                &[
+                    (&format!("{}{}", p.roundcorner_top_left, p.line), 1),
+                    (&format!("{} ", p.line_vertical), soil_height),
+                    (&format!("{}{}", p.roundcorner_bot_right, p.line), 1),
+                ],
+            );
 
             for (item_num, item_td) in item_tds.iter().enumerate() {
                 if item_num > 0 {
-                    let mut lines = vec![format!("{}{}", p.line, p.line)];
-                    push_n(&mut lines, "  ".to_string(), diagram_td.exit as isize - 1);
-                    lines.push(format!("{}{}", p.line, p.roundcorner_top_right));
-                    push_n(
-                        &mut lines,
-                        format!(" {}", p.line_vertical),
-                        item_td.height as isize - item_td.entry as isize - 1,
+                    let skip_down_td = TextDiagram::from_runs(
+                        diagram_td.exit,
+                        diagram_td.exit,
+                        2,
+                        &[
+                            (&format!("{}{}", p.line, p.line), 1),
+                            ("  ", diagram_td.exit as isize - 1),
+                            (&format!("{}{}", p.line, p.roundcorner_top_right), 1),
+                            (
+                                &format!(" {}", p.line_vertical),
+                                item_td.height as isize - item_td.entry as isize - 1,
+                            ),
+                            (&format!(" {}", p.roundcorner_bot_left), 1),
+                        ],
                     );
-                    lines.push(format!(" {}", p.roundcorner_bot_left));
-                    let skip_down_td = TextDiagram::new(diagram_td.exit, diagram_td.exit, lines);
                     diagram_td = diagram_td.append_right(&skip_down_td, "", opts);
 
                     let line_to_next_item = if item_num < item_tds.len() - 1 {
@@ -1224,23 +1285,30 @@ pub(crate) fn node_to_text_diagram(node: &Node, opts: &Options) -> TextDiagram {
                     } else {
                         ' '
                     };
-                    let mut lines = vec![format!(
-                        "{}{}{}",
-                        p.line, p.roundcorner_top_right, line_to_next_item
-                    )];
-                    push_n(
-                        &mut lines,
-                        format!(" {} ", p.line_vertical),
-                        diagram_td.exit as isize - 1,
+                    let entry_td = TextDiagram::from_runs(
+                        diagram_td.exit,
+                        diagram_td.exit,
+                        3,
+                        &[
+                            (
+                                &format!(
+                                    "{}{}{}",
+                                    p.line, p.roundcorner_top_right, line_to_next_item
+                                ),
+                                1,
+                            ),
+                            (
+                                &format!(" {} ", p.line_vertical),
+                                diagram_td.exit as isize - 1,
+                            ),
+                            (
+                                &format!("{}{}{}", p.line, p.roundcorner_bot_left, p.line),
+                                1,
+                            ),
+                            ("   ", item_td.height as isize - item_td.entry as isize - 1),
+                            (&repeat_char(p.line, 3), 1),
+                        ],
                     );
-                    lines.push(format!("{}{}{}", p.line, p.roundcorner_bot_left, p.line));
-                    push_n(
-                        &mut lines,
-                        "   ".to_string(),
-                        item_td.height as isize - item_td.entry as isize - 1,
-                    );
-                    lines.push(repeat_char(p.line, 3));
-                    let entry_td = TextDiagram::new(diagram_td.exit, diagram_td.exit, lines);
                     diagram_td = diagram_td.append_right(&entry_td, "", opts);
                 }
 
@@ -1267,16 +1335,21 @@ pub(crate) fn node_to_text_diagram(node: &Node, opts: &Options) -> TextDiagram {
                     } else {
                         ' '
                     };
-                    let mut lines = vec![repeat_char(skip_over_char, 2)];
-                    push_n(&mut lines, "  ".to_string(), diagram_td.exit as isize - 1);
-                    lines.push(format!("{}{}", p.line, p.roundcorner_top_left));
-                    push_n(
-                        &mut lines,
-                        format!(" {}", p.line_vertical),
-                        part_td.height as isize - part_td.exit as isize - 2,
+                    let skip_up_td = TextDiagram::from_runs(
+                        diagram_td.exit,
+                        diagram_td.exit,
+                        2,
+                        &[
+                            (&repeat_char(skip_over_char, 2), 1),
+                            ("  ", diagram_td.exit as isize - 1),
+                            (&format!("{}{}", p.line, p.roundcorner_top_left), 1),
+                            (
+                                &format!(" {}", p.line_vertical),
+                                part_td.height as isize - part_td.exit as isize - 2,
+                            ),
+                            (&format!("{}{}", p.line, p.roundcorner_bot_right), 1),
+                        ],
                     );
-                    lines.push(format!("{}{}", p.line, p.roundcorner_bot_right));
-                    let skip_up_td = TextDiagram::new(diagram_td.exit, diagram_td.exit, lines);
                     diagram_td = diagram_td.append_right(&skip_up_td, "", opts);
                 }
             }
@@ -1428,15 +1501,17 @@ pub(crate) fn node_to_text_diagram(node: &Node, opts: &Options) -> TextDiagram {
                 .unwrap_or(0)
                 - 1;
 
-            let mut lines = vec![format!("{}{}", p.roundcorner_top_left, p.line)];
-            push_n(
-                &mut lines,
-                format!("{} ", p.line_vertical),
-                soil_to_baseline as isize,
+            let last_line = soil_to_baseline + 1;
+            let mut diagram_td = TextDiagram::from_runs(
+                last_line,
+                last_line,
+                2,
+                &[
+                    (&format!("{}{}", p.roundcorner_top_left, p.line), 1),
+                    (&format!("{} ", p.line_vertical), soil_to_baseline as isize),
+                    (&format!("{}{}", p.roundcorner_bot_right, p.line), 1),
+                ],
             );
-            lines.push(format!("{}{}", p.roundcorner_bot_right, p.line));
-            let last_line = lines.len() - 1;
-            let mut diagram_td = TextDiagram::new(last_line, last_line, lines);
 
             for (item_num, item_td) in item_tds.iter().enumerate() {
                 if item_num > 0 {
@@ -1445,17 +1520,21 @@ pub(crate) fn node_to_text_diagram(node: &Node, opts: &Options) -> TextDiagram {
                     } else {
                         p.line
                     };
-                    let mut lines =
-                        vec![format!("{}{}", p.roundcorner_top_right, line_to_next_item)];
-                    push_n(
-                        &mut lines,
-                        format!("{} ", p.line_vertical),
-                        soil_to_baseline as isize,
+                    let entry_td = TextDiagram::from_runs(
+                        diagram_td.exit,
+                        diagram_td.exit,
+                        2,
+                        &[
+                            (
+                                &format!("{}{}", p.roundcorner_top_right, line_to_next_item),
+                                1,
+                            ),
+                            (&format!("{} ", p.line_vertical), soil_to_baseline as isize),
+                            (&format!("{}{}", p.roundcorner_bot_left, p.line), 1),
+                            ("  ", baseline_to_suil),
+                            (&format!("{}{}", p.line, p.line), 1),
+                        ],
                     );
-                    lines.push(format!("{}{}", p.roundcorner_bot_left, p.line));
-                    push_n(&mut lines, "  ".to_string(), baseline_to_suil);
-                    lines.push(format!("{}{}", p.line, p.line));
-                    let entry_td = TextDiagram::new(diagram_td.exit, diagram_td.exit, lines);
                     diagram_td = diagram_td.append_right(&entry_td, "", opts);
                 }
 
@@ -1483,60 +1562,67 @@ pub(crate) fn node_to_text_diagram(node: &Node, opts: &Options) -> TextDiagram {
                     let suil_line = diagram_td.entry as isize + baseline_to_suil + 1;
                     let exit_line = diagram_td.exit as isize;
                     let line_from_prev_item = if item_num > 0 { p.line } else { ' ' };
-                    let mut lines = vec![format!("{}{}", p.line, p.line)];
-                    match exit_line.cmp(&suil_line) {
-                        std::cmp::Ordering::Less => {
-                            push_n(&mut lines, "  ".to_string(), exit_line - 1);
-                            lines.push(format!("{}{}", p.line, p.roundcorner_top_right));
-                            push_n(
-                                &mut lines,
-                                format!(" {}", p.line_vertical),
-                                suil_line - exit_line - 1,
-                            );
-                            lines
-                                .push(format!("{}{}", line_from_prev_item, p.roundcorner_bot_left));
-                        }
-                        std::cmp::Ordering::Equal => {
-                            push_n(&mut lines, "  ".to_string(), exit_line - 1);
-                            lines.push(format!("{}{}", p.line, p.line));
-                        }
-                        std::cmp::Ordering::Greater => {
-                            push_n(&mut lines, "  ".to_string(), suil_line - 1);
-                            lines
-                                .push(format!("{}{}", line_from_prev_item, p.roundcorner_top_left));
-                            push_n(
-                                &mut lines,
-                                format!(" {}", p.line_vertical),
-                                exit_line - suil_line - 1,
-                            );
-                            lines.push(format!("{}{}", p.line, p.roundcorner_bot_right));
-                        }
-                    }
-                    let exit_td = TextDiagram::new(diagram_td.exit, diagram_td.entry, lines);
+                    let double_line = format!("{}{}", p.line, p.line);
+                    let exit_td = match exit_line.cmp(&suil_line) {
+                        std::cmp::Ordering::Less => TextDiagram::from_runs(
+                            diagram_td.exit,
+                            diagram_td.entry,
+                            2,
+                            &[
+                                (&double_line, 1),
+                                ("  ", exit_line - 1),
+                                (&format!("{}{}", p.line, p.roundcorner_top_right), 1),
+                                (&format!(" {}", p.line_vertical), suil_line - exit_line - 1),
+                                (
+                                    &format!("{}{}", line_from_prev_item, p.roundcorner_bot_left),
+                                    1,
+                                ),
+                            ],
+                        ),
+                        std::cmp::Ordering::Equal => TextDiagram::from_runs(
+                            diagram_td.exit,
+                            diagram_td.entry,
+                            2,
+                            &[(&double_line, 1), ("  ", exit_line - 1), (&double_line, 1)],
+                        ),
+                        std::cmp::Ordering::Greater => TextDiagram::from_runs(
+                            diagram_td.exit,
+                            diagram_td.entry,
+                            2,
+                            &[
+                                (&double_line, 1),
+                                ("  ", suil_line - 1),
+                                (
+                                    &format!("{}{}", line_from_prev_item, p.roundcorner_top_left),
+                                    1,
+                                ),
+                                (&format!(" {}", p.line_vertical), exit_line - suil_line - 1),
+                                (&format!("{}{}", p.line, p.roundcorner_bot_right), 1),
+                            ],
+                        ),
+                    };
                     diagram_td = diagram_td.append_right(&exit_td, "", opts);
                 } else {
-                    let mut lines: Vec<String> = Vec::new();
                     let line_from_exit = if diagram_td.exit != diagram_td.entry {
                         ' '
                     } else {
                         p.line
                     };
-                    lines.push(format!("{}{}", line_from_exit, p.roundcorner_top_left));
-                    push_n(
-                        &mut lines,
-                        format!(" {}", p.line_vertical),
-                        diagram_td.exit as isize - diagram_td.entry as isize - 1,
+                    let vert = format!(" {}", p.line_vertical);
+                    let bot_right = format!("{}{}", p.line, p.roundcorner_bot_right);
+                    let exit_drop = diagram_td.exit as isize - diagram_td.entry as isize;
+                    let exit_td = TextDiagram::from_runs(
+                        diagram_td.exit - diagram_td.entry,
+                        0,
+                        2,
+                        &[
+                            (&format!("{}{}", line_from_exit, p.roundcorner_top_left), 1),
+                            (&vert, exit_drop - 1),
+                            (&bot_right, isize::from(diagram_td.exit != diagram_td.entry)),
+                            (&vert, baseline_to_suil - exit_drop),
+                            (&bot_right, 1),
+                        ],
                     );
-                    if diagram_td.exit != diagram_td.entry {
-                        lines.push(format!("{}{}", p.line, p.roundcorner_bot_right));
-                    }
-                    push_n(
-                        &mut lines,
-                        format!(" {}", p.line_vertical),
-                        baseline_to_suil - (diagram_td.exit as isize - diagram_td.entry as isize),
-                    );
-                    lines.push(format!("{}{}", p.line, p.roundcorner_bot_right));
-                    let exit_td = TextDiagram::new(diagram_td.exit - diagram_td.entry, 0, lines);
                     diagram_td = diagram_td.append_right(&exit_td, "", opts);
                 }
             }

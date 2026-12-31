@@ -322,6 +322,18 @@ pub struct Options {
     /// the rule to style a host document or trigger external `url()` fetches,
     /// so only enable this for trusted diagrams.
     pub allow_style: bool,
+    /// Maximum number of character cells (`width * height`, counted before
+    /// newlines and HTML escaping) allowed when rendering text output via
+    /// [`Diagram::to_text`](crate::Diagram::to_text),
+    /// [`Diagram::try_to_text`](crate::Diagram::try_to_text),
+    /// [`Diagram::write_text`](crate::Diagram::write_text), and their `*_with`
+    /// and [`Node`](crate::Node) counterparts (default `Some(1_000_000)`).
+    /// Set to `None` to disable the limit. Does not restrict
+    /// [`Diagram::to_text_diagram`](crate::Diagram::to_text_diagram),
+    /// [`Node::to_text_diagram`](crate::Node::to_text_diagram), or
+    /// [`TextDiagram`](crate::TextDiagram) primitives, so callers can inspect
+    /// `width()` and `height()` before materializing lines. Ignored for SVG.
+    pub max_text_cells: Option<usize>,
 }
 
 impl Default for Options {
@@ -339,6 +351,7 @@ impl Default for Options {
             text_parts: TextParts::UNICODE,
             allowed_schemes: Vec::new(),
             allow_style: false,
+            max_text_cells: Some(1_000_000),
         }
     }
 }
@@ -421,6 +434,11 @@ impl Options {
 
     pub fn with_allow_style(mut self, allow: bool) -> Self {
         self.allow_style = allow;
+        self
+    }
+
+    pub fn with_max_text_cells(mut self, max: Option<usize>) -> Self {
+        self.max_text_cells = max;
         self
     }
 

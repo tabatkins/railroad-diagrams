@@ -1002,6 +1002,7 @@ describe("SVG rendering and components", () => {
 			TEXT_PARTS: TextDiagram.PARTS_ASCII,
 			ALLOWED_SCHEMES: ["mailto"],
 			ALLOW_STYLE: true,
+			MAX_TEXT_CELLS: 50_000,
 		});
 
 		const makeDiagram = () =>

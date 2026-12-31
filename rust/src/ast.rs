@@ -6,7 +6,8 @@ use crate::options::{DiagramType, MultipleChoiceType, Options, Padding};
 use crate::svg;
 use crate::text::TextDiagram;
 
-/// Error returned when constructing a diagram container with invalid arguments.
+/// Error returned when constructing a diagram container with invalid arguments
+/// or when rendering exceeds a configured limit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiagramError {
     message: String,
@@ -184,33 +185,71 @@ impl Diagram {
     }
 
     /// Renders this diagram as a [`TextDiagram`] using default [`Options`].
+    ///
+    /// Does not enforce [`Options::max_text_cells`], so callers can inspect
+    /// [`TextDiagram::width`] and [`TextDiagram::height`] before materializing lines.
     pub fn to_text_diagram(&self) -> TextDiagram {
         self.to_text_diagram_with(&Options::default())
     }
 
     /// Renders this diagram as a [`TextDiagram`] using custom [`Options`].
+    ///
+    /// Does not enforce [`Options::max_text_cells`], so callers can inspect
+    /// [`TextDiagram::width`] and [`TextDiagram::height`] before materializing lines.
     pub fn to_text_diagram_with(&self, options: &Options) -> TextDiagram {
         crate::text::diagram_to_text_diagram(self, options)
     }
 
+    /// Renders this diagram as a Unicode text string using default [`Options`],
+    /// returning an error if `width * height` exceeds [`Options::max_text_cells`].
+    pub fn try_to_text(&self) -> Result<String, DiagramError> {
+        self.try_to_text_with(&Options::default())
+    }
+
+    /// Renders this diagram as a text string using custom [`Options`],
+    /// returning an error if `width * height` exceeds [`Options::max_text_cells`].
+    pub fn try_to_text_with(&self, options: &Options) -> Result<String, DiagramError> {
+        crate::text::format_text_output(&self.to_text_diagram_with(options), options)
+    }
+
     /// Renders this diagram as a Unicode text string using default [`Options`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if `width * height` exceeds [`Options::max_text_cells`]. Use
+    /// [`Self::try_to_text`] for a fallible alternative.
     pub fn to_text(&self) -> String {
         self.to_text_with(&Options::default())
     }
 
     /// Renders this diagram as a text string using custom [`Options`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if `width * height` exceeds [`Options::max_text_cells`]. Use
+    /// [`Self::try_to_text_with`] for a fallible alternative.
     pub fn to_text_with(&self, options: &Options) -> String {
-        crate::text::format_text_output(&self.to_text_diagram_with(options), options)
+        self.try_to_text_with(options)
+            .unwrap_or_else(|e| panic!("{e}"))
     }
 
     /// Writes this diagram as a text string into `writer`.
+    ///
+    /// Returns `Err(fmt::Error)` if `width * height` exceeds
+    /// [`Options::max_text_cells`]; use [`Self::try_to_text`] for the detailed
+    /// [`DiagramError`].
     pub fn write_text(&self, writer: &mut impl fmt::Write) -> fmt::Result {
         self.write_text_with(writer, &Options::default())
     }
 
     /// Writes this diagram as a text string into `writer` with custom [`Options`].
+    ///
+    /// Returns `Err(fmt::Error)` if `width * height` exceeds
+    /// [`Options::max_text_cells`]; use [`Self::try_to_text_with`] for the
+    /// detailed [`DiagramError`].
     pub fn write_text_with(&self, writer: &mut impl fmt::Write, options: &Options) -> fmt::Result {
-        writer.write_str(&self.to_text_with(options))
+        let text = self.try_to_text_with(options).map_err(|_| fmt::Error)?;
+        writer.write_str(&text)
     }
 }
 
@@ -356,33 +395,71 @@ impl Node {
     }
 
     /// Renders this sub-component as a [`TextDiagram`] using default [`Options`].
+    ///
+    /// Does not enforce [`Options::max_text_cells`], so callers can inspect
+    /// [`TextDiagram::width`] and [`TextDiagram::height`] before materializing lines.
     pub fn to_text_diagram(&self) -> TextDiagram {
         self.to_text_diagram_with(&Options::default())
     }
 
     /// Renders this sub-component as a [`TextDiagram`] using custom [`Options`].
+    ///
+    /// Does not enforce [`Options::max_text_cells`], so callers can inspect
+    /// [`TextDiagram::width`] and [`TextDiagram::height`] before materializing lines.
     pub fn to_text_diagram_with(&self, options: &Options) -> TextDiagram {
         crate::text::node_to_text_diagram(self, options)
     }
 
+    /// Renders this sub-component as a text string using default [`Options`],
+    /// returning an error if `width * height` exceeds [`Options::max_text_cells`].
+    pub fn try_to_text(&self) -> Result<String, DiagramError> {
+        self.try_to_text_with(&Options::default())
+    }
+
+    /// Renders this sub-component as a text string using custom [`Options`],
+    /// returning an error if `width * height` exceeds [`Options::max_text_cells`].
+    pub fn try_to_text_with(&self, options: &Options) -> Result<String, DiagramError> {
+        crate::text::format_text_output(&self.to_text_diagram_with(options), options)
+    }
+
     /// Renders this sub-component as a text string using default [`Options`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if `width * height` exceeds [`Options::max_text_cells`]. Use
+    /// [`Self::try_to_text`] for a fallible alternative.
     pub fn to_text(&self) -> String {
         self.to_text_with(&Options::default())
     }
 
     /// Renders this sub-component as a text string using custom [`Options`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if `width * height` exceeds [`Options::max_text_cells`]. Use
+    /// [`Self::try_to_text_with`] for a fallible alternative.
     pub fn to_text_with(&self, options: &Options) -> String {
-        crate::text::format_text_output(&self.to_text_diagram_with(options), options)
+        self.try_to_text_with(options)
+            .unwrap_or_else(|e| panic!("{e}"))
     }
 
     /// Writes this sub-component as a text string into `writer`.
+    ///
+    /// Returns `Err(fmt::Error)` if `width * height` exceeds
+    /// [`Options::max_text_cells`]; use [`Self::try_to_text`] for the detailed
+    /// [`DiagramError`].
     pub fn write_text(&self, writer: &mut impl fmt::Write) -> fmt::Result {
         self.write_text_with(writer, &Options::default())
     }
 
     /// Writes this sub-component as a text string into `writer` with custom [`Options`].
+    ///
+    /// Returns `Err(fmt::Error)` if `width * height` exceeds
+    /// [`Options::max_text_cells`]; use [`Self::try_to_text_with`] for the
+    /// detailed [`DiagramError`].
     pub fn write_text_with(&self, writer: &mut impl fmt::Write, options: &Options) -> fmt::Result {
-        writer.write_str(&self.to_text_with(options))
+        let text = self.try_to_text_with(options).map_err(|_| fmt::Error)?;
+        writer.write_str(&text)
     }
 }
 

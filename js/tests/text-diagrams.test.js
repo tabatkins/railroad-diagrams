@@ -337,4 +337,69 @@ describe("TextDiagram rendering", () => {
 			}
 		}
 	});
+
+	it("enforces MAX_TEXT_CELLS in toText() while leaving toTextDiagram() uncapped", () => {
+		assert.equal(new RailroadOptions().MAX_TEXT_CELLS, 1_000_000);
+		assert.equal(Options.MAX_TEXT_CELLS, 1_000_000);
+		assert.equal(new RailroadOptions({ MAX_TEXT_CELLS: undefined }).MAX_TEXT_CELLS, 1_000_000);
+		assert.ok(Object.is(new RailroadOptions({ MAX_TEXT_CELLS: -0 }).MAX_TEXT_CELLS, 0));
+
+		// Cells are counted as width * height before newlines and HTML escaping.
+		const d = rr.Diagram("<a & b>");
+		const td = d.toTextDiagram({ MAX_TEXT_CELLS: 0 });
+		const cells = td.width * td.height;
+		const escaped = d.toText({ MAX_TEXT_CELLS: cells, ESCAPE_HTML: true });
+		assert.ok(escaped.length > cells);
+		assert.equal(escaped, d.toText());
+
+		for (const limit of [cells - 1, 0]) {
+			assert.throws(() => d.toText({ MAX_TEXT_CELLS: limit }), {
+				name: "RangeError",
+				message: /MAX_TEXT_CELLS/,
+			});
+		}
+
+		assert.equal(rr.Sequence().toText({ MAX_TEXT_CELLS: 0 }), "\n");
+		assert.throws(() => rr.Terminal("foo").toText({ MAX_TEXT_CELLS: 1 }), RangeError);
+
+		// Invalid option values are rejected at construction and on mutated global Options.
+		for (const bad of [true, false, 1.5, NaN, Infinity, -Infinity, "10"]) {
+			assert.throws(() => new RailroadOptions({ MAX_TEXT_CELLS: bad }), TypeError);
+		}
+		assert.throws(() => new RailroadOptions({ MAX_TEXT_CELLS: -1 }), RangeError);
+
+		Options.MAX_TEXT_CELLS = cells - 1;
+		assert.throws(() => d.toText(), RangeError);
+		for (const bad of [NaN, undefined, "10"]) {
+			Options.MAX_TEXT_CELLS = bad;
+			assert.throws(() => d.toText(), TypeError);
+		}
+		Options.MAX_TEXT_CELLS = -1;
+		assert.throws(() => d.toText(), { name: "RangeError", message: /non-negative/ });
+		Options.MAX_TEXT_CELLS = 1_000_000;
+
+		// null disables the default cap.
+		const overDefault = rr.Diagram(rr.Terminal("x".repeat(350_000)));
+		const overTD = overDefault.toTextDiagram();
+		assert.ok(overTD.width * overTD.height > 1_000_000);
+		assert.throws(() => overDefault.toText(), { name: "RangeError", message: /MAX_TEXT_CELLS/ });
+		const rendered = overDefault.toText({ MAX_TEXT_CELLS: null });
+		assert.equal(rendered.length, (overTD.width + 1) * overTD.height);
+
+		// Huge sparse diagrams fail before materializing grids or O(N * height) connectors.
+		const skips = Array.from({ length: 2000 }, () => rr.Skip());
+		const hugeDiagrams = [
+			rr.Diagram(rr.Stack("x".repeat(10_000), ...skips.slice(0, 1000))),
+			rr.Diagram(rr.OptionalSequence(rr.Stack(...skips), ...skips)),
+			rr.Diagram(rr.HorizontalChoice(rr.Choice(1999, ...skips), rr.Stack(...skips), ...skips)),
+		];
+		for (const huge of hugeDiagrams) {
+			const hugeTD = huge.toTextDiagram();
+			assert.ok(hugeTD.width * hugeTD.height > 1_000_000);
+			assert.throws(() => huge.toText(), { name: "RangeError", message: /MAX_TEXT_CELLS/ });
+		}
+
+		assert.deepEqual(TextDiagram._fromRuns(0, 0, 2, [["x", 0], ["\t ", 1], ["  ", 1]]).lines, ["\t ", "  "]);
+		assert.throws(() => TextDiagram._fromRuns(0, 0, 2, [["x", 1]]));
+	});
 });

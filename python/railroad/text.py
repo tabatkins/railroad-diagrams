@@ -57,6 +57,19 @@ class TextDiagram:
         assert exit <= height, f"Exit is not within diagram vertically:\n{td._dump(False)}"
         return td
 
+    @classmethod
+    def _fromRuns(cls, entry: int, exit: int, width: int, runs: list[tuple[str, int]]) -> Self:
+        children: list[_PlacedNode] = []
+        y = 0
+        for text, count in runs:
+            if count <= 0:
+                continue
+            assert len(text) == width, f"Run width {len(text)} does not match expected width {width}: {text!r}"
+            if text.strip(" "):
+                children.append((0, y, ("F", text, 1, count)))
+            y += count
+        return cls._fromNode(entry, exit, width, y, _composeNodes(children))
+
     def _asNode(self) -> _TextNode:
         if self._lines is not None:
             return ("L", self._lines.copy())

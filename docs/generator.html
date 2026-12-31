@@ -236,8 +236,13 @@ async function process(input) {
 		result.addTo(find('.output-image'));
 		find('.output-text').textContent = outputType == "standalone" ? result.toStandalone() : result.toString();
 	} else if (outputType == "text") {
-		find('.output-text').textContent = result.toText();
 		find('.output-image').innerHTML = '';
+		try {
+			find('.output-text').textContent = result.toText();
+		} catch (e) {
+			find('.output-text').textContent = "Error rendering text diagram.\n" + e;
+			throw e;
+		}
 	} else {
 		console.error(`Unknown output type '${outputType}'.`);
 	}

@@ -106,6 +106,16 @@ PARTS_ASCII: dict[str, str] = {
 }
 
 
+def _validateMaxTextCells(value: int | None) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"MAX_TEXT_CELLS must be a non-negative int or None, got {type(value).__name__}.")
+    if value < 0:
+        raise ValueError(f"MAX_TEXT_CELLS must be non-negative, got {value}.")
+    return value
+
+
 @dataclass
 class RailroadOptions:
     """Display and layout options for SVG and text diagram rendering."""
@@ -122,6 +132,7 @@ class RailroadOptions:
     TEXT_PARTS: dict[str, str] = field(default_factory=lambda: dict(PARTS_UNICODE))
     ALLOWED_SCHEMES: set[str] = field(default_factory=set)  # Extra allowed href schemes (http/https always allowed)
     ALLOW_STYLE: bool = False  # if true, emits inline <style> elements for node style CSS (wrapped in @scope)
+    MAX_TEXT_CELLS: int | None = 1_000_000  # max width * height cells for toText()/writeText(), or None for no cap
 
     def __post_init__(self) -> None:
         self.TEXT_PARTS = dict(self.TEXT_PARTS)
@@ -131,6 +142,7 @@ class RailroadOptions:
         if isinstance(self.ALLOWED_SCHEMES, str):
             raise TypeError("ALLOWED_SCHEMES must be an iterable of scheme strings, not a str.")
         self.ALLOWED_SCHEMES = {s.lower() if s.isascii() else s for s in self.ALLOWED_SCHEMES}
+        self.MAX_TEXT_CELLS = _validateMaxTextCells(self.MAX_TEXT_CELLS)
 
 
 Options = RailroadOptions()

@@ -520,3 +520,96 @@ fn all_components_across_alignments_and_charsets() {
         }
     }
 }
+
+#[test]
+fn max_text_cells_cap() {
+    assert_eq!(Options::default().max_text_cells, Some(1_000_000));
+    assert_eq!(Options::ascii().max_text_cells, Some(1_000_000));
+
+    // Cells are counted as width * height before newlines and HTML escaping.
+    let d = diagram(["<a & b>"]);
+    let td = d.to_text_diagram_with(&Options::default().with_max_text_cells(Some(0)));
+    let cells = td.width() * td.height();
+    let exact_opts = Options::default()
+        .with_escape_html(true)
+        .with_max_text_cells(Some(cells));
+    let escaped = d.try_to_text_with(&exact_opts).unwrap();
+    assert!(escaped.chars().count() > cells);
+    assert_eq!(escaped, d.try_to_text().unwrap());
+    let mut buf = String::new();
+    d.write_text_with(&mut buf, &exact_opts).unwrap();
+    assert_eq!(buf, escaped);
+
+    for limit in [cells - 1, 0] {
+        let opts = Options::default().with_max_text_cells(Some(limit));
+        let err: DiagramError = d.try_to_text_with(&opts).unwrap_err();
+        assert!(err.message().contains("max_text_cells"), "{err}");
+        let mut out = String::new();
+        assert_eq!(d.write_text_with(&mut out, &opts), Err(std::fmt::Error));
+        assert!(out.is_empty());
+        assert!(std::panic::catch_unwind(|| d.to_text_with(&opts)).is_err());
+    }
+
+    // Zero-cell nodes fit within Some(0); Node methods enforce the same cap.
+    let empty_seq: Node = sequence(Vec::<Node>::new()).into();
+    assert_eq!(
+        empty_seq
+            .try_to_text_with(&Options::default().with_max_text_cells(Some(0)))
+            .unwrap(),
+        "\n"
+    );
+    let leaf: Node = terminal("foo").into();
+    let leaf_td = leaf.to_text_diagram_with(&Options::default().with_max_text_cells(Some(0)));
+    let leaf_cells = leaf_td.width() * leaf_td.height();
+    assert_eq!(
+        leaf.try_to_text_with(&Options::default().with_max_text_cells(Some(leaf_cells)))
+            .unwrap(),
+        leaf.try_to_text().unwrap()
+    );
+    let tight = Options::default().with_max_text_cells(Some(leaf_cells - 1));
+    assert!(leaf.try_to_text_with(&tight).is_err());
+    let mut leaf_out = String::new();
+    assert_eq!(
+        leaf.write_text_with(&mut leaf_out, &tight),
+        Err(std::fmt::Error)
+    );
+    assert!(leaf_out.is_empty());
+    assert!(std::panic::catch_unwind(|| leaf.to_text_with(&tight)).is_err());
+
+    // None disables the default cap.
+    let over_default = diagram([terminal("x".repeat(350_000))]);
+    let over_td = over_default.to_text_diagram();
+    assert!(over_td.width() * over_td.height() > 1_000_000);
+    assert!(over_default.try_to_text().is_err());
+    let mut over_out = String::new();
+    assert_eq!(over_default.write_text(&mut over_out), Err(std::fmt::Error));
+    assert!(over_out.is_empty());
+    let rendered = over_default
+        .try_to_text_with(&Options::default().with_max_text_cells(None))
+        .unwrap();
+    assert_eq!(
+        rendered.chars().count(),
+        (over_td.width() + 1) * over_td.height()
+    );
+
+    // Huge sparse diagrams fail before materializing grids or O(N * height) connectors.
+    let make_skips = |n: usize| -> Vec<Node> { std::iter::repeat_with(skip).take(n).collect() };
+    let mut stack_items = vec![Node::from("x".repeat(10_000))];
+    stack_items.extend(make_skips(1000));
+    let mut os_items = vec![Node::from(stack(make_skips(2000)))];
+    os_items.extend(make_skips(2000));
+    let mut hc_items = vec![
+        Node::from(choice(1999, make_skips(2000))),
+        Node::from(stack(make_skips(2000))),
+    ];
+    hc_items.extend(make_skips(2000));
+    for huge in [
+        diagram([stack(stack_items)]),
+        diagram([optional_sequence(os_items)]),
+        diagram([horizontal_choice(hc_items)]),
+    ] {
+        let huge_td = huge.to_text_diagram();
+        assert!(huge_td.width() * huge_td.height() > 1_000_000);
+        assert!(huge.try_to_text().is_err());
+    }
+}

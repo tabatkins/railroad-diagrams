@@ -19,6 +19,7 @@ export declare class RailroadOptions {
 	TEXT_PARTS: Record<string, string>;
 	ALLOWED_SCHEMES: string[];
 	ALLOW_STYLE: boolean;
+	MAX_TEXT_CELLS: number | null;
 	constructor(options?: Partial<RailroadOptions>);
 }
 

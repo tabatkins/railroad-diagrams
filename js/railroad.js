@@ -116,6 +116,17 @@ const PARTS_ASCII = {
 	"tee_right"					:	"|",
 };
 
+function validateMaxTextCells(value) {
+	if(value === null) return null;
+	if(typeof value !== "number" || !Number.isInteger(value)) {
+		throw new TypeError("MAX_TEXT_CELLS must be a non-negative integer or null.");
+	}
+	if(value < 0) {
+		throw new RangeError("MAX_TEXT_CELLS must be non-negative.");
+	}
+	return value === 0 ? 0 : value;
+}
+
 export class RailroadOptions {
 	constructor({
 		DEBUG = false,
@@ -130,6 +141,7 @@ export class RailroadOptions {
 		TEXT_PARTS = PARTS_UNICODE,
 		ALLOWED_SCHEMES = [],
 		ALLOW_STYLE = false,
+		MAX_TEXT_CELLS = 1_000_000,
 	} = {}) {
 		this.DEBUG = DEBUG; // if true, writes some debug information into attributes
 		this.VS = VS; // minimum vertical separation between things. For a 3px stroke, must be at least 4
@@ -151,6 +163,7 @@ export class RailroadOptions {
 		}
 		this.ALLOWED_SCHEMES = Array.from(ALLOWED_SCHEMES, s => String(s).toLowerCase()); // Extra allowed href schemes (http/https always allowed)
 		this.ALLOW_STYLE = ALLOW_STYLE; // if true, emits inline <style> elements for node style CSS (wrapped in @scope)
+		this.MAX_TEXT_CELLS = validateMaxTextCells(MAX_TEXT_CELLS); // max width * height cells for toText(), or null for no cap
 	}
 }
 
@@ -410,7 +423,14 @@ export class DiagramItem {
 	}
 	toText(options) {
 		const opts = resolveOptions(options);
+		const limit = validateMaxTextCells(opts.MAX_TEXT_CELLS);
 		var outputTD = this.toTextDiagram(opts);
+		if(limit !== null) {
+			const cells = outputTD.width * outputTD.height;
+			if(cells > limit) {
+				throw new RangeError(`Text diagram size (${outputTD.width}x${outputTD.height} = ${cells} cells) exceeds MAX_TEXT_CELLS (${limit}).`);
+			}
+		}
 		var output = outputTD+"";
 		if(opts.ESCAPE_HTML) {
 			output = output
@@ -679,43 +699,34 @@ export class OptionalSequence extends DiagramMultiContainer {
 		}
 
 		// The diagram starts with a line from its entry up to the skip-over-items line
-		var lines = [roundcorner_top_left + line];
-		for(var i = 0; i < SOILHeight; i++) {
-			lines.push(line_vertical + " ");
-		}
-		lines.push(roundcorner_bot_right + line);
-		var diagramTD = new TextDiagram(lines.length - 1, lines.length - 1, lines);
+		var diagramTD = TextDiagram._fromRuns(SOILHeight + 1, SOILHeight + 1, 2, [
+			[roundcorner_top_left + line, 1],
+			[line_vertical + " ", SOILHeight],
+			[roundcorner_bot_right + line, 1],
+		]);
 		for(const [itemNum, itemTD] of enumerate(itemTDs)) {
 			if(itemNum > 0) {
 				// All items except the leftmost start with a line from their entry down to their skip-under-item line,
 				// with a joining-line across at the skip-over-items line
-				lines = [];
-				lines.push(line + line);
-				for(i = 0; i < (diagramTD.exit - 1); i++) {
-					lines.push("  ");
-				}
-				lines.push(line + roundcorner_top_right);
-				for(i = 0; i < (itemTD.height - itemTD.entry - 1); i++) {
-					lines.push(" " + line_vertical);
-				}
-				lines.push(" " + roundcorner_bot_left);
-				var skipDownTD = new TextDiagram(diagramTD.exit, diagramTD.exit, lines);
+				var skipDownTD = TextDiagram._fromRuns(diagramTD.exit, diagramTD.exit, 2, [
+					[line + line, 1],
+					["  ", diagramTD.exit - 1],
+					[line + roundcorner_top_right, 1],
+					[" " + line_vertical, itemTD.height - itemTD.entry - 1],
+					[" " + roundcorner_bot_left, 1],
+				]);
 				diagramTD = diagramTD.appendRight(skipDownTD, "");
 				// All items except the leftmost next have a line from skip-over-items line down to their entry,
 				// with joining-lines at their entry and at their skip-under-item line
-				lines = [];
 				// All such items except the rightmost also have a continuation of the skip-over-items line
 				var lineToNextItem = itemNum < itemTDs.length - 1 ? line : " ";
-				lines.push(line + roundcorner_top_right + lineToNextItem);
-				for(i = 0; i < (diagramTD.exit - 1); i++) {
-					lines.push(" " + line_vertical + " ");
-				}
-				lines.push(line + roundcorner_bot_left + line);
-				for(i = 0; i < (itemTD.height - itemTD.entry - 1); i++) {
-					lines.push("   ");
-				}
-				lines.push(line + line + line);
-				var entryTD = new TextDiagram(diagramTD.exit, diagramTD.exit, lines);
+				var entryTD = TextDiagram._fromRuns(diagramTD.exit, diagramTD.exit, 3, [
+					[line + roundcorner_top_right + lineToNextItem, 1],
+					[" " + line_vertical + " ", diagramTD.exit - 1],
+					[line + roundcorner_bot_left + line, 1],
+					["   ", itemTD.height - itemTD.entry - 1],
+					[line + line + line, 1],
+				]);
 				diagramTD = diagramTD.appendRight(entryTD, "");
 			}
 			var partTD = new TextDiagram(0, 0, []);
@@ -735,19 +746,15 @@ export class OptionalSequence extends DiagramMultiContainer {
 			diagramTD = diagramTD.appendRight(partTD, "");
 			if(0 < itemNum) {
 				// All items except the leftmost have a line from their skip-under-item line to their exit
-				lines = [];
 				// All such items except the rightmost also have a joining-line across at the skip-over-items line
 				var skipOverChar = itemNum < itemTDs.length - 1 ? line : " ";
-				lines.push(skipOverChar.repeat(2));
-				for(i = 0; i < (diagramTD.exit - 1); i++) {
-					lines.push("  ");
-				}
-				lines.push(line + roundcorner_top_left);
-				for(i = 0; i < (partTD.height - partTD.exit - 2); i++) {
-					lines.push(" " + line_vertical);
-				}
-				lines.push(line + roundcorner_bot_right);
-				var skipUpTD = new TextDiagram(diagramTD.exit, diagramTD.exit, lines);
+				var skipUpTD = TextDiagram._fromRuns(diagramTD.exit, diagramTD.exit, 2, [
+					[skipOverChar.repeat(2), 1],
+					["  ", diagramTD.exit - 1],
+					[line + roundcorner_top_left, 1],
+					[" " + line_vertical, partTD.height - partTD.exit - 2],
+					[line + roundcorner_bot_right, 1],
+				]);
 				diagramTD = diagramTD.appendRight(skipUpTD, "");
 			}
 		}
@@ -967,29 +974,24 @@ export class HorizontalChoice extends DiagramMultiContainer {
 		var baselineToSUIL = max(itemTDs.slice(1), itemTD => itemTD.height - Math.min(itemTD.entry, itemTD.exit) - 1);
 
 		// The diagram starts with a line from its entry up to skip-over-items line
-		var lines = [roundcorner_top_left + line];
-		for(var i = 0; i < SOILToBaseline; i++) {
-			lines.push(line_vertical + " ");
-		}
-		lines.push(roundcorner_bot_right + line);
-		var diagramTD = new TextDiagram(lines.length - 1, lines.length - 1, lines);
+		var diagramTD = TextDiagram._fromRuns(SOILToBaseline + 1, SOILToBaseline + 1, 2, [
+			[roundcorner_top_left + line, 1],
+			[line_vertical + " ", SOILToBaseline],
+			[roundcorner_bot_right + line, 1],
+		]);
 		for(const [itemNum, itemTD] of enumerate(itemTDs)) {
 			if(itemNum > 0) {
 				// All items except the leftmost start with a line from the skip-over-items line down to their entry,
 				// with a joining-line across at the skip-under-items line
-				lines = [];
 				// All such items except the rightmost also have a continuation of the skip-over-items line
 				var lineToNextItem = itemNum == itemTDs.length - 1 ? " " : line;
-				lines.push(roundcorner_top_right + lineToNextItem);
-				for(i = 0; i < SOILToBaseline; i++) {
-					lines.push(line_vertical + " ");
-				}
-				lines.push(roundcorner_bot_left + line);
-				for(i = 0; i < baselineToSUIL; i++) {
-					lines.push("  ");
-				}
-				lines.push(line + line);
-				var entryTD = new TextDiagram(diagramTD.exit, diagramTD.exit, lines);
+				var entryTD = TextDiagram._fromRuns(diagramTD.exit, diagramTD.exit, 2, [
+					[roundcorner_top_right + lineToNextItem, 1],
+					[line_vertical + " ", SOILToBaseline],
+					[roundcorner_bot_left + line, 1],
+					["  ", baselineToSUIL],
+					[line + line, 1],
+				]);
 				diagramTD = diagramTD.appendRight(entryTD, "");
 			}
 			var partTD = new TextDiagram(0, 0, []);
@@ -1016,49 +1018,39 @@ export class HorizontalChoice extends DiagramMultiContainer {
 				var SUILLine = diagramTD.entry + baselineToSUIL + 1;
 				// All such items except the leftmost also have a continuation of the skip-under-items line from the previous item
 				var lineFromPrevItem = itemNum > 0 ? line : " ";
-				lines = [line + line];
+				var runs = [[line + line, 1]];
 				if(diagramTD.exit < SUILLine) {
-					for(i = 0; i < (diagramTD.exit - 1); i++) {
-						lines.push("  ");
-					}
-					lines.push(line + roundcorner_top_right);
-					for(i = 0; i < (SUILLine - diagramTD.exit - 1); i++) {
-						lines.push(" " + line_vertical);
-					}
-					lines.push(lineFromPrevItem + roundcorner_bot_left);
+					runs.push(
+						["  ", diagramTD.exit - 1],
+						[line + roundcorner_top_right, 1],
+						[" " + line_vertical, SUILLine - diagramTD.exit - 1],
+						[lineFromPrevItem + roundcorner_bot_left, 1],
+					);
 				} else if(diagramTD.exit == SUILLine) {
-					for(i = 0; i < (diagramTD.exit - 1); i++) {
-						lines.push("  ");
-					}
-					lines.push(line + line);
+					runs.push(
+						["  ", diagramTD.exit - 1],
+						[line + line, 1],
+					);
 				} else {
-					for(i = 0; i < (SUILLine - 1); i++) {
-						lines.push("  ");
-					}
-					lines.push(lineFromPrevItem + roundcorner_top_left);
-					for(i = 0; i < (diagramTD.exit - SUILLine - 1); i++) {
-						lines.push(" " + line_vertical);
-					}
-					lines.push(line + roundcorner_bot_right);
+					runs.push(
+						["  ", SUILLine - 1],
+						[lineFromPrevItem + roundcorner_top_left, 1],
+						[" " + line_vertical, diagramTD.exit - SUILLine - 1],
+						[line + roundcorner_bot_right, 1],
+					);
 				}
-				var exitTD = new TextDiagram(diagramTD.exit, diagramTD.entry, lines);
+				var exitTD = TextDiagram._fromRuns(diagramTD.exit, diagramTD.entry, 2, runs);
 				diagramTD = diagramTD.appendRight(exitTD, "");
 			} else {
 				// The rightmost item has a line from the skip-under-items line and from its exit up to the diagram exit
-				lines = [];
 				var lineFromExit = diagramTD.exit != diagramTD.entry ? " " : line;
-				lines.push(lineFromExit + roundcorner_top_left);
-				for(i = 0; i < (diagramTD.exit - diagramTD.entry - 1); i++) {
-					lines.push(" " + line_vertical);
-				}
-				if(diagramTD.exit != diagramTD.entry) {
-					lines.push(line + roundcorner_bot_right);
-				}
-				for(i = 0; i < (baselineToSUIL - (diagramTD.exit - diagramTD.entry)); i++) {
-					lines.push(" " + line_vertical);
-				}
-				lines.push(line + roundcorner_bot_right);
-				exitTD = new TextDiagram(diagramTD.exit - diagramTD.entry, 0, lines);
+				exitTD = TextDiagram._fromRuns(diagramTD.exit - diagramTD.entry, 0, 2, [
+					[lineFromExit + roundcorner_top_left, 1],
+					[" " + line_vertical, diagramTD.exit - diagramTD.entry - 1],
+					[line + roundcorner_bot_right, diagramTD.exit != diagramTD.entry ? 1 : 0],
+					[" " + line_vertical, baselineToSUIL - (diagramTD.exit - diagramTD.entry)],
+					[line + roundcorner_bot_right, 1],
+				]);
 				diagramTD = diagramTD.appendRight(exitTD, "");
 			}
 		}
@@ -2197,6 +2189,21 @@ export class TextDiagram {
 			throw new Error("Exit is not within diagram vertically:\n" + td._dump(false));
 		}
 		return td;
+	}
+	static _fromRuns(entry, exit, width, runs) {
+		const children = [];
+		let y = 0;
+		for(const [text, count] of runs) {
+			if(count <= 0) continue;
+			if(text.length !== width) {
+				throw new Error(`Run width ${text.length} does not match expected width ${width}: '${text}'`);
+			}
+			if(!/^ *$/.test(text)) {
+				children.push(0, y, { k: TEXT_NODE_FILL, unit: text, count: 1, height: count });
+			}
+			y += count;
+		}
+		return this._fromNode(entry, exit, width, y, composeTextNodes(children));
 	}
 	_asNode() {
 		if(this._lines !== null) {
