@@ -167,6 +167,26 @@ class TestTextDiagramRendering(OptionsResetTestCase):
                 lines = self._assert_rectangular(d.toText())
                 self.assertTrue(any(label in line for line in lines))
 
+    def test_tall_final_item_has_no_leading_blank_rows(self) -> None:
+        railroad.Options.ESCAPE_HTML = False
+        diagrams = [
+            Diagram(OptionalSequence(Skip(), "1")),
+            Diagram(OptionalSequence("1", "2", Choice(1, "3", "4"))),
+            Diagram(OptionalSequence("1", Stack("2", "3"), Choice(2, "4", "5", "6"))),
+            Diagram(OptionalSequence(Stack("1", "2"), Choice(1, "3", "4"))),
+            Diagram(HorizontalChoice(Skip(), "1")),
+            Diagram(HorizontalChoice(Choice(0, "A", "a"), Choice(1, "B", "b"))),
+            Diagram(HorizontalChoice("1", Stack("2", "3"), Choice(2, "4", "5", "6"))),
+        ]
+        for charset in (TextDiagram.PARTS_UNICODE, TextDiagram.PARTS_ASCII):
+            railroad.Options.TEXT_PARTS = dict(charset)
+            for align in ("center", "left", "right"):
+                railroad.Options.INTERNAL_ALIGNMENT = align
+                for diagram in diagrams:
+                    lines = self._assert_rectangular(diagram.toText())
+                    self.assertTrue(lines[0].strip(), f"Leading blank row in:\n{diagram.toText()}")
+                    self.assertTrue(lines[-1].strip(), f"Trailing blank row in:\n{diagram.toText()}")
+
     def test_all_components_across_alignments_and_charsets(self) -> None:
         railroad.Options.ESCAPE_HTML = False
         diagrams = [
@@ -175,8 +195,6 @@ class TestTextDiagramRendering(OptionsResetTestCase):
             Diagram(Sequence("1", "2", "3")),
             Diagram(Stack("short", "much longer", "mid")),
             Diagram(OptionalSequence("1", Choice(1, "2", "3"), "4")),
-            Diagram(OptionalSequence("1", "2", Choice(1, "3", "4"))),
-            Diagram(OptionalSequence(Skip(), "1")),
             Diagram(AlternatingSequence("short", "much longer")),
             Diagram(AlternatingSequence("much longer", "short")),
             Diagram(AlternatingSequence(Skip(), Skip())),

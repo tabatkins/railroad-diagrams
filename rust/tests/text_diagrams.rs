@@ -156,6 +156,51 @@ fn start_short_and_long_labels() {
 }
 
 #[test]
+fn tall_final_item_has_no_leading_blank_rows() {
+    let diagrams = [
+        diagram([optional_sequence(nodes![skip(), "1"])]),
+        diagram([optional_sequence(nodes!["1", "2", choice(1, ["3", "4"])])]),
+        diagram([optional_sequence(nodes![
+            "1",
+            stack(["2", "3"]),
+            choice(2, ["4", "5", "6"]),
+        ])]),
+        diagram([optional_sequence(nodes![
+            stack(["1", "2"]),
+            choice(1, ["3", "4"]),
+        ])]),
+        diagram([horizontal_choice(nodes![skip(), "1"])]),
+        diagram([horizontal_choice([
+            choice(0, ["A", "a"]),
+            choice(1, ["B", "b"]),
+        ])]),
+        diagram([horizontal_choice(nodes![
+            "1",
+            stack(["2", "3"]),
+            choice(2, ["4", "5", "6"]),
+        ])]),
+    ];
+
+    for parts in [TextParts::UNICODE, TextParts::ASCII] {
+        for align in [Alignment::Center, Alignment::Left, Alignment::Right] {
+            let opts = Options::default()
+                .with_escape_html(false)
+                .with_text_parts(parts)
+                .with_internal_alignment(align);
+            for d in &diagrams {
+                let text = d.to_text_with(&opts);
+                let lines = assert_rectangular(&text);
+                assert!(!lines[0].trim().is_empty(), "Leading blank row in:\n{text}");
+                assert!(
+                    !lines[lines.len() - 1].trim().is_empty(),
+                    "Trailing blank row in:\n{text}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn all_components_across_alignments_and_charsets() {
     let diagrams = [
         diagram([
@@ -169,8 +214,6 @@ fn all_components_across_alignments_and_charsets() {
         diagram([sequence(["1", "2", "3"])]),
         diagram([stack(["short", "much longer", "mid"])]),
         diagram([optional_sequence(nodes!["1", choice(1, ["2", "3"]), "4"])]),
-        diagram([optional_sequence(nodes!["1", "2", choice(1, ["3", "4"])])]),
-        diagram([optional_sequence(nodes![skip(), "1"])]),
         diagram([alternating_sequence("short", "much longer")]),
         diagram([alternating_sequence("much longer", "short")]),
         diagram([alternating_sequence(skip(), skip())]),

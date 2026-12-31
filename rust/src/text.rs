@@ -752,17 +752,13 @@ pub(crate) fn node_to_text_diagram(node: &Node, opts: &Options) -> TextDiagram {
                 .iter()
                 .map(|i| node_to_text_diagram(i, opts))
                 .collect();
-            let diagram_entry = item_tds.iter().map(TextDiagram::entry).max().unwrap_or(0);
             let soil_height = item_tds[..item_tds.len() - 1]
                 .iter()
                 .map(TextDiagram::entry)
                 .max()
                 .unwrap_or(0);
-            let top_to_soil = diagram_entry - soil_height;
 
-            let mut lines: Vec<String> = Vec::new();
-            push_n(&mut lines, "  ".to_string(), top_to_soil as isize);
-            lines.push(format!("{}{}", p.roundcorner_top_left, p.line));
+            let mut lines = vec![format!("{}{}", p.roundcorner_top_left, p.line)];
             push_n(
                 &mut lines,
                 format!("{} ", p.line_vertical),
@@ -774,14 +770,8 @@ pub(crate) fn node_to_text_diagram(node: &Node, opts: &Options) -> TextDiagram {
 
             for (item_num, item_td) in item_tds.iter().enumerate() {
                 if item_num > 0 {
-                    let mut lines: Vec<String> = Vec::new();
-                    push_n(&mut lines, "  ".to_string(), top_to_soil as isize);
-                    lines.push(format!("{}{}", p.line, p.line));
-                    push_n(
-                        &mut lines,
-                        "  ".to_string(),
-                        diagram_td.exit as isize - top_to_soil as isize - 1,
-                    );
+                    let mut lines = vec![format!("{}{}", p.line, p.line)];
+                    push_n(&mut lines, "  ".to_string(), diagram_td.exit as isize - 1);
                     lines.push(format!("{}{}", p.line, p.roundcorner_top_right));
                     push_n(
                         &mut lines,
@@ -792,21 +782,19 @@ pub(crate) fn node_to_text_diagram(node: &Node, opts: &Options) -> TextDiagram {
                     let skip_down_td = TextDiagram::new(diagram_td.exit, diagram_td.exit, lines);
                     diagram_td = diagram_td.append_right(&skip_down_td, "", opts);
 
-                    let mut lines: Vec<String> = Vec::new();
-                    push_n(&mut lines, "   ".to_string(), top_to_soil as isize);
                     let line_to_next_item = if item_num < item_tds.len() - 1 {
                         p.line
                     } else {
                         ' '
                     };
-                    lines.push(format!(
+                    let mut lines = vec![format!(
                         "{}{}{}",
                         p.line, p.roundcorner_top_right, line_to_next_item
-                    ));
+                    )];
                     push_n(
                         &mut lines,
                         format!(" {} ", p.line_vertical),
-                        diagram_td.exit as isize - top_to_soil as isize - 1,
+                        diagram_td.exit as isize - 1,
                     );
                     lines.push(format!("{}{}{}", p.line, p.roundcorner_bot_left, p.line));
                     push_n(
@@ -840,19 +828,13 @@ pub(crate) fn node_to_text_diagram(node: &Node, opts: &Options) -> TextDiagram {
                 diagram_td = diagram_td.append_right(&part_td, "", opts);
 
                 if item_num > 0 {
-                    let mut lines: Vec<String> = Vec::new();
-                    push_n(&mut lines, "  ".to_string(), top_to_soil as isize);
                     let skip_over_char = if item_num < item_tds.len() - 1 {
                         p.line
                     } else {
                         ' '
                     };
-                    lines.push(repeat_char(skip_over_char, 2));
-                    push_n(
-                        &mut lines,
-                        "  ".to_string(),
-                        diagram_td.exit as isize - top_to_soil as isize - 1,
-                    );
+                    let mut lines = vec![repeat_char(skip_over_char, 2)];
+                    push_n(&mut lines, "  ".to_string(), diagram_td.exit as isize - 1);
                     lines.push(format!("{}{}", p.line, p.roundcorner_top_left));
                     push_n(
                         &mut lines,
@@ -1000,13 +982,11 @@ pub(crate) fn node_to_text_diagram(node: &Node, opts: &Options) -> TextDiagram {
                 .iter()
                 .map(|i| node_to_text_diagram(i, opts))
                 .collect();
-            let diagram_entry = item_tds.iter().map(TextDiagram::entry).max().unwrap_or(0);
             let soil_to_baseline = item_tds[..item_tds.len() - 1]
                 .iter()
                 .map(TextDiagram::entry)
                 .max()
                 .unwrap_or(0);
-            let top_to_soil = diagram_entry - soil_to_baseline;
             let baseline_to_suil = item_tds[1..]
                 .iter()
                 .map(|td| td.height as isize - td.entry.min(td.exit) as isize)
@@ -1014,9 +994,7 @@ pub(crate) fn node_to_text_diagram(node: &Node, opts: &Options) -> TextDiagram {
                 .unwrap_or(0)
                 - 1;
 
-            let mut lines: Vec<String> = Vec::new();
-            push_n(&mut lines, "  ".to_string(), top_to_soil as isize);
-            lines.push(format!("{}{}", p.roundcorner_top_left, p.line));
+            let mut lines = vec![format!("{}{}", p.roundcorner_top_left, p.line)];
             push_n(
                 &mut lines,
                 format!("{} ", p.line_vertical),
@@ -1028,14 +1006,13 @@ pub(crate) fn node_to_text_diagram(node: &Node, opts: &Options) -> TextDiagram {
 
             for (item_num, item_td) in item_tds.iter().enumerate() {
                 if item_num > 0 {
-                    let mut lines: Vec<String> = Vec::new();
-                    push_n(&mut lines, "  ".to_string(), top_to_soil as isize);
                     let line_to_next_item = if item_num == item_tds.len() - 1 {
                         ' '
                     } else {
                         p.line
                     };
-                    lines.push(format!("{}{}", p.roundcorner_top_right, line_to_next_item));
+                    let mut lines =
+                        vec![format!("{}{}", p.roundcorner_top_right, line_to_next_item)];
                     push_n(
                         &mut lines,
                         format!("{} ", p.line_vertical),
@@ -1075,14 +1052,8 @@ pub(crate) fn node_to_text_diagram(node: &Node, opts: &Options) -> TextDiagram {
                 diagram_td = diagram_td.append_right(&part_td, "", opts);
 
                 if item_num < item_tds.len() - 1 {
-                    let mut lines: Vec<String> = Vec::new();
-                    push_n(&mut lines, "  ".to_string(), top_to_soil as isize);
-                    lines.push(format!("{}{}", p.line, p.line));
-                    push_n(
-                        &mut lines,
-                        "  ".to_string(),
-                        diagram_td.exit as isize - top_to_soil as isize - 1,
-                    );
+                    let mut lines = vec![format!("{}{}", p.line, p.line)];
+                    push_n(&mut lines, "  ".to_string(), diagram_td.exit as isize - 1);
                     lines.push(format!("{}{}", p.line, p.roundcorner_top_right));
                     push_n(
                         &mut lines,
@@ -1091,11 +1062,7 @@ pub(crate) fn node_to_text_diagram(node: &Node, opts: &Options) -> TextDiagram {
                     );
                     let line_from_prev_item = if item_num > 0 { p.line } else { ' ' };
                     lines.push(format!("{}{}", line_from_prev_item, p.roundcorner_bot_left));
-                    let entry = (diagram_entry as isize
-                        + 1
-                        + (diagram_td.exit as isize - diagram_td.entry as isize))
-                        as usize;
-                    let exit_td = TextDiagram::new(entry, diagram_entry + 1, lines);
+                    let exit_td = TextDiagram::new(diagram_td.exit, diagram_td.entry, lines);
                     diagram_td = diagram_td.append_right(&exit_td, "", opts);
                 } else {
                     let mut lines: Vec<String> = Vec::new();

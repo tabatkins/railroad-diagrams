@@ -154,6 +154,32 @@ describe("TextDiagram rendering", () => {
 		}
 	});
 
+	it("renders tall final items in OptionalSequence and HorizontalChoice without blank outer rows", () => {
+		Options.ESCAPE_HTML = false;
+		const diagrams = [
+			rr.Diagram(rr.OptionalSequence(rr.Skip(), "1")),
+			rr.Diagram(rr.OptionalSequence("1", "2", rr.Choice(1, "3", "4"))),
+			rr.Diagram(rr.OptionalSequence("1", rr.Stack("2", "3"), rr.Choice(2, "4", "5", "6"))),
+			rr.Diagram(rr.OptionalSequence(rr.Stack("1", "2"), rr.Choice(1, "3", "4"))),
+			rr.Diagram(rr.HorizontalChoice(rr.Skip(), "1")),
+			rr.Diagram(rr.HorizontalChoice(rr.Choice(0, "A", "a"), rr.Choice(1, "B", "b"))),
+			rr.Diagram(rr.HorizontalChoice("1", rr.Stack("2", "3"), rr.Choice(2, "4", "5", "6"))),
+		];
+
+		for (const charset of [TextDiagram.PARTS_UNICODE, TextDiagram.PARTS_ASCII]) {
+			Options.TEXT_PARTS = { ...charset };
+			for (const align of ["center", "left", "right"]) {
+				Options.INTERNAL_ALIGNMENT = align;
+				for (const diagram of diagrams) {
+					const text = diagram.toText();
+					const lines = assertRectangular(text);
+					assert.ok(lines[0].trim().length > 0, `Leading blank row in:\n${text}`);
+					assert.ok(lines[lines.length - 1].trim().length > 0, `Trailing blank row in:\n${text}`);
+				}
+			}
+		}
+	});
+
 	it("renders every component across all alignments and character sets", () => {
 		Options.ESCAPE_HTML = false;
 		const diagrams = [
@@ -162,8 +188,6 @@ describe("TextDiagram rendering", () => {
 			rr.Diagram(rr.Sequence("1", "2", "3")),
 			rr.Diagram(rr.Stack("short", "much longer", "mid")),
 			rr.Diagram(rr.OptionalSequence("1", rr.Choice(1, "2", "3"), "4")),
-			rr.Diagram(rr.OptionalSequence("1", "2", rr.Choice(1, "3", "4"))),
-			rr.Diagram(rr.OptionalSequence(rr.Skip(), "1")),
 			rr.Diagram(rr.AlternatingSequence("short", "much longer")),
 			rr.Diagram(rr.AlternatingSequence("much longer", "short")),
 			rr.Diagram(rr.AlternatingSequence(rr.Skip(), rr.Skip())),

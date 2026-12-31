@@ -668,20 +668,13 @@ export class OptionalSequence extends DiagramMultiContainer {
 		for(const item of this.items) {
 			itemTDs.push(item.toTextDiagram(opts));
 		}
-		// diagramEntry: distance from top to lowest entry, aka distance from top to diagram entry, aka final diagram entry and exit.
-		var diagramEntry = max(itemTDs, itemTD => itemTD.entry);
-		// SOILHeight: distance from top to lowest entry before rightmost item, aka distance from skip-over-items line to rightmost entry, aka SOIL height.
+		// SOILHeight: rows between the skip-over-items line and the entry baseline.
+		// If the rightmost item rises above the skip-over-items line, appendRight pads the top.
 		var SOILHeight = max(itemTDs.slice(0, -1), itemTD => itemTD.entry);
-		// topToSOIL: distance from top to skip-over-items line.
-		var topToSOIL = diagramEntry - SOILHeight;
 
 		// The diagram starts with a line from its entry up to the skip-over-items line
-		var lines = [];
-		for(var i = 0; i < topToSOIL; i++) {
-			lines.push("  ");
-		}
-		lines.push(roundcorner_top_left + line);
-		for(i = 0; i < SOILHeight; i++) {
+		var lines = [roundcorner_top_left + line];
+		for(var i = 0; i < SOILHeight; i++) {
 			lines.push(line_vertical + " ");
 		}
 		lines.push(roundcorner_bot_right + line);
@@ -691,11 +684,8 @@ export class OptionalSequence extends DiagramMultiContainer {
 				// All items except the leftmost start with a line from their entry down to their skip-under-item line,
 				// with a joining-line across at the skip-over-items line
 				lines = [];
-				for(i = 0; i < topToSOIL; i++) {
-					lines.push("  ");
-				}
 				lines.push(line + line);
-				for(i = 0; i < (diagramTD.exit - topToSOIL - 1); i++) {
+				for(i = 0; i < (diagramTD.exit - 1); i++) {
 					lines.push("  ");
 				}
 				lines.push(line + roundcorner_top_right);
@@ -708,13 +698,10 @@ export class OptionalSequence extends DiagramMultiContainer {
 				// All items except the leftmost next have a line from skip-over-items line down to their entry,
 				// with joining-lines at their entry and at their skip-under-item line
 				lines = [];
-				for(i = 0; i < topToSOIL; i++) {
-					lines.push("   ");
-				}
 				// All such items except the rightmost also have a continuation of the skip-over-items line
 				var lineToNextItem = itemNum < itemTDs.length - 1 ? line : " ";
 				lines.push(line + roundcorner_top_right + lineToNextItem);
-				for(i = 0; i < (diagramTD.exit - topToSOIL - 1); i++) {
+				for(i = 0; i < (diagramTD.exit - 1); i++) {
 					lines.push(" " + line_vertical + " ");
 				}
 				lines.push(line + roundcorner_bot_left + line);
@@ -747,13 +734,10 @@ export class OptionalSequence extends DiagramMultiContainer {
 			if(0 < itemNum) {
 				// All items except the leftmost have a line from their skip-under-item line to their exit
 				lines = [];
-				for(i = 0; i < topToSOIL; i++) {
-					lines.push("  ");
-				}
 				// All such items except the rightmost also have a joining-line across at the skip-over-items line
 				var skipOverChar = itemNum < itemTDs.length - 1 ? line : " ";
 				lines.push(skipOverChar.repeat(2));
-				for(i = 0; i < (diagramTD.exit - topToSOIL - 1); i++) {
+				for(i = 0; i < (diagramTD.exit - 1); i++) {
 					lines.push("  ");
 				}
 				lines.push(line + roundcorner_top_left);
@@ -971,22 +955,15 @@ export class HorizontalChoice extends DiagramMultiContainer {
 		for(const item of this.items) {
 			itemTDs.push(item.toTextDiagram(opts));
 		}
-		// diagramEntry: distance from top to lowest entry, aka distance from top to diagram entry, aka final diagram entry and exit.
-		var diagramEntry = max(itemTDs, itemTD => itemTD.entry);
-		// SOILToBaseline: distance from top to lowest entry before rightmost item, aka distance from skip-over-items line to rightmost entry, aka SOIL height.
+		// SOILToBaseline: rows between the skip-over-items line and the entry baseline.
+		// If the rightmost item rises above the skip-over-items line, appendRight pads the top.
 		var SOILToBaseline = max(itemTDs.slice(0, -1), itemTD => itemTD.entry);
-		// topToSOIL: distance from top to skip-over-items line.
-		var topToSOIL = diagramEntry - SOILToBaseline;
 		// baselineToSUIL: distance from lowest entry or exit after leftmost item to bottom, aka distance from entry to skip-under-items line, aka SUIL height.
 		var baselineToSUIL = max(itemTDs.slice(1), itemTD => itemTD.height - Math.min(itemTD.entry, itemTD.exit) - 1);
 
 		// The diagram starts with a line from its entry up to skip-over-items line
-		var lines = [];
-		for(var i = 0; i < topToSOIL; i++) {
-			lines.push("  ");
-		}
-		lines.push(roundcorner_top_left + line);
-		for(i = 0; i < SOILToBaseline; i++) {
+		var lines = [roundcorner_top_left + line];
+		for(var i = 0; i < SOILToBaseline; i++) {
 			lines.push(line_vertical + " ");
 		}
 		lines.push(roundcorner_bot_right + line);
@@ -996,9 +973,6 @@ export class HorizontalChoice extends DiagramMultiContainer {
 				// All items except the leftmost start with a line from the skip-over-items line down to their entry,
 				// with a joining-line across at the skip-under-items line
 				lines = [];
-				for(i = 0; i < topToSOIL; i++) {
-					lines.push("  ");
-				}
 				// All such items except the rightmost also have a continuation of the skip-over-items line
 				var lineToNextItem = itemNum == itemTDs.length - 1 ? " " : line;
 				lines.push(roundcorner_top_right + lineToNextItem);
@@ -1042,11 +1016,8 @@ export class HorizontalChoice extends DiagramMultiContainer {
 				// All items except the rightmost have a line from their exit down to the skip-under-items line,
 				// with a joining-line across at the skip-over-items line
 				lines = [];
-				for(i = 0; i < topToSOIL; i++) {
-					lines.push("  ");
-				}
 				lines.push(line + line);
-				for(i = 0; i < (diagramTD.exit - topToSOIL - 1); i++) {
+				for(i = 0; i < (diagramTD.exit - 1); i++) {
 					lines.push("  ");
 				}
 				lines.push(line + roundcorner_top_right);
@@ -1056,8 +1027,7 @@ export class HorizontalChoice extends DiagramMultiContainer {
 				// All such items except the leftmost also have a continuation of the skip-under-items line from the previous item
 				var lineFromPrevItem = itemNum > 0 ? line : " ";
 				lines.push(lineFromPrevItem + roundcorner_bot_left);
-				var entry = diagramEntry + 1 + (diagramTD.exit - diagramTD.entry);
-				var exitTD = new TextDiagram(entry, diagramEntry + 1, lines);
+				var exitTD = new TextDiagram(diagramTD.exit, diagramTD.entry, lines);
 				diagramTD = diagramTD.appendRight(exitTD, "");
 			} else {
 				// The rightmost item has a line from the skip-under-items line and from its exit up to the diagram exit
