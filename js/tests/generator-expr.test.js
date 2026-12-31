@@ -1,17 +1,182 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import rr, { Diagram, ComplexDiagram } from "../railroad.js";
 import { parseJsExpr } from "../../docs/js-expr.js";
+import { buildPages, importMapHash } from "../../.github/scripts/build-pages.mjs";
+
+const STRICT_IMPORT_MAP_LOADER = `
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+
+let baseUrl, entryUrl, imports, rootUrl;
+export function initialize(data) {
+	({ baseUrl, entryUrl, imports, rootUrl } = data);
+}
+export function resolve(specifier, context) {
+	let resolved;
+	if (specifier === entryUrl) {
+		resolved = new URL(specifier);
+	} else if (Object.hasOwn(imports, specifier)) {
+		resolved = new URL(imports[specifier], baseUrl);
+	} else if (specifier.startsWith("./") || specifier.startsWith("../")) {
+		resolved = new URL(specifier, context.parentURL);
+	} else {
+		throw new Error(\`Unmapped specifier: \${specifier} (from \${context.parentURL})\`);
+	}
+	if (!resolved.href.startsWith(rootUrl)) {
+		throw new Error(\`Resolved outside root: \${resolved.href}\`);
+	}
+	if (!fs.statSync(fileURLToPath(resolved)).isFile()) {
+		throw new Error(\`Missing module file: \${resolved.href}\`);
+	}
+	return { url: resolved.href, format: "module", shortCircuit: true };
+}
+`;
+
+function verifyGeneratorHtml(htmlPath) {
+	const html = readFileSync(htmlPath, "utf8");
+	assert.ok(!html.includes("esm.sh"));
+	assert.ok(html.includes('<script type=module src="./generator.js"></script>'));
+	assert.ok(!/\son[a-z]+\s*=/i.test(html));
+
+	const scripts = [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)];
+	assert.equal(scripts.length, 2);
+	assert.equal(scripts[0][1].trim(), 'type="importmap"');
+	assert.equal(scripts[1][1].trim(), 'type=module src="./generator.js"');
+	assert.equal(scripts[1][2], "");
+
+	const cspMatch = /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/.exec(html);
+	assert.ok(cspMatch, "missing CSP meta tag");
+	assert.ok(cspMatch.index < html.indexOf("<link "), "CSP meta must precede external resources");
+	const directives = new Map(
+		cspMatch[1]
+			.split(";")
+			.map((d) => d.trim())
+			.filter(Boolean)
+			.map((d) => {
+				const [name, ...values] = d.split(/\s+/);
+				return [name, values];
+			}),
+	);
+	assert.deepEqual(directives.get("default-src"), ["'none'"]);
+	assert.deepEqual(directives.get("script-src"), ["'self'", `'${importMapHash(html)}'`]);
+	assert.deepEqual(directives.get("base-uri"), ["'none'"]);
+	assert.deepEqual(directives.get("form-action"), ["'none'"]);
+	assert.ok(!directives.has("frame-ancestors"), "frame-ancestors is ignored in <meta> CSP");
+	assert.ok(!cspMatch[1].includes("unsafe-eval"));
+
+	const { imports } = JSON.parse(scripts[0][2]);
+	const baseUrl = pathToFileURL(htmlPath);
+	for (const target of Object.values(imports)) {
+		assert.match(target, /^\.\.?\//, `import map target must be relative: ${target}`);
+		assert.ok(existsSync(fileURLToPath(new URL(target, baseUrl))), `missing target: ${target}`);
+	}
+	return imports;
+}
 
 describe("generator JS expression parser", () => {
-	it("is wired into docs/generator.html without eval or new Function", () => {
-		const html = readFileSync(new URL("../../docs/generator.html", import.meta.url), "utf8");
-		assert.ok(html.includes('import { parseJsExpr } from "./js-expr.js";'));
-		assert.ok(html.includes("parseJsExpr(input, rr)"));
-		assert.ok(!/\beval\s*\(/.test(html));
-		assert.ok(!/\bnew\s+Function\b/.test(html));
+	it("is wired into docs/generator.html and docs/generator.js without eval or new Function", () => {
+		const htmlPath = fileURLToPath(new URL("../../docs/generator.html", import.meta.url));
+		const jsPath = fileURLToPath(new URL("../../docs/generator.js", import.meta.url));
+		const html = readFileSync(htmlPath, "utf8");
+		const js = readFileSync(jsPath, "utf8");
+		assert.ok(html.includes('<script type=module src="./generator.js"></script>'));
+		assert.ok(js.includes('import { parseJsExpr } from "./js-expr.js";'));
+		assert.ok(js.includes("parseJsExpr(input, rr)"));
+		for (const src of [html, js]) {
+			assert.ok(!/\beval\s*\(/.test(src));
+			assert.ok(!/\bnew\s+Function\b/.test(src));
+		}
+		execFileSync(process.execPath, ["--check", "--input-type=module"], { input: js });
+	});
+
+	it("vendors kdljs and enforces a matching CSP import-map hash locally and in built Pages", () => {
+		const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
+		const tmp = mkdtempSync(path.join(tmpdir(), "rr-pages-"));
+		try {
+			const loaderPath = path.join(tmp, "loader.mjs");
+			writeFileSync(loaderPath, STRICT_IMPORT_MAP_LOADER);
+
+			const siteDir = path.join(tmp, "site");
+			buildPages(siteDir);
+
+			for (const rel of [
+				".nojekyll",
+				"js/railroad.css",
+				"js/railroad.js",
+				"js/dsl.js",
+				"js/parser.js",
+				"js/vendor/kdljs/src/index.js",
+				"js/vendor/kdljs/LICENSE",
+				"js/vendor/chevrotain/chevrotain.min.js",
+				"js/vendor/chevrotain/LICENSE.txt",
+			]) {
+				assert.ok(existsSync(path.join(siteDir, rel)), `missing built file: ${rel}`);
+			}
+			for (const rel of ["generator.html", "generator.js", "example.html"]) {
+				assert.ok(!readFileSync(path.join(siteDir, rel), "utf8").includes("../js/"), rel);
+			}
+			const builtJs = readFileSync(path.join(siteDir, "generator.js"), "utf8");
+			execFileSync(process.execPath, ["--check", "--input-type=module"], { input: builtJs });
+			assert.ok(
+				!readFileSync(path.join(siteDir, "js/vendor/chevrotain/chevrotain.min.js"), "utf8").includes(
+					"sourceMappingURL",
+				),
+			);
+
+			const expectedSvg = rr
+				.Diagram(rr.Optional("+", "skip"), rr.Choice(0, rr.NonTerminal("a"), rr.NonTerminal("b")))
+				.toString();
+			const cases = [
+				{
+					htmlPath: path.join(repoRoot, "docs", "generator.html"),
+					entryPath: path.join(repoRoot, "js", "parser.js"),
+					rootDir: repoRoot,
+				},
+				{
+					htmlPath: path.join(siteDir, "generator.html"),
+					entryPath: path.join(siteDir, "js", "parser.js"),
+					rootDir: siteDir,
+				},
+			];
+			for (const { htmlPath, entryPath, rootDir } of cases) {
+				const imports = verifyGeneratorHtml(htmlPath);
+				const data = {
+					baseUrl: pathToFileURL(htmlPath).href,
+					entryUrl: pathToFileURL(entryPath).href,
+					rootUrl: pathToFileURL(rootDir + path.sep).href,
+					imports,
+				};
+				const runner = `
+					import { register } from "node:module";
+					const data = JSON.parse(process.env.LOADER_DATA);
+					register(process.env.LOADER_URL, { data });
+					const { parseKdl } = await import(data.entryUrl);
+					process.stdout.write(parseKdl('opt skip { t "+" }\\nchoice 0 { n "a"; n "b" }').toString());
+				`;
+				const svg = execFileSync(
+					process.execPath,
+					["--disallow-code-generation-from-strings", "--input-type=module", "-e", runner],
+					{
+						encoding: "utf8",
+						env: {
+							...process.env,
+							LOADER_URL: pathToFileURL(loaderPath).href,
+							LOADER_DATA: JSON.stringify(data),
+						},
+					},
+				);
+				assert.equal(svg, expectedSvg);
+			}
+		} finally {
+			rmSync(tmp, { recursive: true, force: true });
+		}
 	});
 
 	it("parses the default generator example and all diagram constructors", () => {

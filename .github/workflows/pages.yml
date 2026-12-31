@@ -9,6 +9,9 @@ on:
       - "js/railroad.js"
       - "js/dsl.js"
       - "js/parser.js"
+      - "js/package.json"
+      - "js/package-lock.json"
+      - ".github/scripts/build-pages.mjs"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -20,9 +23,33 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     permissions:
       contents: read
+      pages: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Install JS runtime dependencies
+        working-directory: js
+        run: npm ci --ignore-scripts --omit=dev
+      - name: Configure Pages
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
+      - name: Assemble site
+        run: node .github/scripts/build-pages.mjs _site
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    permissions:
       pages: write
       id-token: write
     environment:
@@ -30,22 +57,6 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Configure Pages
-        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
-      - name: Assemble site
-        run: |
-          mkdir -p _site/js
-          cp -R docs/. _site/
-          cp js/railroad.css js/railroad.js js/dsl.js js/parser.js _site/js/
-          sed -i 's|\.\./js/|./js/|g' _site/generator.html _site/example.html
-          touch _site/.nojekyll
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
-        with:
-          path: _site
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
