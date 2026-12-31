@@ -628,6 +628,7 @@ class ParserTests(unittest.TestCase):
             self.assertEqual(parsed.toSvg(), expected)
 
     def test_kdl_errors(self) -> None:
+        hugeHex = "0x" + "f" * 4000
         badCases = [
             "T {",  # invalid KDL syntax
             'T "a" skip=true',  # KDL v1 boolean rejected in strict KDL v2
@@ -661,7 +662,24 @@ class ParserTests(unittest.TestCase):
             "Block width=" + "9" * 400,  # overflows float
             "Block width=0x" + "f" * 300,  # hex int overflows float
             "Block width=-0x" + "f" * 300,  # negative hex int overflows float
-            "Block width=0x" + "f" * 4000,  # hex int exceeds int_max_str_digits
+            f"Block width={hugeHex}",  # hex int exceeds int_max_str_digits
+            f"Choice {hugeHex} {{ T a }}",  # huge radix int in Choice index
+            f"Choice -{hugeHex} {{ T a }}",
+            f"Choice default={hugeHex} {{ T a }}",
+            f"Choice normal={hugeHex} {{ T a }}",
+            "Choice 0o" + "7" * 5000 + " { T a }",
+            "Choice 0b" + "1" * 15000 + " { T a }",
+            f"Choice (foo){hugeHex} {{ T a }}",
+            f"MultipleChoice {hugeHex} {{ T a }}",  # huge radix int in MultipleChoice index
+            f"MultipleChoice default={hugeHex} {{ T a }}",
+            f"MultipleChoice normal={hugeHex} {{ T a }}",
+            f"Block needsSpace={hugeHex}",  # huge radix int in bool/skip error paths
+            f"Block needs-space={hugeHex}",
+            f"Optional {hugeHex} {{ T a }}",
+            f"Optional skip={hugeHex} {{ T a }}",
+            f"Optional (foo){hugeHex} {{ T a }}",
+            f"ZeroOrMore {hugeHex} {{ T a }}",
+            f"ZeroOrMore skip={hugeHex} {{ T a }}",
             "Block width=#true",  # bool
             "Block needsSpace=#true needs-space=#false",  # duplicate prop
             'Seq { style "x" }',  # Style-only containers

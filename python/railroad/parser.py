@@ -6,6 +6,7 @@ import dataclasses
 import decimal
 import math
 import re
+import sys
 from typing import Any, Literal
 
 import kdl
@@ -732,6 +733,9 @@ def _kdlExpectInt(val: Any, context: str) -> int:
     if isinstance(val, bool):
         raise ParseError(f"{context} must be an integer, got bool.")
     if isinstance(val, int):
+        if val < -sys.maxsize - 1 or val > sys.maxsize:
+            # Avoid formatting val: huge radix ints can exceed Python's int_max_str_digits.
+            raise ParseError(f"{context} integer is out of range.")
         return val
     if isinstance(val, float | decimal.Decimal):
         fval = float(val)
@@ -759,7 +763,7 @@ def _kdlExpectNumber(val: Any, context: str) -> int | float:
 
 def _kdlExpectBool(val: Any, context: str) -> bool:
     if not isinstance(val, bool):
-        raise ParseError(f"{context} must be a boolean, got {val!r}.")
+        raise ParseError(f"{context} must be a boolean, got {type(val).__name__}.")
     return val
 
 
@@ -768,7 +772,8 @@ def _kdlExpectSkip(val: Any, cmd: str) -> bool:
         return val
     if val == "skip":
         return True
-    raise ParseError(f"{cmd} skip option must be a boolean or 'skip', got {val!r}.")
+    got = repr(val) if isinstance(val, str) else type(val).__name__
+    raise ParseError(f"{cmd} skip option must be a boolean or 'skip', got {got}.")
 
 
 def _parseKdlStyle(node: Any) -> str:
