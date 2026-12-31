@@ -208,10 +208,16 @@ describe("SVG rendering and components", () => {
 			createElementNS(_ns, tag) {
 				return {
 					tagName: tag,
+					attrs: {},
+					nsAttrs: {},
 					children: [],
 					textContent: "",
-					setAttribute() {},
-					setAttributeNS() {},
+					setAttribute(k, v) {
+						this.attrs[k] = v;
+					},
+					setAttributeNS(_ns, k, v) {
+						this.nsAttrs[k] = v;
+					},
 					appendChild(child) {
 						this.children.push(child);
 						return child;
@@ -228,6 +234,13 @@ describe("SVG rendering and components", () => {
 			assert.deepEqual(dom.children[1], { nodeType: 3, text: "42" });
 			assert.equal(dom.children[2].tagName, "tspan");
 			assert.equal(dom.children[2].textContent, "<ok>");
+
+			// SVG() ignores inherited properties on attrs.
+			const inherited = Object.create({ onclick: "bad()", "xlink:href": "javascript:bad()" });
+			inherited.class = "ok";
+			const ownOnly = new SvgElement("g", inherited).toSVG();
+			assert.deepEqual(ownOnly.attrs, { class: "ok" });
+			assert.deepEqual(ownOnly.nsAttrs, {});
 		} finally {
 			globalThis.document = prevDocument;
 		}
@@ -781,6 +794,89 @@ describe("SVG rendering and components", () => {
 				}),
 			(err) => err.status === 1 && /Invalid --max-text-cells/.test(err.stderr),
 		);
+
+		// CLI text modes replace C0/C1 controls (except tab/LF/CR) with U+FFFD.
+		const ctrlDsl = "T: a\x00\x01\x07\x08\x0e\x1b[31m\x1f\x7f\u0080\u009b31m\u009f \t\u00a0b\n";
+		const expectedDsl = "a\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD[31m\uFFFD\uFFFD\uFFFD\uFFFD31m\uFFFD \t\u00a0b";
+		const ctrlKdl = 't "x\\u{0b}\\u{0c}\\u{85}\\ry"\n';
+		const expectedKdl = "x\uFFFD\uFFFD\uFFFD\ry";
+		for (const mode of ["unicode", "ascii"]) {
+			assert.ok(capture([mode, "-s", "dsl"], ctrlDsl).includes(expectedDsl));
+			assert.ok(capture([mode, "-s", "kdl"], ctrlKdl).includes(expectedKdl));
+		}
+		assert.ok(capture(["svg", "-s", "dsl"], "T: a\x1b\x7f\u009bb\n").includes(">a\uFFFD\x7f\u009bb</text>"));
+	});
+
+	it("sanitizes XML 1.0-illegal characters in SVG strings and DOM toSVG()", () => {
+		const raw =
+			"\x00\x01\x08\t\n\x0b\x0c\r\x0e\x1b\x1f \x7f\u0080\u009f" +
+			"\uD800a\uDFFFb\uDC00\uD800c\uD83D\uD83D\uDE00\uFFFD\uFFFE\uFFFF\u{1F600}";
+		const clean =
+			"\uFFFD\uFFFD\uFFFD\t\n\uFFFD\uFFFD\r\uFFFD\uFFFD\uFFFD \x7f\u0080\u009f" +
+			"\uFFFDa\uFFFDb\uFFFD\uFFFDc\uFFFD\u{1F600}\uFFFD\uFFFD\uFFFD\u{1F600}";
+
+		const term = rr.Terminal(raw, { title: `tip:${raw}`, cls: `c:${raw}` });
+		const d = rr.Diagram(
+			rr.Start({ type: "simple", label: `lbl:${raw}` }),
+			term,
+			rr.NonTerminal(`nt:${raw}`),
+			rr.Comment(`cm:${raw}`),
+			{ style: `/* ${raw} */]]></style\f>` },
+		);
+		const opts = { ALLOW_STYLE: true, DIAGRAM_CLASS: `rr:${raw}` };
+		const svg = d.toStandalone(`/* stand:${raw} */`, opts);
+		assert.ok(svg.includes(`class="rr:${clean}"`));
+		assert.ok(svg.includes(`class="terminal c:${clean}"`));
+		assert.ok(svg.includes(`>${clean}</text>`));
+		assert.ok(svg.includes(`<title>tip:${clean}</title>`));
+		assert.ok(svg.includes(`>lbl:${clean}</text>`));
+		assert.ok(svg.includes(`>nt:${clean}</text>`));
+		assert.ok(svg.includes(`>cm:${clean}</text>`));
+		assert.ok(svg.includes(`/* ${clean} */]]\\><\\/style\uFFFD>`));
+		assert.ok(svg.includes(`/* stand:${clean} */`));
+
+		// AST fields and library toText() output stay untouched.
+		assert.equal(term.text, raw);
+		assert.equal(term.title, `tip:${raw}`);
+		assert.equal(term.cls, `c:${raw}`);
+		assert.equal(d.style, `/* ${raw} */]]></style\f>`);
+		assert.ok(rr.Diagram("a\x1b[31mb").toText().includes("\x1b[31m"));
+
+		// DOM toSVG() sanitizes attributes, textContent (including <style>), and text-node children.
+		const prevDocument = globalThis.document;
+		globalThis.document = {
+			createElementNS(_ns, tag) {
+				return {
+					tagName: tag,
+					attrs: {},
+					nsAttrs: {},
+					children: [],
+					textContent: "",
+					setAttribute(k, v) { this.attrs[k] = v; },
+					setAttributeNS(_ns2, k, v) { this.nsAttrs[k] = v; },
+					appendChild(child) { this.children.push(child); return child; },
+				};
+			},
+			createTextNode(text) {
+				return { nodeType: 3, text };
+			},
+		};
+		try {
+			const dom = d.toSVG(opts);
+			assert.equal(dom.attrs.class, `rr:${clean}`);
+			const styleEl = dom.children.find((c) => c.tagName === "style");
+			assert.equal(styleEl.textContent, `@scope {\n/* ${clean} */]]></style\uFFFD>\n}`);
+			const termEl = dom.children[0].children.find((c) => c.attrs?.class?.startsWith("terminal "));
+			assert.equal(termEl.attrs.class, `terminal c:${clean}`);
+			assert.equal(termEl.children.find((c) => c.tagName === "text").textContent, clean);
+			assert.equal(termEl.children.find((c) => c.tagName === "title").textContent, `tip:${clean}`);
+
+			const rawEl = new SvgElement("a", { "xlink:href": "https://example.com/\x01" }, [`x\x00\uD800\u{1F600}`]).toSVG();
+			assert.equal(rawEl.nsAttrs.href, "https://example.com/\uFFFD");
+			assert.deepEqual(rawEl.children[0], { nodeType: 3, text: "x\uFFFD\uFFFD\u{1F600}" });
+		} finally {
+			globalThis.document = prevDocument;
+		}
 	});
 
 	it("escapes style contents to prevent CDATA and </style> breakout", () => {
@@ -799,7 +895,7 @@ describe("SVG rendering and components", () => {
 			],
 			[
 				"</style><script>1</script></STYLE ></StYlE/x></style\n></style\t></style\f></ style></svg><<//style>",
-				"<\\/style><script>1<\\/script><\\/STYLE ><\\/StYlE/x><\\/style\n><\\/style\t><\\/style\f><\\/ style><\\/svg><<\\//style>",
+				"<\\/style><script>1<\\/script><\\/STYLE ><\\/StYlE/x><\\/style\n><\\/style\t><\\/style\uFFFD><\\/ style><\\/svg><<\\//style>",
 			],
 			[
 				String.raw`text::after { content: "\</style> \\</style> \]]> \\]]>"; }`,

@@ -257,13 +257,13 @@ export class SvgElement {
 	toSVG() {
 		var el = SVG(this.tagName, this.attrs);
 		if(typeof this.children == 'string') {
-			el.textContent = this.children;
+			el.textContent = sanitizeXmlText(this.children);
 		} else {
 			for(const child of this.children) {
 				if(child instanceof SvgElement || child instanceof Path) {
 					el.appendChild(child.toSVG());
 				} else {
-					el.appendChild(document.createTextNode(String(child)));
+					el.appendChild(document.createTextNode(sanitizeXmlText(child)));
 				}
 			}
 		}
@@ -2681,18 +2681,19 @@ function SVG(name, attrs, text) {
 	attrs = attrs || {};
 	text = text || '';
 	var el = document.createElementNS("http://www.w3.org/2000/svg",name);
-	for(var attr in attrs) {
+	for(const attr of Object.keys(attrs)) {
+		const val = sanitizeXmlText(attrs[attr]);
 		if(attr === 'xlink:href')
-			el.setAttributeNS("http://www.w3.org/1999/xlink", 'href', attrs[attr]);
+			el.setAttributeNS("http://www.w3.org/1999/xlink", 'href', val);
 		else
-			el.setAttribute(attr, attrs[attr]);
+			el.setAttribute(attr, val);
 	}
-	el.textContent = text;
+	el.textContent = sanitizeXmlText(text);
 	return el;
 }
 
 function escapeAttr(val) {
-	return (val + '')
+	return sanitizeXmlText(val + '')
 		.replaceAll('&', '&amp;')
 		.replaceAll('<', '&lt;')
 		.replaceAll('>', '&gt;')
@@ -2700,7 +2701,7 @@ function escapeAttr(val) {
 }
 
 function escapeHtml(string) {
-	return string
+	return sanitizeXmlText(string)
 		.replaceAll('&', '&amp;')
 		.replaceAll('<', '&lt;')
 		.replaceAll('>', '&gt;');
@@ -2708,8 +2709,9 @@ function escapeHtml(string) {
 
 function escapeStyle(string) {
 	// CSS-escape `]]>` and `</` so stylesheet text cannot close the CDATA section
-	// (XML / HTML5 foreign content) or a `<style>` element (HTML raw-text parsers).
-	return string
+	// (XML / HTML5 foreign content) or a `<style>` element (HTML raw-text parsers),
+	// and replace XML 1.0-illegal characters with U+FFFD.
+	return sanitizeXmlText(string)
 		.replaceAll(']]>', ']]\\>')
 		.replaceAll('</', '<\\/');
 }
@@ -2745,17 +2747,12 @@ function isAllowedHref(href, allowedSchemes) {
 	return a.origin === "https://a.invalid" && b.origin === "http://b.invalid";
 }
 
+// The /u flag matches by code point, so valid surrogate pairs stay intact
+// while lone surrogates are replaced.
+const XML_ILLEGAL_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/gu;
+
 function sanitizeXmlText(val) {
-	let out = '';
-	for(const ch of String(val)) {
-		const cp = ch.codePointAt(0);
-		const ok = cp === 0x09 || cp === 0x0A || cp === 0x0D
-			|| (cp >= 0x20 && cp <= 0xD7FF)
-			|| (cp >= 0xE000 && cp <= 0xFFFD)
-			|| (cp >= 0x10000 && cp <= 0x10FFFF);
-		out += ok ? ch : '\uFFFD';
-	}
-	return out;
+	return String(val).replace(XML_ILLEGAL_RE, '\uFFFD');
 }
 
 function isAsciiWhitespace(code) {

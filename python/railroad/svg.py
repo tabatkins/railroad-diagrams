@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import math as Math
+import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
@@ -83,25 +84,30 @@ def formatNum(val: float) -> str:
     return str(val)
 
 
+_XML_ILLEGAL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
+def _sanitizeXmlText(val: str) -> str:
+    return _XML_ILLEGAL_RE.sub("\ufffd", val)
+
+
 def escapeAttr(val: str | float) -> str:
     if isinstance(val, str):
         return (
-            val.replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-            .replace('"', "&quot;")
+            _sanitizeXmlText(val).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
         )
     return formatNum(val)
 
 
 def escapeHtml(val: str) -> str:
-    return val.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return _sanitizeXmlText(val).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def _escapeStyle(val: str) -> str:
     # CSS-escape `]]>` and `</` so stylesheet text cannot close the CDATA section
-    # (XML / HTML5 foreign content) or a `<style>` element (HTML raw-text parsers).
-    return val.replace("]]>", r"]]\>").replace("</", r"<\/")
+    # (XML / HTML5 foreign content) or a `<style>` element (HTML raw-text parsers),
+    # and replace XML 1.0-illegal characters with U+FFFD.
+    return _sanitizeXmlText(val).replace("]]>", r"]]\>").replace("</", r"<\/")
 
 
 _C0_CONTROL_OR_SPACE = "".join(chr(c) for c in range(0x21))
@@ -132,15 +138,6 @@ def _isAllowedHref(href: str, allowedSchemes: Iterable[str]) -> bool:
     # ASCII tab/LF/CR) as a protocol-relative authority on http(s) bases.
     cleaned = href.lstrip(_C0_CONTROL_OR_SPACE).translate(_ASCII_TAB_OR_NEWLINE)
     return not (len(cleaned) >= 2 and cleaned[0] in "/\\" and cleaned[1] in "/\\")
-
-
-def _isXmlChar(ch: str) -> bool:
-    cp = ord(ch)
-    return cp in (0x09, 0x0A, 0x0D) or 0x20 <= cp <= 0xD7FF or 0xE000 <= cp <= 0xFFFD or 0x10000 <= cp <= 0x10FFFF
-
-
-def _sanitizeXmlText(val: str) -> str:
-    return "".join(ch if _isXmlChar(ch) else "\ufffd" for ch in val)
 
 
 def _escapeUrl(val: str) -> str:
@@ -1079,7 +1076,7 @@ def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: f
         el.addTo(parent)
         return
     if isinstance(node, ast.Terminal):
-        el = SvgElement("g", {"class": f"terminal {node.cls}".strip()})
+        el = SvgElement("g", {"class": f"terminal {node.cls}" if node.cls else "terminal"})
         _addDebug(el, m, opts)
         leftGap, rightGap = determineGaps(width, m.width, opts)
         Path(x, y, opts).h(leftGap).addTo(el)
@@ -1096,7 +1093,7 @@ def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: f
         el.addTo(parent)
         return
     if isinstance(node, ast.NonTerminal):
-        el = SvgElement("g", {"class": f"non-terminal {node.cls}".strip()})
+        el = SvgElement("g", {"class": f"non-terminal {node.cls}" if node.cls else "non-terminal"})
         _addDebug(el, m, opts)
         leftGap, rightGap = determineGaps(width, m.width, opts)
         Path(x, y, opts).h(leftGap).addTo(el)
@@ -1111,7 +1108,7 @@ def _layoutInto(parent: SvgElement, m: _LayoutNode, x: float, y: float, width: f
         el.addTo(parent)
         return
     if isinstance(node, ast.Comment):
-        el = SvgElement("g", {"class": f"comment {node.cls}".strip()})
+        el = SvgElement("g", {"class": f"comment {node.cls}" if node.cls else "comment"})
         _addDebug(el, m, opts)
         leftGap, rightGap = determineGaps(width, m.width, opts)
         Path(x, y, opts).h(leftGap).addTo(el)

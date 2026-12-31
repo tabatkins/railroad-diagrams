@@ -5,6 +5,7 @@ import { RailroadOptions, TextDiagram, parse } from "./index.js";
 
 const MODES = new Set(["svg", "standalone", "unicode", "ascii"]);
 const SYNTAXES = new Set(["auto", "dsl", "kdl"]);
+const TERMINAL_CONTROL_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
 
 function printUsage(stream = process.stderr) {
 	stream.write(
@@ -108,7 +109,7 @@ export function runCli(argv = process.argv.slice(2), stdin = null) {
 	} else if (mode === "standalone") {
 		process.stdout.write(diagram.toStandalone(undefined, options));
 	} else if (mode === "ascii" || mode === "unicode") {
-		process.stdout.write(diagram.toText(options));
+		process.stdout.write(diagram.toText(options).replace(TERMINAL_CONTROL_RE, "\uFFFD"));
 	}
 	return 0;
 }

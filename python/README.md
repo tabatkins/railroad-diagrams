@@ -88,6 +88,8 @@ Additional CLI flags (see [Options](#options) for details):
 * `--allow-scheme SCHEME`: allow an extra `href` URL scheme without a trailing `:` (repeatable, e.g. `--allow-scheme mailto --allow-scheme tel`; `http` and `https` are always allowed; populates `ALLOWED_SCHEMES`).
 * `--max-text-cells N|none`: set the maximum text diagram size in cells (`width * height`, default `1000000`), or pass `none` to disable the limit (sets `MAX_TEXT_CELLS`).
 
+In `unicode` and `ascii` modes, the CLI replaces C0/C1 control characters (`U+0000`–`U+001F` except tab, LF, and CR, plus `U+007F`–`U+009F`, including ANSI `ESC`) with `U+FFFD`.
+
 Parsing Text Syntaxes (DSL & KDL 2.0)
 -------------------------------------
 

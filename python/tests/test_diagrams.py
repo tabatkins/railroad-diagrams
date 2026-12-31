@@ -538,6 +538,43 @@ class TestSvgRendering(OptionsResetTestCase):
         self.assertNotIn(".0\"", svg)
         self.assertNotIn("h0.0", svg)
 
+    def test_xml_illegal_chars_sanitized_in_svg(self) -> None:
+        raw = "\x00\x01\x08\t\n\x0b\x0c\r\x0e\x1b\x1f \x7f\u0080\u009f\ud800a\udfff\ufffd\ufffe\uffff\U0001f600"
+        clean = (
+            "\ufffd\ufffd\ufffd\t\n\ufffd\ufffd\r\ufffd\ufffd\ufffd "
+            "\x7f\u0080\u009f\ufffda\ufffd\ufffd\ufffd\ufffd\U0001f600"
+        )
+        self.assertEqual(railroad.escapeAttr(f'{raw}&<>"'), f"{clean}&amp;&lt;&gt;&quot;")
+        self.assertEqual(railroad.escapeHtml(f'{raw}&<>"'), f'{clean}&amp;&lt;&gt;"')
+
+        term = Terminal(raw, title=f"tip:{raw}", cls=f"c:{raw}")
+        d = Diagram(
+            Start("simple", label=f"lbl:{raw}"),
+            term,
+            NonTerminal(f"nt:{raw}"),
+            Comment(f"cm:{raw}"),
+            style=f"/* {raw} */]]></style\f>",
+        )
+        opts = RailroadOptions(ALLOW_STYLE=True, DIAGRAM_CLASS=f"rr:{raw}")
+        svg = d.toStandalone(css=f"/* stand:{raw} */", options=opts)
+        ET.fromstring(svg)
+        self.assertIn(f'class="rr:{clean}"', svg)
+        self.assertIn(f'class="terminal c:{clean}"', svg)
+        self.assertIn(f">{clean}</text>", svg)
+        self.assertIn(f"<title>tip:{clean}</title>", svg)
+        self.assertIn(f">lbl:{clean}</text>", svg)
+        self.assertIn(f">nt:{clean}</text>", svg)
+        self.assertIn(f">cm:{clean}</text>", svg)
+        self.assertIn(f"/* {clean} */]]\\><\\/style\ufffd>", svg)
+        self.assertIn(f"/* stand:{clean} */", svg)
+
+        # AST fields and library toText() output stay untouched.
+        self.assertEqual(term.text, raw)
+        self.assertEqual(term.title, f"tip:{raw}")
+        self.assertEqual(term.cls, f"c:{raw}")
+        self.assertEqual(d.style, f"/* {raw} */]]></style\f>")
+        self.assertIn("\x1b[31m", Diagram("a\x1b[31mb").toText())
+
     def test_style_escaping_prevents_markup_injection(self) -> None:
         class TagRecorder(HTMLParser):
             def __init__(self) -> None:
@@ -569,7 +606,7 @@ class TestSvgRendering(OptionsResetTestCase):
             ),
             (
                 "</style\f><script>1</script>",
-                "<\\/style\f><script>1<\\/script>",
+                "<\\/style\ufffd><script>1<\\/script>",
             ),
             (
                 r'text::after { content: "\</style> \\</style> \]]> \\]]>"; }',
@@ -615,16 +652,14 @@ class TestSvgRendering(OptionsResetTestCase):
                 for svg in outputs:
                     self.assertIn(expected_block, svg)
                     self.assertEqual(svg.count("]]>"), 1)
-                    # U+000C (form feed) is disallowed in XML 1.0, so only parse it as HTML below.
-                    if "\f" not in css:
-                        root = ET.fromstring(svg)
-                        local_tags = [el.tag.rsplit("}", 1)[-1] for el in root.iter()]
-                        self.assertNotIn("script", local_tags)
-                        self.assertNotIn("img", local_tags)
-                        self.assertEqual(local_tags.count("style"), 1)
-                        style_el = next(el for el in root.iter() if el.tag.rsplit("}", 1)[-1] == "style")
-                        self.assertEqual(len(style_el), 0)
-                        self.assertEqual(style_el.text, f"/*  */\n{expected_scoped}\n/*  */\n")
+                    root = ET.fromstring(svg)
+                    local_tags = [el.tag.rsplit("}", 1)[-1] for el in root.iter()]
+                    self.assertNotIn("script", local_tags)
+                    self.assertNotIn("img", local_tags)
+                    self.assertEqual(local_tags.count("style"), 1)
+                    style_el = next(el for el in root.iter() if el.tag.rsplit("}", 1)[-1] == "style")
+                    self.assertEqual(len(style_el), 0)
+                    self.assertEqual(style_el.text, f"/*  */\n{expected_scoped}\n/*  */\n")
 
                     parser = TagRecorder()
                     parser.feed(svg)
@@ -697,7 +732,7 @@ class TestSvgRendering(OptionsResetTestCase):
                 self.assertEqual(len(links), 1)
                 self.assertEqual(links[0].attrib["{http://www.w3.org/1999/xlink}href"], expected_href)
                 self.assertEqual(node.href, raw)
-        self.assertEqual(railroad.escapeAttr("a\tb\nc\rd\x01"), "a\tb\nc\rd\x01")
+        self.assertEqual(railroad.escapeAttr("a\tb\nc\rd\x01"), "a\tb\nc\rd\ufffd")
 
         disallowed = [
             "javascript:alert(1)",
@@ -969,6 +1004,32 @@ class TestSvgRendering(OptionsResetTestCase):
             cli_main(["unicode", "--max-text-cells", "9" * 5000, "-e", "T: foo"])
         self.assertEqual(ctx.exception.code, 2)
         self.assertIn("too large", err_buf.getvalue())
+
+    def test_cli_sanitizes_terminal_controls_in_text_output(self) -> None:
+        import sys
+
+        def run_stdin(argv: list[str], stdin_text: str) -> str:
+            out = io.StringIO()
+            orig_stdin = sys.stdin
+            try:
+                sys.stdin = io.StringIO(stdin_text)
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(cli_main(argv), 0)
+            finally:
+                sys.stdin = orig_stdin
+            return out.getvalue()
+
+        dsl = "T: a\x00\x01\x07\x08\x0e\x1b[31m\x1f\x7f\u0080\u009b31m\u009f \t\u00a0b\n"
+        expected_dsl = "a\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd[31m\ufffd\ufffd\ufffd\ufffd31m\ufffd \t\u00a0b"
+        kdl = 't "x\\u{0b}\\u{0c}\\u{85}\\ry"\n'
+        expected_kdl = "x\ufffd\ufffd\ufffd\ry"
+        for mode in ("unicode", "ascii"):
+            self.assertIn(expected_dsl, run_stdin([mode, "-s", "dsl"], dsl))
+            self.assertIn(expected_kdl, run_stdin([mode, "-s", "kdl"], kdl))
+
+        # SVG mode applies XML 1.0 sanitization (replaces ESC, keeps XML-legal DEL and C1).
+        svg = run_stdin(["svg", "-s", "dsl"], "T: a\x1b\x7f\u009bb\n")
+        self.assertIn(">a\ufffd\x7f\u009bb</text>", svg)
 
     def test_cli_version(self) -> None:
         repoRoot = Path(__file__).resolve().parents[2]

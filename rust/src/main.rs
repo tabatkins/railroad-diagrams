@@ -34,6 +34,28 @@ fn print_usage(mut out: impl Write) {
     );
 }
 
+fn is_terminal_control(ch: char) -> bool {
+    matches!(
+        ch,
+        '\x00'..='\x08' | '\x0b'..='\x0c' | '\x0e'..='\x1f' | '\x7f'..='\u{9f}'
+    )
+}
+
+fn sanitize_terminal_text(text: String) -> String {
+    if !text.chars().any(is_terminal_control) {
+        return text;
+    }
+    text.chars()
+        .map(|ch| {
+            if is_terminal_control(ch) {
+                '\u{FFFD}'
+            } else {
+                ch
+            }
+        })
+        .collect()
+}
+
 fn parse_max_text_cells(value: &str) -> Result<Option<usize>, String> {
     if value == "none" {
         return Ok(None);
@@ -144,9 +166,11 @@ fn run() -> Result<(), String> {
     let output = match mode {
         Mode::Svg => diagram.to_svg_with(&options, Padding::default()),
         Mode::Standalone => diagram.to_standalone_with(None, &options, Padding::default()),
-        Mode::Unicode | Mode::Ascii => diagram
-            .try_to_text_with(&options)
-            .map_err(|e| e.to_string())?,
+        Mode::Unicode | Mode::Ascii => sanitize_terminal_text(
+            diagram
+                .try_to_text_with(&options)
+                .map_err(|e| e.to_string())?,
+        ),
     };
     io::stdout()
         .write_all(output.as_bytes())

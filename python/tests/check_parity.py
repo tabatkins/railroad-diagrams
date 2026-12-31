@@ -509,6 +509,24 @@ PARITY_CASES: list[dict[str, Any]] = [
         ],
     },
     {
+        "name": "xml-illegal-chars",
+        "allow_style": True,
+        "spec": [
+            "Diagram",
+            ["Start", "simple", "s\x00\x08\t\x0b\x0c\x0e\x1b\x1f\x7f\u009b\ufffe\uffff"],
+            [
+                "Terminal",
+                "t\x00\x01\x08\t\n\x0b\x0c\r\x0e\x1b\x1f \x7f\u0080\u009f\ufffe\uffff",
+                "#ok",
+                "tip\x00\x0b\x0c\x1f\t\n\r\x7f\ufffe\uffff\U0001f600",
+                "cls\x01\x0c\t\ufffe\uffff\U0001f600",
+            ],
+            ["NonTerminal", "nt\x02\ufffe", None, "nt\x03", "nc\x04\x0c"],
+            ["Comment", "cm\x07\uffff", None, "ct\x1b", "cc\x1f"],
+            {"style": "/* \x00\x08\t\n\x0b\x0c\r\x1f\x7f\ufffe\uffff\U0001f600 */]]></style\x0c>"},
+        ],
+    },
+    {
         "name": "href-scheme-filtering",
         "spec": [
             "Diagram",

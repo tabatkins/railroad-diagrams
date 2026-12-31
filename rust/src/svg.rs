@@ -1,5 +1,6 @@
 //! SVG layout calculation and serialization for railroad diagrams.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
 use std::sync::LazyLock;
@@ -82,18 +83,35 @@ pub fn format_num(val: f64) -> String {
     val.to_string()
 }
 
-/// Escapes an SVG attribute value (`&`, `<`, `>`, `"`).
+/// Escapes an SVG attribute value (`&`, `<`, `>`, `"`) and replaces XML
+/// 1.0-illegal characters with `U+FFFD`.
 pub fn escape_attr(val: &str) -> String {
     let mut out = String::with_capacity(val.len());
     write_escaped_attr(val, &mut out).expect("writing to String cannot fail");
     out
 }
 
-/// Escapes SVG/HTML text content (`&`, `<`, `>`).
+/// Escapes SVG/HTML text content (`&`, `<`, `>`) and replaces XML 1.0-illegal
+/// characters with `U+FFFD`.
 pub fn escape_html(val: &str) -> String {
     let mut out = String::with_capacity(val.len());
     write_escaped_html(val, &mut out).expect("writing to String cannot fail");
     out
+}
+
+fn is_xml_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\t' | '\n'
+            | '\r'
+            | '\u{20}'..='\u{D7FF}'
+            | '\u{E000}'..='\u{FFFD}'
+            | '\u{10000}'..='\u{10FFFF}'
+    )
+}
+
+fn sanitize_xml_char(ch: char) -> char {
+    if is_xml_char(ch) { ch } else { '\u{FFFD}' }
 }
 
 fn write_escaped_attr(val: &str, out: &mut impl fmt::Write) -> fmt::Result {
@@ -103,7 +121,7 @@ fn write_escaped_attr(val: &str, out: &mut impl fmt::Write) -> fmt::Result {
             '<' => out.write_str("&lt;")?,
             '>' => out.write_str("&gt;")?,
             '"' => out.write_str("&quot;")?,
-            _ => out.write_char(ch)?,
+            _ => out.write_char(sanitize_xml_char(ch))?,
         }
     }
     Ok(())
@@ -115,7 +133,7 @@ fn write_escaped_html(val: &str, out: &mut impl fmt::Write) -> fmt::Result {
             '&' => out.write_str("&amp;")?,
             '<' => out.write_str("&lt;")?,
             '>' => out.write_str("&gt;")?,
-            _ => out.write_char(ch)?,
+            _ => out.write_char(sanitize_xml_char(ch))?,
         }
     }
     Ok(())
@@ -123,11 +141,25 @@ fn write_escaped_html(val: &str, out: &mut impl fmt::Write) -> fmt::Result {
 
 fn write_escaped_style(val: &str, out: &mut impl fmt::Write) -> fmt::Result {
     // CSS-escape `]]>` and `</` so stylesheet text cannot close the CDATA section
-    // (XML / HTML5 foreign content) or a `<style>` element (HTML raw-text parsers).
-    if !val.contains("]]>") && !val.contains("</") {
+    // (XML / HTML5 foreign content) or a `<style>` element (HTML raw-text parsers),
+    // and replace XML 1.0-illegal characters with U+FFFD.
+    let needs_escape = val.contains("]]>") || val.contains("</");
+    let needs_sanitize = !val.chars().all(is_xml_char);
+    if !needs_escape && !needs_sanitize {
         return out.write_str(val);
     }
-    out.write_str(&val.replace("]]>", r"]]\>").replace("</", r"<\/"))
+    let escaped = if needs_escape {
+        Cow::Owned(val.replace("]]>", r"]]\>").replace("</", r"<\/"))
+    } else {
+        Cow::Borrowed(val)
+    };
+    if !needs_sanitize {
+        return out.write_str(&escaped);
+    }
+    for ch in escaped.chars() {
+        out.write_char(sanitize_xml_char(ch))?;
+    }
+    Ok(())
 }
 
 static HREF_BASE_A: LazyLock<Url> =
@@ -153,20 +185,6 @@ fn is_allowed_href(href: &str, allowed_schemes: &[String]) -> bool {
     // Otherwise href is scheme-less; allow relative URLs/fragments, but reject
     // protocol-relative URLs (//host, ///host, /\host, etc.) that supply an authority.
     a.origin() == HREF_BASE_A.origin() && b.origin() == HREF_BASE_B.origin()
-}
-
-fn sanitize_xml_text(val: &str) -> String {
-    val.chars()
-        .map(|ch| match ch {
-            '\t'
-            | '\n'
-            | '\r'
-            | '\u{20}'..='\u{D7FF}'
-            | '\u{E000}'..='\u{FFFD}'
-            | '\u{10000}'..='\u{10FFFF}' => ch,
-            _ => '\u{FFFD}',
-        })
-        .collect()
 }
 
 fn escape_url(val: &str) -> String {
@@ -200,7 +218,7 @@ fn push_leaf_text(g: &mut SvgElement, mut text: SvgElement, href: Option<&str>, 
             g.push(SvgNode::Element(a));
             return;
         }
-        text.attr("data-bad-url", sanitize_xml_text(href));
+        text.attr("data-bad-url", href);
     }
     g.push(SvgNode::Element(text));
 }
@@ -959,7 +977,11 @@ impl<'a> LayoutNode<'a> {
         let mut out = match (self.node, &self.detail) {
             (Node::Terminal(t), _) => {
                 let mut g = SvgElement::new("g");
-                let class = format!("terminal {}", t.class).trim().to_string();
+                let class = if t.class.is_empty() {
+                    "terminal".to_string()
+                } else {
+                    format!("terminal {}", t.class)
+                };
                 g.attr("class", class);
                 self.add_debug(&mut g, opts);
 
@@ -997,7 +1019,11 @@ impl<'a> LayoutNode<'a> {
 
             (Node::NonTerminal(nt), _) => {
                 let mut g = SvgElement::new("g");
-                let class = format!("non-terminal {}", nt.class).trim().to_string();
+                let class = if nt.class.is_empty() {
+                    "non-terminal".to_string()
+                } else {
+                    format!("non-terminal {}", nt.class)
+                };
                 g.attr("class", class);
                 self.add_debug(&mut g, opts);
 
@@ -1033,7 +1059,11 @@ impl<'a> LayoutNode<'a> {
 
             (Node::Comment(c), _) => {
                 let mut g = SvgElement::new("g");
-                let class = format!("comment {}", c.class).trim().to_string();
+                let class = if c.class.is_empty() {
+                    "comment".to_string()
+                } else {
+                    format!("comment {}", c.class)
+                };
                 g.attr("class", class);
                 self.add_debug(&mut g, opts);
 

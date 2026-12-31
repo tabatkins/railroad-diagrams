@@ -6,6 +6,7 @@ import argparse
 import importlib.metadata
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -67,6 +68,9 @@ def _getVersion() -> str:
     if result.returncode != 0 or not shortHash:
         return version
     return f"{version}-{shortHash}"
+
+
+_TERMINAL_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 
 
 def _parseScheme(value: str) -> str:
@@ -157,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.mode == "standalone":
         diagram.writeStandalone(sys.stdout.write, options=options)
     elif args.mode in ("ascii", "unicode"):
-        diagram.writeText(sys.stdout.write, options=options)
+        sys.stdout.write(_TERMINAL_CONTROL_RE.sub("\ufffd", diagram.toText(options=options)))
     return 0
 
 

@@ -428,6 +428,52 @@ fn xml_escaping_and_number_formatting() {
 }
 
 #[test]
+fn xml_illegal_chars_sanitized_in_svg() {
+    let raw = "\x00\x01\x08\t\n\x0b\x0c\r\x0e\x1b\x1f \x7f\u{0080}\u{009f}\u{FFFD}\u{FFFE}\u{FFFF}\u{1F600}";
+    let clean = "\u{FFFD}\u{FFFD}\u{FFFD}\t\n\u{FFFD}\u{FFFD}\r\u{FFFD}\u{FFFD}\u{FFFD} \x7f\u{0080}\u{009f}\u{FFFD}\u{FFFD}\u{FFFD}\u{1F600}";
+    assert_eq!(
+        escape_attr(&format!("{raw}&<>\"")),
+        format!("{clean}&amp;&lt;&gt;&quot;")
+    );
+    assert_eq!(
+        escape_html(&format!("{raw}&<>\"")),
+        format!("{clean}&amp;&lt;&gt;\"")
+    );
+
+    let term = terminal(raw)
+        .title(format!("tip:{raw}"))
+        .class(format!("c:{raw}"));
+    assert_eq!(term.text, raw);
+    let style = format!("/* {raw} */]]></style\x0c>");
+    let d = diagram(nodes![
+        Start::simple().label(format!("lbl:{raw}")),
+        term,
+        non_terminal(format!("nt:{raw}")),
+        comment(format!("cm:{raw}")),
+    ])
+    .style(style.clone());
+    assert_eq!(d.style.as_deref(), Some(style.as_str()));
+
+    let opts = Options::default()
+        .with_allow_style(true)
+        .with_diagram_class(format!("rr:{raw}"));
+    let standalone_css = format!("/* stand:{raw} */");
+    let svg = d.to_standalone_with(Some(&standalone_css), &opts, Padding::default());
+    assert!(svg.contains(&format!("class=\"rr:{clean}\"")));
+    assert!(svg.contains(&format!("class=\"terminal c:{clean}\"")));
+    assert!(svg.contains(&format!(">{clean}</text>")));
+    assert!(svg.contains(&format!("<title>tip:{clean}</title>")));
+    assert!(svg.contains(&format!(">lbl:{clean}</text>")));
+    assert!(svg.contains(&format!(">nt:{clean}</text>")));
+    assert!(svg.contains(&format!(">cm:{clean}</text>")));
+    assert!(svg.contains(&format!("/* {clean} */]]\\><\\/style\u{FFFD}>")));
+    assert!(svg.contains(&format!("/* stand:{clean} */")));
+
+    // Library to_text() output stays untouched.
+    assert!(diagram(["a\x1b[31mb"]).to_text().contains("\x1b[31m"));
+}
+
+#[test]
 fn subcomponent_text_and_inline_style() {
     let c: Node = choice(1, ["a", "b"]).into();
     assert_eq!(c.default_text(), c.to_text());
@@ -616,7 +662,7 @@ fn style_escaping_prevents_markup_injection() {
         ),
         (
             "</style><script>1</script></STYLE ></StYlE/x></style\n></style\t></style\x0c></ style></svg><<//style>",
-            "<\\/style><script>1<\\/script><\\/STYLE ><\\/StYlE/x><\\/style\n><\\/style\t><\\/style\x0c><\\/ style><\\/svg><<\\//style>",
+            "<\\/style><script>1<\\/script><\\/STYLE ><\\/StYlE/x><\\/style\n><\\/style\t><\\/style\u{FFFD}><\\/ style><\\/svg><<\\//style>",
         ),
         (
             r#"text::after { content: "\</style> \\</style> \]]> \\]]>"; }"#,
@@ -742,7 +788,7 @@ fn href_scheme_filtering_and_allowed_schemes() {
         );
         assert!(!svg.contains("data-bad-url"));
     }
-    assert_eq!(escape_attr("a\tb\nc\rd\x01"), "a\tb\nc\rd\x01");
+    assert_eq!(escape_attr("a\tb\nc\rd\x01"), "a\tb\nc\rd\u{FFFD}");
 
     let disallowed = [
         "javascript:alert(1)",
@@ -1141,4 +1187,50 @@ fn cli_config_flags() {
     let out = run(&["unicode", "--max-text-cells", &huge, "-e", "T: foo"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8(out.stderr).unwrap().contains("too large"));
+}
+
+#[test]
+fn cli_sanitizes_terminal_controls_in_text_output() {
+    let bin = env!("CARGO_BIN_EXE_railroad-diagrams");
+    let run_stdin = |args: &[&str], input: &str| -> String {
+        let mut child = Command::new(bin)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn CLI");
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(
+            out.status.success(),
+            "CLI failed for {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+
+    let dsl = "T: a\x00\x01\x07\x08\x0e\x1b[31m\x1f\x7f\u{0080}\u{009b}31m\u{009f} \t\u{00a0}b\n";
+    let expected_dsl = "a\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}[31m\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}31m\u{FFFD} \t\u{00a0}b";
+    for mode in ["unicode", "ascii"] {
+        let out = run_stdin(&[mode, "-s", "dsl"], dsl);
+        assert!(out.contains(expected_dsl), "{mode}: {out:?}");
+        #[cfg(feature = "kdl")]
+        {
+            let kdl_out = run_stdin(&[mode, "-s", "kdl"], "t \"x\\u{0b}\\u{0c}\\u{85}\\ry\"\n");
+            assert!(
+                kdl_out.contains("x\u{FFFD}\u{FFFD}\u{FFFD}\ry"),
+                "{mode}: {kdl_out:?}"
+            );
+        }
+    }
+
+    // SVG mode applies XML 1.0 sanitization (replaces ESC, keeps XML-legal DEL and C1).
+    let svg = run_stdin(&["svg", "-s", "dsl"], "T: a\x1b\x7f\u{009b}b\n");
+    assert!(svg.contains(">a\u{FFFD}\x7f\u{009b}b</text>"), "{svg:?}");
 }
