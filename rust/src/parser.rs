@@ -1972,7 +1972,11 @@ mod kdl_impl {
         let doc = KdlDocument::parse_v2(source).map_err(|err| {
             let line = err.diagnostics.first().map(|diag| {
                 let offset = diag.span.offset().min(source.len());
-                source[..offset].bytes().filter(|&b| b == b'\n').count() + 1
+                source.as_bytes()[..offset]
+                    .iter()
+                    .filter(|&&b| b == b'\n')
+                    .count()
+                    + 1
             });
             match line {
                 Some(l) => ParseError::with_line(format!("Invalid KDL: {err}"), l),

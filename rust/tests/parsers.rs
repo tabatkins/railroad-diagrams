@@ -545,6 +545,9 @@ fn kdl_errors() {
             "expected KDL ParseError for {case:?}"
         );
     }
+
+    let utf8_err = parse_kdl("t \"é🦀\"\nt {").unwrap_err();
+    assert_eq!(utf8_err.line(), Some(2));
 }
 
 #[cfg(not(feature = "kdl"))]
