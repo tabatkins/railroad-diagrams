@@ -583,6 +583,9 @@ class ParserTests(unittest.TestCase):
             "Diagram:\n\tT: a\nT: b",  # Diagram with sibling
             "MultipleChoice: 0 invalid\n\tT: a",  # bad mc type
             "Block: width=abc",  # bad block number
+            "Block: width=nan",  # non-finite block number
+            "Block: width=Infinity",  # non-finite block number
+            "Block: width=1e400",  # overflows float
             "Block: unknown=1",  # unknown block prop
             "Seq:\n\tStyle: x",  # Style-only containers
             "Stack:\n\tStyle: x",
@@ -611,6 +614,18 @@ class ParserTests(unittest.TestCase):
         for case in badCases:
             with self.subTest(case=case), self.assertRaises(ParseError):
                 parseDsl(case)
+
+    def test_block_dimension_clamping(self) -> None:
+        expected = Diagram(Block(width=0, up=10000, height=12.5, down=10000)).toSvg()
+        for parsed in (
+            parseDsl("Block: width=-10 up=1e308 height=12.5 down=50000"),
+            parseKdl("block width=-10 up=1e308 height=12.5 down=50000"),
+        ):
+            blk = parsed.items[1]
+            self.assertIsInstance(blk, Block)
+            assert isinstance(blk, Block)
+            self.assertEqual((blk.width, blk.up, blk.height, blk.down), (0, 10000, 12.5, 10000))
+            self.assertEqual(parsed.toSvg(), expected)
 
     def test_kdl_errors(self) -> None:
         badCases = [
@@ -641,6 +656,12 @@ class ParserTests(unittest.TestCase):
             'Diagram "invalid" { T a }',  # bad Diagram type
             "Block width=#nan",  # NaN
             "Block width=#inf",  # Inf
+            "Block width=#-inf",  # -Inf
+            "Block width=1e400",  # overflows float
+            "Block width=" + "9" * 400,  # overflows float
+            "Block width=0x" + "f" * 300,  # hex int overflows float
+            "Block width=-0x" + "f" * 300,  # negative hex int overflows float
+            "Block width=0x" + "f" * 4000,  # hex int exceeds int_max_str_digits
             "Block width=#true",  # bool
             "Block needsSpace=#true needs-space=#false",  # duplicate prop
             'Seq { style "x" }',  # Style-only containers

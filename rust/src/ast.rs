@@ -573,7 +573,21 @@ impl From<Skip> for Node {
     }
 }
 
+const MAX_BLOCK_DIM: f64 = 10_000.0;
+
+pub(crate) fn clamp_block_dim(val: f64) -> f64 {
+    if val > 0.0 {
+        val.min(MAX_BLOCK_DIM)
+    } else {
+        0.0
+    }
+}
+
 /// A generic rectangular placeholder block (useful for layout testing or custom components).
+///
+/// Each dimension (`width`, `up`, `height`, `down`) is clamped to `0.0..=10_000.0`
+/// (with `NaN` and `-0.0` mapped to `0.0`) by the builder methods and again during
+/// SVG layout, so directly constructed or mutated fields are also bounded.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Block {
     pub width: f64,
@@ -605,22 +619,22 @@ impl Block {
     }
 
     pub fn width(mut self, width: f64) -> Self {
-        self.width = width;
+        self.width = clamp_block_dim(width);
         self
     }
 
     pub fn up(mut self, up: f64) -> Self {
-        self.up = up;
+        self.up = clamp_block_dim(up);
         self
     }
 
     pub fn height(mut self, height: f64) -> Self {
-        self.height = height;
+        self.height = clamp_block_dim(height);
         self
     }
 
     pub fn down(mut self, down: f64) -> Self {
-        self.down = down;
+        self.down = clamp_block_dim(down);
         self
     }
 

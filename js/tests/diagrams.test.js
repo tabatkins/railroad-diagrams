@@ -253,6 +253,26 @@ describe("SVG rendering and components", () => {
 		assert.equal(b.down, 15);
 		assert.equal(b.needsSpace, false);
 		assert.match(rr.Diagram(b).toString(), /<rect /);
+
+		const clamped = new Block({ width: -10, up: -0, height: 10000, down: 25000 });
+		assert.deepEqual([clamped.width, clamped.up, clamped.height, clamped.down], [0, 0, 10000, 10000]);
+		assert.ok(Object.is(clamped.up, 0));
+
+		const extreme = new Block({ width: NaN, up: -Infinity, height: Infinity, down: "50" });
+		assert.deepEqual([extreme.width, extreme.up, extreme.height, extreme.down], [0, 0, 10000, 50]);
+
+		const fractional = new Block({ width: 0.5, up: 9999.5, height: 10000.5, down: -1e308 });
+		assert.deepEqual([fractional.width, fractional.up, fractional.height, fractional.down], [0.5, 9999.5, 10000, 0]);
+
+		// Post-construction mutations are also clamped during SVG layout.
+		b.width = -5;
+		b.up = 20000;
+		b.height = NaN;
+		b.down = Infinity;
+		const rectLine = rr.Diagram(b).toString().split("\n").find((l) => l.startsWith("<rect "));
+		assert.ok(rectLine);
+		assert.ok(rectLine.includes('width="0"'));
+		assert.ok(rectLine.includes('height="20000"'));
 	});
 
 	it("accepts boolean and 'skip' for Optional and ZeroOrMore", () => {

@@ -370,6 +370,9 @@ fn dsl_errors() {
         "Diagram:\n\tT: a\nT: b",
         "MultipleChoice: 0 invalid\n\tT: a",
         "Block: width=abc",
+        "Block: width=nan",
+        "Block: width=Infinity",
+        "Block: width=1e400",
         "Block: unknown=1",
         "Seq:\n\tStyle: x",
         "Stack:\n\tStyle: x",
@@ -398,6 +401,43 @@ fn dsl_errors() {
     for case in bad_cases {
         let err = parse_dsl(case).expect_err(&format!("expected DSL ParseError for {case:?}"));
         assert!(err.line().is_some(), "expected line number for {case:?}");
+    }
+}
+
+#[test]
+fn dsl_block_dimension_clamping() {
+    let expected = diagram([block().width(0.0).up(10_000.0).height(12.5).down(10_000.0)]).to_svg();
+    let parsed = parse_dsl("Block: width=-10 up=1e308 height=12.5 down=50000").unwrap();
+    match &parsed.items()[1] {
+        Node::Block(b) => assert_eq!(
+            (b.width, b.up, b.height, b.down),
+            (0.0, 10_000.0, 12.5, 10_000.0)
+        ),
+        other => panic!("expected Block, got {other:?}"),
+    }
+    assert_eq!(parsed.to_svg(), expected);
+}
+
+#[cfg(feature = "kdl")]
+#[test]
+fn kdl_block_dimension_clamping() {
+    let expected = diagram([block().width(0.0).up(10_000.0).height(12.5).down(10_000.0)]).to_svg();
+    let parsed = parse_kdl("block width=-10 up=1e308 height=12.5 down=50000").unwrap();
+    match &parsed.items()[1] {
+        Node::Block(b) => assert_eq!(
+            (b.width, b.up, b.height, b.down),
+            (0.0, 10_000.0, 12.5, 10_000.0)
+        ),
+        other => panic!("expected Block, got {other:?}"),
+    }
+    assert_eq!(parsed.to_svg(), expected);
+
+    for case in [
+        format!("Block width={}", "9".repeat(400)),
+        format!("Block width=0x{}", "f".repeat(300)),
+        format!("Block width=-0x{}", "f".repeat(300)),
+    ] {
+        assert!(parse_kdl(&case).is_err(), "expected KDL ParseError");
     }
 }
 
@@ -432,6 +472,8 @@ fn kdl_errors() {
         r#"Diagram "invalid" { T a }"#,
         "Block width=#nan",
         "Block width=#inf",
+        "Block width=#-inf",
+        "Block width=1e400",
         "Block width=#true",
         "Block needsSpace=#true needs-space=#false",
         r#"Seq { style "x" }"#,

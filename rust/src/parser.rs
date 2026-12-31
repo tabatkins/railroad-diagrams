@@ -441,10 +441,10 @@ fn parse_dsl_block_attrs(text: &str, line: usize) -> Result<Block, ParseError> {
                     ));
                 }
                 match k_norm.as_str() {
-                    "width" => block.width = num,
-                    "up" => block.up = num,
-                    "height" => block.height = num,
-                    "down" => block.down = num,
+                    "width" => block = block.width(num),
+                    "up" => block = block.up(num),
+                    "height" => block = block.height(num),
+                    "down" => block = block.down(num),
                     _ => unreachable!(),
                 }
             }
@@ -1811,16 +1811,16 @@ mod kdl_impl {
                 }
                 let mut block = Block::new();
                 if let Some(v) = props.get("width") {
-                    block.width = expect_number(v, "Block 'width'")?;
+                    block = block.width(expect_number(v, "Block 'width'")?);
                 }
                 if let Some(v) = props.get("up") {
-                    block.up = expect_number(v, "Block 'up'")?;
+                    block = block.up(expect_number(v, "Block 'up'")?);
                 }
                 if let Some(v) = props.get("height") {
-                    block.height = expect_number(v, "Block 'height'")?;
+                    block = block.height(expect_number(v, "Block 'height'")?);
                 }
                 if let Some(v) = props.get("down") {
-                    block.down = expect_number(v, "Block 'down'")?;
+                    block = block.down(expect_number(v, "Block 'down'")?);
                 }
                 if let Some(v) = props.get("needsSpace") {
                     block.needs_space = expect_bool(v, "Block 'needsSpace'")?;

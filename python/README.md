@@ -152,7 +152,7 @@ The leaves:
 
 * `Skip()` - an empty line
 
-* `Block(width=50, up=15, height=25, down=15, needsSpace=True)` - a generic rectangular placeholder block (useful for layout testing or custom components)
+* `Block(width=50, up=15, height=25, down=15, needsSpace=True)` - a generic rectangular placeholder block (useful for layout testing or custom components). Each dimension is clamped to `0`–`10000` (with `NaN` mapped to `0`).
 
 * `Start(type="simple", label=None)` and `End(type="simple")` - the start/end shapes. These are supplied by default, but if you want to supply a label to the diagram, you can create a `Start()` explicitly (as the first child of the Diagram!). The `type` argument takes either `"simple"` (the default) or `"complex"`, a la `Diagram()` and `ComplexDiagram()`. All arguments are optional.
 

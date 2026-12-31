@@ -744,6 +744,11 @@ def _kdlExpectNumber(val: Any, context: str) -> int | float:
     if isinstance(val, bool):
         raise ParseError(f"{context} must be a number, got bool.")
     if isinstance(val, int):
+        try:
+            float(val)
+        except OverflowError as err:
+            # Avoid formatting val: huge hex ints can exceed Python's int_max_str_digits.
+            raise ParseError(f"{context} must be a finite number (integer out of range).") from err
         return val
     if isinstance(val, float | decimal.Decimal):
         fval = float(val)

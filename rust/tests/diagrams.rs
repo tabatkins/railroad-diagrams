@@ -135,6 +135,51 @@ fn block_component() {
     assert!(!b.needs_space);
     let d = diagram([b]);
     assert!(d.to_svg().contains("width=\"60\""));
+
+    let clamped = block()
+        .width(-10.0)
+        .up(-0.0)
+        .height(10_000.0)
+        .down(25_000.0);
+    assert_eq!(
+        (clamped.width, clamped.up, clamped.height, clamped.down),
+        (0.0, 0.0, 10_000.0, 10_000.0)
+    );
+    assert!(clamped.up.is_sign_positive());
+
+    let extreme = block()
+        .width(f64::NAN)
+        .up(f64::NEG_INFINITY)
+        .height(f64::INFINITY)
+        .down(1e308);
+    assert_eq!(
+        (extreme.width, extreme.up, extreme.height, extreme.down),
+        (0.0, 0.0, 10_000.0, 10_000.0)
+    );
+
+    let fractional = block().width(0.5).up(9999.5).height(10_000.5).down(-1e308);
+    assert_eq!(
+        (
+            fractional.width,
+            fractional.up,
+            fractional.height,
+            fractional.down
+        ),
+        (0.5, 9999.5, 10_000.0, 0.0)
+    );
+
+    // Directly constructed or mutated fields are also clamped during SVG layout.
+    let raw = Block {
+        width: -5.0,
+        up: 20_000.0,
+        height: f64::NAN,
+        down: f64::INFINITY,
+        ..Default::default()
+    };
+    let svg = diagram([raw]).to_svg();
+    let rect_line = svg.lines().find(|l| l.starts_with("<rect ")).unwrap();
+    assert!(rect_line.contains("width=\"0\""), "{rect_line}");
+    assert!(rect_line.contains("height=\"20000\""), "{rect_line}");
 }
 
 #[test]

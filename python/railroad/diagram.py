@@ -851,6 +851,15 @@ class Skip(DiagramItem):
         return TextDiagram(0, 0, [line])
 
 
+_MAX_BLOCK_DIM = 10_000
+
+
+def _clampBlockDim(val: float) -> float:
+    if val > 0:
+        return _MAX_BLOCK_DIM if val >= _MAX_BLOCK_DIM else val
+    return 0
+
+
 class Block(DiagramItem):
     def __init__(
         self,
@@ -862,10 +871,10 @@ class Block(DiagramItem):
         *,
         style: str | None = None,
     ) -> None:
-        self.width = width
-        self.height = height
-        self.up = up
-        self.down = down
+        self.width = _clampBlockDim(width)
+        self.height = _clampBlockDim(height)
+        self.up = _clampBlockDim(up)
+        self.down = _clampBlockDim(down)
         self.needsSpace = needsSpace
         self.style: str | None = _validateStyle(style)
 

@@ -589,6 +589,9 @@ describe("DSL and KDL 2.0 parsers", () => {
 			"Diagram:\n\tT: a\nT: b",
 			"MultipleChoice: 0 invalid\n\tT: a",
 			"Block: width=abc",
+			"Block: width=nan",
+			"Block: width=Infinity",
+			"Block: width=1e400",
 			"Block: unknown=1",
 			"Seq:\n\tStyle: x",
 			"Stack:\n\tStyle: x",
@@ -616,6 +619,19 @@ describe("DSL and KDL 2.0 parsers", () => {
 		];
 		for (const src of badCases) {
 			assert.throws(() => parseDsl(src), ParseError, `Expected ParseError for DSL:\n${src}`);
+		}
+	});
+
+	it("clamps Block dimensions to 0..10000 in DSL and KDL", () => {
+		const expected = new Diagram(new Block({ width: 0, up: 10000, height: 12.5, down: 10000 })).toString();
+		for (const parsed of [
+			parseDsl("Block: width=-10 up=1e308 height=12.5 down=50000"),
+			parseKdl("block width=-10 up=1e308 height=12.5 down=50000"),
+		]) {
+			const blk = parsed.items[1];
+			assert.ok(blk instanceof Block);
+			assert.deepEqual([blk.width, blk.up, blk.height, blk.down], [0, 10000, 12.5, 10000]);
+			assert.equal(parsed.toString(), expected);
 		}
 	});
 
@@ -648,6 +664,11 @@ describe("DSL and KDL 2.0 parsers", () => {
 			'Diagram "invalid" { T a }',
 			"Block width=#nan",
 			"Block width=#inf",
+			"Block width=#-inf",
+			"Block width=1e400",
+			"Block width=" + "9".repeat(400),
+			"Block width=0x" + "f".repeat(300),
+			"Block width=-0x" + "f".repeat(300),
 			"Block width=#true",
 			"Block needsSpace=#true needs-space=#false",
 			'Seq { style "x" }',

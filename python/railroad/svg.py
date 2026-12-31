@@ -631,10 +631,10 @@ def _measureNode(node: ast.DiagramItem, opts: RailroadOptions) -> _LayoutNode:
     if isinstance(node, ast.Block):
         return _LayoutNode(
             node=node,
-            width=node.width,
-            height=node.height,
-            up=node.up,
-            down=node.down,
+            width=ast._clampBlockDim(node.width),
+            height=ast._clampBlockDim(node.height),
+            up=ast._clampBlockDim(node.up),
+            down=ast._clampBlockDim(node.down),
             needsSpace=node.needsSpace,
         )
     raise TypeError(f"Unknown diagram item: {node!r}")

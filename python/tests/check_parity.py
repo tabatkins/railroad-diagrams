@@ -288,6 +288,22 @@ PARSER_PARITY_CASES: list[dict[str, str]] = [
             't "f" href="//evil.example/x"\n'
         ),
     },
+    {
+        "name": "dsl-block-clamping",
+        "syntax": "dsl",
+        "source": (
+            "Block: width=-10 up=0 height=10000 down=50000\n"
+            "Block: width=1e100 up=-0.5 height=12.5 down=9999.5 needs-space=false\n"
+        ),
+    },
+    {
+        "name": "kdl-block-clamping",
+        "syntax": "kdl",
+        "source": (
+            "block width=-10 up=0 height=10000 down=50000\n"
+            "block width=1e100 up=-0.5 height=12.5 down=9999.5 needs-space=#false\n"
+        ),
+    },
 ]
 
 # Declarative specs executed identically in Python and JavaScript.
@@ -393,6 +409,14 @@ PARITY_CASES: list[dict[str, Any]] = [
     {"name": "labeled-start-long", "spec": ["Diagram", ["Start", "simple", "Labeled Start"], "foo"]},
     {"name": "labeled-start-short", "spec": ["Diagram", ["Start", "complex", "x"], "foo"]},
     {"name": "block", "spec": ["Diagram", ["Block", 40, 10, 20, 10, True]]},
+    {
+        "name": "block-clamped",
+        "spec": [
+            "Diagram",
+            ["Block", -50, -0.0, 20000, 1e100, True],
+            ["Block", 10000.5, 9999.5, 0, 10000, False],
+        ],
+    },
     {"name": "inline-style", "spec": ["Diagram", "foo", {"style": ":scope { fill: none; }"}]},
     {
         "name": "inline-style-allowed",

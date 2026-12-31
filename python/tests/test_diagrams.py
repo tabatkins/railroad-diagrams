@@ -239,6 +239,26 @@ class TestSvgRendering(OptionsResetTestCase):
         self.assertEqual(root.tag, "svg")
         self.assertIn("Block(", repr(b))
 
+        clamped = Block(width=-10, up=-0.0, height=10000, down=25000)
+        self.assertEqual((clamped.width, clamped.up, clamped.height, clamped.down), (0, 0, 10000, 10000))
+        self.assertIsInstance(clamped.up, int)
+
+        extreme = Block(width=float("nan"), up=float("-inf"), height=float("inf"), down=10**500)
+        self.assertEqual((extreme.width, extreme.up, extreme.height, extreme.down), (0, 0, 10000, 10000))
+
+        fractional = Block(width=0.5, up=9999.5, height=10000.5, down=-(10**500))
+        self.assertEqual((fractional.width, fractional.up, fractional.height, fractional.down), (0.5, 9999.5, 10000, 0))
+
+        # Post-construction mutations are also clamped during SVG layout.
+        b.width = -5
+        b.up = 20000
+        b.height = float("nan")
+        b.down = 10**500
+        rect = ET.fromstring(Diagram(b).toSvg()).find(".//g[@class='block']/rect")
+        assert rect is not None
+        self.assertEqual(rect.attrib["width"], "0")
+        self.assertEqual(rect.attrib["height"], "20000")
+
     def test_optional_and_zero_or_more_skip_values(self) -> None:
         self.assertEqual(Diagram(Optional("a")).toSvg(), Diagram(Optional("a", False)).toSvg())
         self.assertEqual(Diagram(Optional("a", True)).toSvg(), Diagram(Optional("a", "skip")).toSvg())

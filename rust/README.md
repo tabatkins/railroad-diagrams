@@ -143,7 +143,7 @@ All component structs implement `Into<Node>`, and `&str` / `String` also impleme
 * `non_terminal(text)` / `NonTerminal::new(text)`: grammar production reference. Chain `.href(...)`, `.title(...)`, `.class(...)`.
 * `comment(text)` / `Comment::new(text)`: comment text. Chain `.href(...)`, `.title(...)`, `.class(...)`.
 * `skip()` / `Skip`: an empty track segment.
-* `block()` / `Block::new()`: rectangular placeholder block. Chain `.width(f64)`, `.up(f64)`, `.height(f64)`, `.down(f64)`, `.needs_space(bool)`.
+* `block()` / `Block::new()`: rectangular placeholder block. Chain `.width(f64)`, `.up(f64)`, `.height(f64)`, `.down(f64)`, `.needs_space(bool)`. Each dimension is clamped to `0.0..=10_000.0` (with `NaN` mapped to `0.0`) by the builders and during SVG layout.
 * `start()` / `Start::new()` and `end()` / `End::new()`: explicit start/end markers (`Start::simple()`, `Start::complex()`, `.label(text)`).
 
 ### Containers

@@ -1345,13 +1345,20 @@ export class Skip extends DiagramItem {
 funcs.Skip = (...args)=>new Skip(...args);
 
 
+const MAX_BLOCK_DIM = 10000;
+
+function clampBlockDim(val) {
+	const n = Number(val);
+	return n > 0 ? Math.min(n, MAX_BLOCK_DIM) : 0;
+}
+
 export class Block extends DiagramItem {
 	constructor({width=50, up=15, height=25, down=15, needsSpace=true, style}={}) {
 		super();
-		this.width = width;
-		this.height = height;
-		this.up = up;
-		this.down = down;
+		this.width = clampBlockDim(width);
+		this.height = clampBlockDim(height);
+		this.up = clampBlockDim(up);
+		this.down = clampBlockDim(down);
 		this.needsSpace = needsSpace;
 		this.style = validateStyle(style);
 	}
@@ -1593,7 +1600,14 @@ function measureNode(node, opts) {
 		return {node, width: 0, height: 0, up: 0, down: 0, needsSpace: false};
 	}
 	if(node instanceof Block) {
-		return {node, width: node.width, height: node.height, up: node.up, down: node.down, needsSpace: node.needsSpace};
+		return {
+			node,
+			width: clampBlockDim(node.width),
+			height: clampBlockDim(node.height),
+			up: clampBlockDim(node.up),
+			down: clampBlockDim(node.down),
+			needsSpace: node.needsSpace,
+		};
 	}
 	throw new TypeError(`Unknown diagram item: ${node}`);
 }

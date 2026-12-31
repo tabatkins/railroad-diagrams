@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 
 use url::Url;
 
-use crate::ast::{Diagram, Node};
+use crate::ast::{Diagram, Node, clamp_block_dim};
 use crate::options::{Alignment, DiagramType, MultipleChoiceType, Options, Padding};
 
 /// Default CSS stylesheet for `svg.railroad-diagram` elements.
@@ -526,10 +526,10 @@ impl<'a> LayoutNode<'a> {
             },
             Node::Block(b) => Self {
                 node,
-                width: b.width,
-                height: b.height,
-                up: b.up,
-                down: b.down,
+                width: clamp_block_dim(b.width),
+                height: clamp_block_dim(b.height),
+                up: clamp_block_dim(b.up),
+                down: clamp_block_dim(b.down),
                 needs_space: b.needs_space,
                 detail: LayoutDetail::Leaf,
             },
