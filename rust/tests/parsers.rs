@@ -341,6 +341,36 @@ fn kdl_property_variants() {
     assert_eq!(d2.to_svg(), d3.to_svg());
 }
 
+#[cfg(feature = "kdl")]
+#[test]
+fn kdl_duplicate_and_many_unknown_properties() {
+    use std::fmt::Write;
+
+    // Duplicate KDL properties follow last-wins, including over an earlier invalid value.
+    let allow_style = Options::default().with_allow_style(true);
+    let dup = parse_kdl(
+        r#"t "a" title=123 title="second" cls="old" cls="new" style="/* 1 */" style="/* 2 */" { style "/* 3 */" }"#,
+    )
+    .unwrap();
+    let expected =
+        parse_kdl(r#"t "a" title="second" cls="new" style="/* 2 */" { style "/* 3 */" }"#).unwrap();
+    assert_eq!(
+        dup.to_svg_with(&allow_style, Padding::default()),
+        expected.to_svg_with(&allow_style, Padding::default()),
+    );
+
+    // Unknown properties are rejected in linear time, reporting the first unknown key.
+    let mut many = String::from(r#"t "a" title="ok""#);
+    for i in 0..20_000 {
+        write!(many, " p{i}=1").unwrap();
+    }
+    let err = parse_kdl(&many).unwrap_err();
+    assert_eq!(err.message(), "Terminal does not accept property 'p0'.");
+
+    let skip_err = parse_kdl("skip bad1=1 bad2=2").unwrap_err();
+    assert_eq!(skip_err.message(), "Skip does not accept property 'bad1'.");
+}
+
 #[test]
 fn dsl_errors() {
     let bad_cases = [

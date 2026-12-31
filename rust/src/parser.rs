@@ -1169,7 +1169,9 @@ mod kdl_impl {
 
     impl<'a> Props<'a> {
         fn get(&self, key: &str) -> Option<&'a KdlValue> {
-            self.0.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)
+            // Search backward so duplicate KDL properties stay last-wins without
+            // O(P^2) deduplication in node_parts.
+            self.0.iter().rfind(|(k, _)| *k == key).map(|(_, v)| *v)
         }
 
         fn contains(&self, key: &str) -> bool {
@@ -1203,18 +1205,11 @@ mod kdl_impl {
 
     fn node_parts<'a>(node: &'a KdlNode) -> (Vec<&'a KdlValue>, Props<'a>) {
         let mut args = Vec::new();
-        let mut props: Vec<(&'a str, &'a KdlValue)> = Vec::new();
+        let mut props = Vec::new();
         for entry in node.entries() {
             match entry.name() {
                 None => args.push(entry.value()),
-                Some(name) => {
-                    let key = name.value();
-                    if let Some(existing) = props.iter_mut().find(|(k, _)| *k == key) {
-                        existing.1 = entry.value();
-                    } else {
-                        props.push((key, entry.value()));
-                    }
-                }
+                Some(name) => props.push((name.value(), entry.value())),
             }
         }
         (args, Props(props))
